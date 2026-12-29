@@ -19,7 +19,7 @@ export const scheduleTaskTargetViewSchema = z.object({
   projectName: z.string(),
   conversationTitle: z.string().nullable(),
   conversationExists: z.boolean(),
-  conversationClosed: z.boolean(),
+  conversationEnded: z.boolean(),
   projectRemoved: z.boolean(),
 });
 
@@ -171,7 +171,7 @@ export const scheduleMessages = {
   stateEndedResume: "終了したタスクは再開できません。時刻を変えると有効に戻ります。",
   invalidInput: "入力を確認してください。",
   conversationNotFound: "配達先の会話が見つかりません。",
-  conversationClosed: "配達先の会話が閉じています。",
+  conversationClosed: "配達先の会話が終了しています。",
   projectRemoved: "配達先のプロジェクトの登録が解除されています。",
   newOnceNoConversation: "まだ会話を作っていません。",
   editConflict: "ほかでタスクが変わりました。最新を読み込んでから、もう一度編集してください。",

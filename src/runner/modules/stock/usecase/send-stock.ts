@@ -204,10 +204,7 @@ async function sendInstructions(
             before: () => {
               const now = runtime.options.clock.now();
               items.forEach((item) => markSent(item, now));
-              receipt?.instructions(
-                { count: items.length, delivery: "delivered" },
-                current.closedAt,
-              );
+              receipt?.instructions({ count: items.length, delivery: "delivered" }, current.ended);
             },
           },
           { ids: items.map(({ id }) => id) },
@@ -262,7 +259,7 @@ async function sendInstructions(
               });
             receipt?.instructions(
               { count: messages.length, delivery: "queued" },
-              runtime.store.get(id)?.closedAt ?? null,
+              runtime.store.get(id)?.ended ?? false,
             );
           },
           undefined,
@@ -316,7 +313,7 @@ async function sendInstructions(
           items.forEach((item) => markSent(item, now));
           receipt?.instructions(
             { count: items.length, delivery: "delivered" },
-            runtime.store.get(id)?.closedAt ?? null,
+            runtime.store.get(id)?.ended ?? false,
           );
         },
       }),

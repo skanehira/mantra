@@ -1,8 +1,8 @@
 import type { GitRunner } from "../../../../shared/workspace/git-cli";
 import type { CommandResult } from "../../../../shared/command";
 import { parseUncommittedPaths } from "../../../../shared/conversation/uncommitted-paths";
-import { limitClosingItems, parseClosingCount } from "../domain/closing-summary";
-import type { ClosingGitSummary, LifecycleDependencies } from "../domain/lifecycle";
+import { limitRemainingItems, parseRemainingCount } from "../domain/remaining-summary";
+import type { LifecycleDependencies, RemainingGitSummary } from "../domain/lifecycle";
 
 export function createClosingGitCli(
   git: GitRunner,
@@ -33,7 +33,7 @@ export function createClosingGitCli(
       throw new Error(result.stderr.trim().split(/\r?\n/)[0] || "コマンドを実行できませんでした");
     return result.stdout;
   };
-  return async (cwd, mergedCommits = []): Promise<ClosingGitSummary> => {
+  return async (cwd, mergedCommits = []): Promise<RemainingGitSummary> => {
     const repo = await timed(async (signal) => {
       const result = await git.run(["rev-parse", "--is-inside-work-tree"], { cwd, signal });
       if (result.exitCode !== 0 && /not a git repository/i.test(result.stderr))
@@ -64,7 +64,7 @@ export function createClosingGitCli(
           "-z",
           "--untracked-files=all",
         ]);
-        return limitClosingItems(parseUncommittedPaths(output(result)), 20);
+        return limitRemainingItems(parseUncommittedPaths(output(result)), 20);
       }),
       timed(async (signal): Promise<{ count: number; upstream: boolean } | { remote: false }> => {
         const remotes = await run(signal, ["remote"]);
@@ -82,7 +82,7 @@ export function createClosingGitCli(
             "@{u}",
             ...(await presentCommits(signal)),
           ]);
-          return { count: parseClosingCount(output(result)), upstream: true };
+          return { count: parseRemainingCount(output(result)), upstream: true };
         }
         if (
           !/no upstream configured|HEAD does not point to a branch|upstream branch .* not stored/.test(
@@ -99,7 +99,7 @@ export function createClosingGitCli(
           "--remotes",
           ...(await presentCommits(signal)),
         ]);
-        return { count: parseClosingCount(output(result)), upstream: false };
+        return { count: parseRemainingCount(output(result)), upstream: false };
       }),
     ]);
     return {

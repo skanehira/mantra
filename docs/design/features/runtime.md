@@ -131,16 +131,16 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `conversations` の `removed_worktree_id` | 画面のサーバー、ランナー | 画面のサーバーが worktree を消したときに入れ、ランナーが作り直したときに空にする (`features/worktree-terminal.md`「消した worktree を作り直す」) |
 | `conversations` の `agent`、`api_provider`、`model_override` | ランナー | 会話の作成時と設定の変更時に書く。変更の記録と会話の値を同時に確定する (`features/agent.md`「会話の設定」) |
 | `conversations` の `status_line` | ランナー | 会話の実行の知らせから決まる (`features/status-line.md`「値の持ち方」) |
-| `conversations` の `stage`、`stage_changed_at`、`stage_manual` | ランナー、画面のサーバー | ランナーは AI の知らせ、設計の完了、マージの操作で書き (`features/conversation-stage.md`「AI が知らせる工程」、`features/merge-approval.md`)、完了かペンディングの会話に開発者の入力が届くと、`done` か `pending` を条件に応答へ戻し、マージ承認の会話に開発者の入力が届くと `merge_approval` を条件に実装へ戻して、手動で設定した印を外す。画面のサーバーは、開発者が `:status` でステータスを変えたときと、開き直すときに書く (表の下の、2 つのプロセスが書く列) |
-| `conversation_merge_approvals` | ランナー、画面のサーバー | ランナーが AI の知らせとマージの操作 (進み具合・失敗・コンフリクト・`merge_failed_issues`) と開発者の入力で行を書き・消す。マージが済んだときは、記録と同じトランザクションで `cleanup_requested_at` に入れ、完了の会話に開発者の入力が届いて工程を `reply` に戻すときは、同じトランザクションで `cleanup_requested_at` を空にする。画面のサーバーは、手動のステータスを変えてマージ承認から離れるときと、開き直しで工程がマージ承認のときに行を消し、片付けの処理が終わったときに `cleanup_requested_at` を空にする (`features/merge-approval.md`、`features/worktree-terminal.md`「マージが済んだときの片付け」) |
-| `conversation_merge_queue` | ランナー、画面のサーバー | ランナーが列に並べる操作、列の処理、衝突の記録、AI の知らせ (自動でマージし直す)、開発者の入力で行を書き・消す。画面のサーバーは、会話を閉じたときと、手動のステータスを変えたとき (マージ承認から離れたときと衝突を解いている最中のとき) と、開き直しで工程がマージ承認のときに行を消す (`features/merge-approval.md`) |
+| `conversations` の `stage`、`stage_changed_at`、`stage_manual` | ランナー、画面のサーバー | ランナーは AI の知らせ、設計の完了、マージの操作で書き (`features/conversation-stage.md`「AI が知らせる工程」、`features/merge-approval.md`)、完了・設計完了・取り下げ・ペンディングの会話に開発者の入力が届くと、`done`・`design_completed`・`withdrawn`・`pending` を条件に応答へ戻し、マージ承認の会話に開発者の入力が届くと `merge_approval` を条件に実装へ戻して、手動で設定した印を外す。画面のサーバーは、開発者が `:status` でステータスを変えたときと、完了・取り下げの操作で書く (表の下の、2 つのプロセスが書く列) |
+| `conversation_merge_approvals` | ランナー、画面のサーバー | ランナーが AI の知らせとマージの操作 (進み具合・失敗・コンフリクト・`merge_failed_issues`) と開発者の入力で行を書き・消す。マージが済んだときは、記録と同じトランザクションで `cleanup_requested_at` に入れ、完了の会話に開発者の入力が届いて工程を `reply` に戻すときは、同じトランザクションで `cleanup_requested_at` を空にする。画面のサーバーは、手動のステータスを変えてマージ承認から離れるときと、完了・取り下げのときに行を消し、片付けの処理が終わったときに `cleanup_requested_at` を空にする (`features/merge-approval.md`、`features/worktree-terminal.md`「マージが済んだときの片付け」) |
+| `conversation_merge_queue` | ランナー、画面のサーバー | ランナーが列に並べる操作、列の処理、衝突の記録、AI の知らせ (自動でマージし直す)、開発者の入力で行を書き・消す。画面のサーバーは、完了・取り下げのときと、手動のステータスを変えたとき (マージ承認から離れたときと衝突を解いている最中のとき) に行を消す (`features/merge-approval.md`) |
 | `conversations` の `last_read_seq`、`last_position` | 画面のサーバー | 開発者の操作で決まる |
-| `conversations` の `closed_at` | 画面のサーバー | 開発者の操作で決まる (`features/conversation-lifecycle.md`) |
+| `conversations` の `closed_at` | 画面のサーバー | スレッドを終える時刻としてだけ使う。チャットでは使わない (`features/stock-thread.md`「スレッドを終える」) |
 | `conversation_events` | ランナー | 記録の `seq` を 1 か所で振る |
 | `conversation_work` | ランナー | 会話の記録を保存するトランザクションで作業時間を書き、起動時に既存の会話の行を作る (`features/work-monitor.md`「作業の状況の求め方」) |
 | `conversation_pull_requests` | ランナー | AI の PR の知らせと、`gh` で読んだ PR の状態 (`mergeable` を含む) を書く (`features/conversation-stage.md`「AI が知らせる PR」「PR の確認」) |
-| `conversation_pr_merges` | ランナー、画面のサーバー | ランナーが PR を出して CI がパスしたらマージする操作の開始と再開、PR の確認ごとの状態の更新、完了、開発者の入力による更新と削除で行を書き・消す。画面のサーバーは、会話を閉じたときと、手動のステータスを変えたときと、開き直しで工程を空にしたときに消す (`features/merge-approval.md`) |
-| `conversation_stage_events` | ランナー | 会話の工程が変わったときに足す。開き直しで工程を空にしたときの行だけは画面のサーバーが足す (`features/conversation-stage.md`「工程の移り変わりの記録」) |
+| `conversation_pr_merges` | ランナー、画面のサーバー | ランナーが PR を出して CI がパスしたらマージする操作の開始と再開、PR の確認ごとの状態の更新、完了、開発者の入力による更新と削除で行を書き・消す。画面のサーバーは、完了・取り下げのときと、手動のステータスを変えたときに消す。開発者の入力が届いたときは、ランナーが工程を戻すのと同じトランザクションで消す (`features/merge-approval.md`) |
+| `conversation_stage_events` | ランナー、画面のサーバー | 会話の工程が変わったときに足す。画面のサーバーは、完了・取り下げの操作で工程を変えたときと、`:status` で手動のステータスを変えて求めた工程が変わったときに足す (`features/conversation-stage.md`「工程の移り変わりの記録」) |
 | `timeline_entries`、`timeline_summaries` | ランナー | 記録の保存、分岐先の会話の作成、起動時の写しで書く (`features/work-monitor.md`「計画の持ち方」) |
 | `timeline_reports` | ランナー | 報告の保存で書く (`features/work-monitor.md`「概要と定期レポートの生成」) |
 | `task_categories` | ランナー | タスクの分類を書く (`features/stats.md`「分類の振り分け」) |
@@ -164,8 +164,8 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` のキー `usage.windows`、`usage.windows.codex`、`usage.windows.ollama-cloud`、`usage.windows.fireworks` | ランナー | 利用量の問い合わせと利用枠のイベントから決まる (`features/status-line.md`「利用枠の取り方」) |
 | `settings` のキー `runner-release:<会話の id>` | ランナー | 終了保存までの実行の予約 (`features/stock-thread.md`「終了の予約に使う内部の口」) |
 | `settings` の `runner-stock-send:` で始まるキー | ランナー、画面のサーバー | ストック送信の受付結果と取消し (`features/stock-thread.md`「POST /api/conversations/:id/stock/send」) |
-| `settings` のキー `conversation-usage-retired:<会話の id>` | 画面のサーバー | 閉鎖で取り消した利用枠タイマーの記録番号 (「再開と利用枠の戻り」) |
-| `settings` のキー `conversation-close-withdraw:<会話の id>` | 画面のサーバー | 閉鎖時刻と未取り下げの通知 ID (`features/conversation-lifecycle.md`「閉じる」) |
+| `settings` のキー `conversation-usage-retired:<会話の id>` | 画面のサーバー | 終了で取り消した利用枠タイマーの記録番号 (「再開と利用枠の戻り」) |
+| `settings` のキー `conversation-end-withdraw:<会話の id>` | 画面のサーバー | 終了のときに取り下げる未取り下げの通知 ID (`features/conversation-lifecycle.md`「完了にする」「取り下げる」) |
 | `settings` のキー `backup_status` | ランナー | バックアップはランナーがとる (`features/operations.md`) |
 | `settings` のキー `backup_retention_days` | 画面のサーバー | 開発者の操作で決まる (`features/operations.md`「PUT `/api/settings/backup`」) |
 | `settings` のキー `conversation_events_storage_compacted` | ランナー | 起動時の記録の圧縮が済んだ印 (`features/storage.md`「起動時の記録の圧縮」) |
@@ -198,11 +198,11 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 - `worktrees` の `removed_at`。どちらのプロセスも、`removed_at` が空のときだけ書く (`features/worktree-terminal.md`「書くプロセス」)
 - `worktree_preparations`。ランナーが会話の作成と同じ取引で行を足し、画面のサーバーがその行の状態・段階・失敗の理由・注意の文を書く。作り直しで `failed` から `preparing` に戻すのも画面のサーバーである。ランナーは行を足すだけで、同じ `worktree_id` の行があれば既存の会話を返す (`features/worktree-preparation.md`)
 - `conversations` の `removed_worktree_id`。画面のサーバーは、worktree を消して会話を移すときに、`cwd` が消した worktree のパスのときだけ入れる。ランナーは、作り直した worktree へ会話を戻すときに空にする。スレッドを分岐する前に作り直せなかったときは、元の会話の値をスレッドに写す (`features/worktree-terminal.md`「消した worktree を作り直す」)
-- `conversations` の `stage`、`stage_changed_at`、`stage_manual`。ランナーは AI の知らせと設計の完了で書く。画面のサーバーは、開発者が `:status` でステータスを変えたときに書く。開き直すときは、`closed_at` を空にするのと同じトランザクションで、`stage_changed_at` が空か `closed_at` 以前のときだけ `stage`・`stage_changed_at`・`stage_manual` を空にする。ランナーが送信を受け付けた後に知らせた工程を上書きしないためである (`features/conversation-stage.md`「AI が知らせる工程」「開発者がステータスを変える」)
-- `conversation_stage_events` の行の追加。ランナーは工程を求め直して変わったときに足し、画面のサーバーは開き直しで工程を空にしたときと、開発者が `:status` でステータスを変えて求めた工程が変わったときに足す。どちらも行を足すだけで、既存の行を書き換えない
-- `conversation_merge_approvals` の行。ランナーは AI の知らせで足し・上書きし、開発者の入力とマージの操作 (コンフリクト) で消す。マージの操作の進み具合と失敗の列と `merge_failed_issues` もランナーが書く。画面のサーバーは、`:status` でマージ承認から離れたときと開き直しで工程を空にしたときに消す。`merged_at` がある行はどちらも消さない (`features/merge-approval.md`)
-- `conversation_merge_queue` の行。ランナーが列に並べる操作、列の処理、衝突の記録、AI の知らせ (自動でマージし直す)、開発者の入力で書き・消す。画面のサーバーは、会話を閉じたときと、`:status` で手動のステータスに変えたとき (マージ承認から離れたときと衝突を解いている最中のとき) と、開き直しで工程を空にしたときに消す (`features/merge-approval.md`)
-- `conversation_pr_merges` の行。ランナーが PR を出して CI がパスしたらマージする操作の開始と再開、PR の確認ごとの状態の更新、完了、開発者の入力による更新と削除で書き・消す。画面のサーバーは、会話を閉じたときと、`:status` で手動のステータスに変えたときと、開き直しで工程を空にしたときに消す (`features/merge-approval.md`)
+- `conversations` の `stage`、`stage_changed_at`、`stage_manual`。ランナーは AI の知らせと設計の完了と開発者の入力による戻しで書く。画面のサーバーは、開発者が `:status` でステータスを変えたときと、完了・取り下げの操作で書く。完了・取り下げの操作は `stage` と `stage_changed_at` を書き、`stage_manual` を真にする。取り下げのあとに遅れて届いた AI の知らせと設計の完了は受け付けない (`features/conversation-stage.md`「AI が知らせる工程」「開発者がステータスを変える」)
+- `conversation_stage_events` の行の追加。ランナーは工程を求め直して変わったときに足し、画面のサーバーは完了・取り下げの操作で工程を変えたときと、開発者が `:status` でステータスを変えて求めた工程が変わったときに足す。どちらも行を足すだけで、既存の行を書き換えない
+- `conversation_merge_approvals` の行。ランナーは AI の知らせで足し・上書きし、開発者の入力とマージの操作 (コンフリクト) で消す。マージの操作の進み具合と失敗の列と `merge_failed_issues` もランナーが書く。画面のサーバーは、`:status` でマージ承認から離れたときと、完了・取り下げのときに消す。`merged_at` がある行はどちらも消さない (`features/merge-approval.md`)
+- `conversation_merge_queue` の行。ランナーが列に並べる操作、列の処理、衝突の記録、AI の知らせ (自動でマージし直す)、開発者の入力で書き・消す。画面のサーバーは、完了・取り下げのときと、`:status` で手動のステータスに変えたとき (マージ承認から離れたときと衝突を解いている最中のとき) に消す (`features/merge-approval.md`)
+- `conversation_pr_merges` の行。ランナーが PR を出して CI がパスしたらマージする操作の開始と再開、PR の確認ごとの状態の更新、完了、開発者の入力による更新と削除で書き・消す。画面のサーバーは、完了・取り下げのときと、`:status` で手動のステータスに変えたときに消す (`features/merge-approval.md`)
 - `image_blobs` と `conversation_images` の行。どちらのプロセスも行を足す。同じ `hash` の `image_blobs` の行は作り直さず、同じ `(conversation_id, image_id)` の `conversation_images` の行は上書きしない (通常の保存では挿入が失敗し、移行では読み飛ばす)。`image_blobs` の行を消すのは画面のサーバーだけである (この節の画像の置き場所)
 
 会話の画像は SQLite に保存する。データのディレクトリに画像のファイルは置かない (`features/operations.md`「データの置き場所」)。保存先は `image_blobs` と `conversation_images` の 2 つの表である。貼り付けた画像と回答の画像は画面のサーバーが、ツールの結果の画像はランナーが、共有の保存処理 (`src/shared/images/store.ts`) を使って保存する。ランナーは、指示を送るときに貼り付けた画像を読み、回答を返すときに回答の画像を読む。画面のサーバーは、画面に表示するためにどの画像も読む (`features/conversation.md`「GET /api/conversations/:id/images/:imageId」)。
@@ -241,7 +241,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/conversations/:id/title` | 会話の題名を変える (`features/conversation.md`「開発者が題名を変える」) | `title` (画面のサーバーで検査済み) | `title` |
 | POST | `/conversations/:id/agent` | 開発者が始めた会話の AI の設定を保存する (`features/agent.md`「会話の設定」) | `agent`、`api_provider`、`model_override`、`expected_revision` | `agent`、`api_provider`、`model_override`、`agent_revision` |
 | POST | `/conversations/:id/release` | 実行を手放し、利用枠の戻りを待つタイマーを外す | なし | `run_state` |
-| POST | `/conversations/:id/release/reserve` | 実行を手放し、会話を閉じる・削除する・スレッドを終える操作の保存まで予約する (`features/stock-thread.md`「終了の予約に使う内部の口」) | `only_idle?`、`idle_only?` (スレッドを確定事項つきで終了する場合) | `token` |
+| POST | `/conversations/:id/release/reserve` | 実行を手放し、会話を完了にする・取り下げる・削除する・スレッドを終える操作の保存まで予約する (`features/stock-thread.md`「終了の予約に使う内部の口」) | `only_idle?`、`idle_only?` (スレッドを確定事項つきで終了する場合) | `token` |
 | POST | `/conversations/:id/release/complete` | 終了の予約を解除する (同上) | `token` | なし |
 | POST | `/conversations/:id/stock/send` | ストックを送る (`features/stock-thread.md`) | `kinds`、`stockIds?`、`attempt_id?`、`expectedAgentRevision?` | stock-thread.md の `POST /api/conversations/:id/stock/send` の 200 と同じ |
 | POST | `/conversations/:id/finish/propose` | スレッドの確定事項の案を求める (`features/stock-thread.md`「スレッドを終える」) | なし | `run_state` (`working`) |
@@ -260,7 +260,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/schedule/tasks/:id/run` | 定期タスクの指示を今すぐ 1 回配達する | `expected_revision` | `conversation_id`、`conversation_title`、`delivered_at` |
 | POST | `/schedule/tasks/:id/delete` | 定期タスクと配達の記録を消す | `expected_revision` | `deleted: true` |
 | POST | `/schedule/tasks/clear-ended` | 終了した定期タスクと配達の記録を消す | なし | `deleted` (件数) |
-| POST | `/schedule/retry` | 会話を開き直したときに、その会話を `new_once` の配達先とする配達できない有効なタスクをもう一度試す (`features/scheduled-tasks.md`「配達と管理の操作の順」) | `conversation_id` | なし |
+| POST | `/schedule/retry` | 終了した会話が応答に戻ったときに、その会話を `new_once` の配達先とする配達できない有効なタスクをもう一度試す (`features/scheduled-tasks.md`「配達と管理の操作の順」) | `conversation_id` | なし |
 | POST | `/schedule/detach` | 削除した会話を配達先にしていた `new_once` のタスクの紐付けを解除する (`features/scheduled-tasks.md`「会話の削除による紐付けの解除」) | `conversation_ids` (消した会話とスレッドの ID の配列) | なし |
 | POST | `/test/clock/advance` | テスト用の時計を進める。`MANTRA_FAKE_CLOCK=1` のときだけ登録する (`features/operations.md`「環境変数」) | `ms` | `now` |
 | GET | `/agents/:agent/models` | エージェントのモデル一覧と接続先の利用可否 | クエリ `apiProvider?` | `models`、`apiProviders` (`features/agent.md`「モデルの一覧」) |
@@ -268,7 +268,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | GET | `/changes` | ランナーからの変化の知らせを受け続ける | なし | 改行区切りの JSON の流れ |
 
 - 画面のサーバーは、`MANTRA_FAKE_CLOCK=1` のときだけ `POST /api/test/clock/advance` を開き、本文の `ms` をランナーの `/test/clock/advance` へ渡す。本番の起動では `MANTRA_FAKE_CLOCK` を指定できない
-- 親会話からスレッドを始める操作と分岐は、親会話の直列処理で行う。待っている間に親が閉じたら 409 を、削除されたら 404 を返す
+- 親会話からスレッドを始める操作と分岐は、親会話の直列処理で行う。待っている間に親が終了したら 409 を、削除されたら 404 を返す
 - `only_idle` を指定して終了を予約する場合、ランナーは同じ会話で先に届いた操作を処理してから状態を読む。作業中、回答待ち、許可待ちなら、AI を止めずに 409 を返す
 - 状態が合わない操作は 409 (`conflict`) を返す。例: 作業中でない会話の停止、再開できない状態の会話の再開、待っていない許可の確認への答え
 - ランナーが操作の途中で予期しない失敗をしたときは、500 (`internal`) を返す。`message` は、どの操作でも「操作に失敗しました。もう一度操作してください。」とし、ログには `runner.ipc` の `error` の行で原因を残す。マージの口だけは「マージできませんでした。<理由>」、PR の自動マージの口だけは「PR を出してマージを始められませんでした。<理由>」とする (`features/merge-approval.md`)。会話の直列処理の中で失敗したときだけは、マージの口を除き、`message` を「会話の操作に失敗しました。もう一度操作してください。」とする。直列処理の中で動く操作の例は、指示を送る、再開である。会話を始める操作でも、直列処理に入る前の保存で失敗したときは「操作に失敗しました。もう一度操作してください。」になる
@@ -336,11 +336,11 @@ type RunnerNotice =
 - 操作の受け付けを始めたランナーは、`features/status-line.md`「値の持ち方」の利用枠のどれかを書き替えたときに `usage_windows` を知らせる
 - `improvement` は、改善案か変更の単位を足したときと、改善案の状態・`reject_reason`・`error`・`head_commit`・題・本文・変更の単位の `replying_since`・`conflict_resolved` を書き替えたときに出す。コメントか失敗の会話のメッセージを足したときと、反映の回の状態・`applied_count`・`failures`・`finished_at` を書き替えたときにも出す (閉じる操作は `improvement_apply` を出す)。画面のサーバーは、配信の `improvements` に `changed` を送る
 - `improvement_apply` は、反映の回を新しく閉じたときに出す。画面のサーバーは、配信の `improvements` に `changed` を送る
-- `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。回の進み具合 (`progress`) だけを書き替えたときと、回の外で教訓の抽出が成功して候補を保存したとき (候補が 0 件のときも含む) にも出す。回の外は、会話を閉じたときと、閉じたときに番が動いていて番の終わりを待った会話である。このとき `settings` の `improvement_state` は書き替えない。画面のサーバーは、配信の `app` の `settings_changed` を送る
+- `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。回の進み具合 (`progress`) だけを書き替えたときと、回の外で教訓の抽出が成功して候補を保存したとき (候補が 0 件のときも含む) にも出す。回の外は、会話が完了したときと、完了したときに番が動いていて番の終わりを待った会話である。このとき `settings` の `improvement_state` は書き替えない。画面のサーバーは、配信の `app` の `settings_changed` を送る
 - `schedule` は、定期タスクの作成・変更・一時停止・再開・今すぐ実行・削除・終了したタスクの削除・配達・会話の削除による紐付けの解除のあとに出す。画面のサーバーは、配信の `app` の `schedule_changed` を送る
 - タイムラインの更新を保存したときも、`conversation_parts` (`timeline`) を出す (`features/work-monitor.md`「タイムラインの更新」)。この知らせのために会話のイベント番号を進めない
 - `notice` は、開発者に知らせる AI 側の出来事である。例: 預けた指示の画像が見つからず外して届けた。画面のサーバーは、これを AI 側の知らせの通知にする (`features/notices.md`「AI 側の知らせ」)。同じ処理で会話を失敗 (`failed`) か `stopped` (`error`) に移すときは送らない。失敗は判断待ちの通知で知らせるためである
-- `conversations_deleted` は、ランナーが消費済みの閉じた会話を削除したときに出す。`conversations` は消した会話とそのプロジェクト、`notifications` は消す前に読んだ、その会話を対象とする通知の ID である。画面のサーバーは、`notifications` の ID をそのまま使って push を取り下げて `notification_dismissed` を配信し、配信の `inbox` に消した会話の ID とプロジェクトの ID の `changed` を送る。通知の行はもう消えているので、行を引き直さない (`features/operations.md`「データの削除」)
+- `conversations_deleted` は、ランナーが消費済みの完了した会話を削除したときに出す。`conversations` は消した会話とそのプロジェクト、`notifications` は消す前に読んだ、その会話を対象とする通知の ID である。画面のサーバーは、`notifications` の ID をそのまま使って push を取り下げて `notification_dismissed` を配信し、配信の `inbox` に消した会話の ID とプロジェクトの ID の `changed` を送る。通知の行はもう消えているので、行を引き直さない (`features/operations.md`「データの削除」)
 - `merge_completed` は、マージ承認のローカルマージか PR の自動マージが済んだとき (マージの記録を確定したとき) に出す。画面のサーバーは、その会話の片付けの依頼を処理する。起動したときと、ランナーとつなぎ直したときも、依頼の列が残っていれば処理する (`features/worktree-terminal.md`「マージが済んだときの片付け」)
 - 知らせには番号を振らない。画面のサーバーは、つなぎ直したときに、購読中の対象を SQLite から読み直す (「配信」)。知らせが欠けても記録は欠けない
 
@@ -623,7 +623,7 @@ API エラーの合成メッセージ (`is_api_error_message` が真の `assista
 6. 発言の ID ごとに履歴上の最後の値を使う。`stop_reason` が入り、4 区分を読み取れた発言だけが確定した発言である。入力と出力は必須で、キャッシュの 2 項目は未使用なら 0 とする。対象の ID がすべてそろったら、各発言の `message.model` ごとに 4 区分を合計する。モデルが空か不明なら null の行にまとめる。
 7. `usage_by_model` に `ModelTokens[]` (「会話の記録の種類」) を JSON で書く。同じ更新で `session_id`、`cwd`、`message_ids` を null に戻す。更新するのは開始番号・終了番号が一致し、内訳がまだ null で、再読用の情報が残る行だけである。先に確定した行、打ち切った行や会話の削除で消えた行には書き込まない。
 
-履歴が空のとき、必要な発言がまだそろわないとき、読み出しに失敗したときは、同じ行を使って再度読む。会話を閉じてもモデルは呼び出さず、保存した履歴だけを読む。
+履歴が空のとき、必要な発言がまだそろわないとき、読み出しに失敗したときは、同じ行を使って再度読む。会話が終了してもモデルは呼び出さず、保存した履歴だけを読む。
 
 | 時点 | ランナーの操作 |
 | --- | --- |
@@ -696,11 +696,11 @@ Codex は、子のスレッドから最後に受けた `total` を `subagent_end
 | `runStateChanged` (`conversation_id`、前と後の `run_state`) | `run_state` が変わったあと | スレッドの元の会話への `conversation_parts` (`stock`、`threads`) の知らせ (`features/stock-thread.md`) |
 | `stopped` (`conversation_id`、`reason`、`previous_run_state?`) | `stopped` を保存したあと | `features/lessons.md`「拾う列」、`features/merge-approval.md`「PR を出して CI がパスしたらマージする」 (AI が止まった合図の確認)、ランナーのログ |
 | `inputRecorded` (`conversation_id`、記録の `seq` と `type`) | `origin` が `developer`・`stock`・`queued`・`interrupt`・`answer_text` の `user_message` か、`answer` か、`resumed` を保存したあと。`origin` が `schedule` の `user_message` では出さない | `features/conversation.md`「会話の題名」 (最初の指示の要約) |
-| `conversationClosed` (`conversation_id`) | 終了の予約を解除したとき (`/conversations/:id/release/complete`。会話を閉じたときとスレッドを終えたとき) に、会話の `closed_at` があれば | `features/lessons.md`「拾う列」 |
+| `conversationCompleted` (`conversation_id`) | 終了の予約を解除したとき (`/conversations/:id/release/complete`。会話を完了にしたときとスレッドを終えたとき) に会話の工程が完了 (`done`・`design_completed`) のときと、AI の `done`・設計の完了・マージの操作・PR の確認で工程が完了になったとき | `features/lessons.md`「拾う列」 |
 
 合図の受け手が失敗しても、記録の保存は取り消さない。失敗はログに出す。
 
-`origin` が `schedule` の `user_message` を保存したときは、`inputRecorded` を出さず、完了かペンディングかマージ承認の会話の工程を戻す (`features/conversation-stage.md`「完了かペンディングかマージ承認の会話への開発者の入力」)。
+`origin` が `schedule` の `user_message` を保存したときは、`inputRecorded` を出さず、工程を戻す。戻す先は、完了か設計完了か取り下げかペンディングなら応答、マージ承認なら実装である。手順は `features/conversation-stage.md`「完了か設計完了か取り下げかペンディングかマージ承認の会話への開発者の入力」に従う。
 
 ### 番の始まりの番号
 
@@ -715,7 +715,7 @@ Codex は、子のスレッドから最後に受けた `total` を `subagent_end
 - SDK が始めた番の途中で届けた指示は、その番に入る (本書「エッジケースの決定」の 8、DESIGN.md「既知の制約」の作業中に送った指示)。そのため、届けた時点でその番を、ランナーが指示を送った番と同じに扱う
 - 番の `turn_end` のあとに、親の無い `message_start`・`assistant_text`・`tool_use` が届けば、新しい番として番号を決め直す
 - ランナーは、指示を届けるたびに UUID を作り、`AgentSession.send` の `uuid` に渡す。取り消せる発言では、`retract.sdk_uuid` の UUID を渡す (本書「送った発言の取り消し」)
-- 保存済みの `session_id` で開いた Claude Code の実行に最初の指示を届けたときは、その指示の始まりの知らせ (`prompt_started`) より前に、トークンがすべて 0 の `turn_end` (`success`) が届くことがある。`message_start`・`assistant_text`・`tool_use` (サブエージェントのものを含む) がまだ届いていなければ、この `turn_end` を指示の番の終わりとして扱わず、記録しない。SDK が指示より先に処理した、別のコマンドの終わりだからである。例: ランナーの再起動のあとに会話を開き直すと、SDK は止まったサブエージェントの知らせを指示より先に処理し、空の `result` を流す。範囲は、保存済みの `session_id` で開いた Claude Code の実行かどうかだけで決まる。例: ランナーの再起動のあとの再開、閉じた会話の開き直し、スレッドの最初の実行、取り込んだ会話の最初の実行
+- 保存済みの `session_id` で開いた Claude Code の実行に最初の指示を届けたときは、その指示の始まりの知らせ (`prompt_started`) より前に、トークンがすべて 0 の `turn_end` (`success`) が届くことがある。`message_start`・`assistant_text`・`tool_use` (サブエージェントのものを含む) がまだ届いていなければ、この `turn_end` を指示の番の終わりとして扱わず、記録しない。SDK が指示より先に処理した、別のコマンドの終わりだからである。例: ランナーの再起動のあとに会話を開き直すと、SDK は止まったサブエージェントの知らせを指示より先に処理し、空の `result` を流す。範囲は、保存済みの `session_id` で開いた Claude Code の実行かどうかだけで決まる。例: ランナーの再起動のあとの再開、終了した会話への続きの送信、スレッドの最初の実行、取り込んだ会話の最初の実行
 
 決定: 保存済みの `session_id` で開いた実行の最初の指示で、始まりの知らせより前に届いた、トークンが 0 の番の終わりは、指示を送った番の終わりにしない
 理由: SDK は、開き直したセッションで uuid の無いコマンド (止まったタスクの知らせ) を指示より先に処理し、空の `result` を流す。これを番の終わりにすると、AI が指示を処理しているあいだ会話が指示待ちに見え、預けた指示が番の終わりを待たずに届く。前のプロセスが SIGTERM で終わったときは、この `result` の `modelUsage` に前のセッションの累計が入るので、`localOnly` では見分けられない
@@ -870,7 +870,7 @@ SDK が始めた番で受け付けたあとの操作と出来事は、ランナ�
 | 終わったタスクだけが残り、番が動いていない状態が 60 秒続いた | 終わったタスクを外す。反応なしのタスクがあっても、この待ちは同じに数える |
 | 開発者がコマンドを 1 件止める操作 | そのコマンドを手放し、終わったタスクとして数える。ほかのタスクの数は変えない (`features/background-commands.md`) |
 | 会話全体を止める開発者の停止の操作と割り込み (会話の種類を問わない) | Port の停止がタスクも止める。すべて手放して 0 にする |
-| 実行を閉じた (手放す、接続先・モデルの切り替えで開き直す、出力の読み取りの失敗、会話を閉じる・削除する) | すべて手放して 0 にする |
+| 実行を閉じた (手放す、接続先・モデルの切り替えで開き直す、出力の読み取りの失敗、会話を完了にする・取り下げる・削除する) | すべて手放して 0 にする |
 | ランナーの終了の合図で実行を閉じた | 変えない。次の起動で、本書「ランナーの再起動」が読む |
 | ランナーの再起動 | 0 にする (本書「ランナーの再起動」) |
 
@@ -1019,8 +1019,8 @@ type ClientMessage =
 | `background_tasks` | バックグラウンドのタスクの数 (本書「数の変わり方」) | ランナー |
 | `background_wait` | 待っている内訳 (本書「待っている内訳」) | ランナー |
 | `title` | 会話の題名。要約と開発者の変更で変わる (`features/conversation.md`「会話の題名」) | ランナー |
-| `stage` | 開発者が始めた会話の工程 (`features/conversation-stage.md`「AI が知らせる工程」「開発者がステータスを変える」) | ランナー、画面のサーバー (開き直しで工程を空にしたときと、手動のステータスを変えたとき) |
-| `merge` | マージ待ちの位置とマージの進み具合と失敗とマージ済み (閉じられなかった issue) と PR の自動マージの状態 (`features/merge-approval.md`「マージの進み具合と失敗の記録」「PR の自動マージの状態 (`prMerge`)」) | ランナー、画面のサーバー (会話を閉じたときと、手動のステータスを変えたときと、開き直しで工程を空にしたとき) |
+| `stage` | 開発者が始めた会話の工程 (`features/conversation-stage.md`「AI が知らせる工程」「開発者がステータスを変える」) | ランナー、画面のサーバー (完了・取り下げのときと、手動のステータスを変えたとき) |
+| `merge` | マージ待ちの位置とマージの進み具合と失敗とマージ済み (閉じられなかった issue) と PR の自動マージの状態 (`features/merge-approval.md`「マージの進み具合と失敗の記録」「PR の自動マージの状態 (`prMerge`)」) | ランナー、画面のサーバー (完了・取り下げのときと、手動のステータスを変えたとき) |
 | `workspace` | worktree の準備の状態と段階 (`features/worktree-preparation.md`「進み具合と注意」) | 画面のサーバー |
 
 - 知らせ `conversation_parts` の `pull_requests` (会話に結びついた PR の状態) を受けた画面のサーバーは、`inbox` の `changed` と、`conversation:<id>` の `changed` (`parts` に `stage`) を出す。PR の状態で会話の工程が変わることがあるので、開いている会話の作業中の表示に工程を読み直させる (`features/conversation-stage.md`「PR の確認」)
@@ -1044,7 +1044,7 @@ type ClientMessage =
   | `conversations_deleted` | 出す (`conversation_ids` と `project_ids` を付ける) |
 
 - 作業の記録が変えるのは、一覧の最後にしたこと・未読の印・実装の進捗だけで、カラムと記号は変えない。これらは画面が 5 秒ごとに読み直して替える (`features/inbox.md`「開いたままの更新とカーソルの追従」)。画面のサーバーは、会話ごとに最後に受けた `run_state` を覚えておく。再起動の後に初めて受けた知らせは、`run_state` が変わったものとして扱う
-- 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、閉じる・開き直す・削除、プロジェクトの設定、worktree の削除、worktree の準備の状態の変化) をしたときも、`inbox` へ `changed` を出す
+- 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、完了・取り下げ・削除、プロジェクトの設定、worktree の削除、worktree の準備の状態の変化) をしたときも、`inbox` へ `changed` を出す
 - `inbox` の `changed` に `project_ids` を付けるのは、プロジェクトの設定を書いたときと、worktree を消したときと、worktree の準備の状態を変えたときである
 - 画面のサーバーは、通常のターミナルでシェルを開いたときと、シェルが終わったときも、`inbox` へ `project_ids` 付きの `changed` を出す。ツリーのターミナルの行が変わるためである (`features/worktree-terminal.md`「ターミナルの持ち方」)
 - 再送は 1 回の購読で 1,000 件までとする。超えるときは再送せずに `resync` (`last_seq`) を送り、画面は API で記録を読み直す
@@ -1564,7 +1564,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 **Port の偽物**: 1 つのテストの中で、画面のサーバーとランナーの Port の偽物は 1 つの状態を共有する。片方が作った worktree やコミットを、もう片方が読むためである。
 
 - 状態に持つもの: リポジトリのパスごとの既定ブランチ、ブランチとその先頭のコミット、コミット (親、メッセージ、時刻、変えたファイルとその中身)、worktree (パス、ブランチか detached、未コミットのファイル、未 push のコミット)、リモートのブランチ、リモートがあるか
-- worktree は上流のブランチを持たない。閉じる前の確認は、上流の無い状態として答える。上流があるときの未 push の数え方 (`rev-list --count @{u}..HEAD`) は、本物の git で確かめる (下の「本物の git で確かめる呼び出し」の表の、共有の `git-cli.ts` の行)
+- worktree は上流のブランチを持たない。残っているものの確認は、上流の無い状態として答える。上流があるときの未 push の数え方 (`rev-list --count @{u}..HEAD`) は、本物の git で確かめる (下の「本物の git で確かめる呼び出し」の表の、共有の `git-cli.ts` の行)
 - worktree を作ると、偽物はそのパスにディレクトリを作る。消すと、そのディレクトリを消す。ターミナルとファイルの API は、本物のディレクトリを読むためである
 - 状態から決まらない結果は、テストが台本で渡す。例: merge したときに衝突するか、衝突した中身、push と fetch の失敗、`ls-remote` の答え
 - テストは、Port のメソッドごとに、呼ばれる前と後に動く処理を登録できる。Port の呼び出しのあいだに worktree が動かされたり消されたりする競合を、この処理で作る
@@ -1601,7 +1601,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 
 | アダプタ | 呼び出し | テストのファイル |
 | --- | --- | --- |
-| `src/shared/workspace/git-cli.ts` | `fetch`、`worktree prune`、会話を閉じる前の確認の `rev-list --count @{u}..HEAD` と `remote` (同じ関数が呼ぶ `status --untracked-files=all`、`rev-parse --verify --quiet`、`rev-list --count HEAD --not --remotes` も一緒に通る)、プロジェクトのブランチの有無を確かめる `rev-parse --verify --quiet <参照>^{commit}` | `src/server/modules/workspace/adapter/git-cli.test.ts` |
+| `src/shared/workspace/git-cli.ts` | `fetch`、`worktree prune`、残っているものの確認の `rev-list --count @{u}..HEAD` と `remote` (同じ関数が呼ぶ `status --untracked-files=all`、`rev-parse --verify --quiet`、`rev-list --count HEAD --not --remotes` も一緒に通る)、プロジェクトのブランチの有無を確かめる `rev-parse --verify --quiet <参照>^{commit}` | `src/server/modules/workspace/adapter/git-cli.test.ts` |
 | `src/shared/workspace/git-cli.ts` | 未 push の数え方 (`features/worktree-terminal.md`「消す」の 1〜4) の `cherry` と `merge-tree --write-tree`。merge は利用者の merge driver・属性・`merge.default` の設定を使わない | `src/server/modules/workspace/adapter/git-cli.test.ts` |
 | `src/shared/workspace/git-cli.ts` | ブランチを消す `update-ref -d <参照> <先端>` と `config --remove-section branch.<名前>` (`features/worktree-terminal.md`「ブランチを消す」) | `src/server/modules/workspace/adapter/git-cli.test.ts` |
 | `src/shared/workspace/git-cli.ts` | リモートのブランチの先端を読む `ls-remote --heads origin refs/heads/<名前>`、先端を条件にリモートのブランチを消す `push --force-with-lease=refs/heads/<名前>:<先端> origin --delete <名前>` (成功すると手元の追跡ブランチも消える。先端が違うと `stale info` で断られる)、既定ブランチに入っていないコミットを数える `rev-list <先端> --not refs/heads/<既定ブランチ> refs/remotes/origin/<既定ブランチ> <マージ済みの PR の head_commit>... <マージ承認済みのコミット>...` (`features/worktree-terminal.md`「ブランチを消す」) | `src/server/modules/workspace/adapter/git-cli.test.ts` |
@@ -1657,7 +1657,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | --- | --- |
 | `working` / `waiting_answer` / `waiting_permission` | `stopped` (`restarted`、`previous_run_state` に前の状態) を書き、指示が届くまで動かさない |
 | `idle` で、`background_tasks` が 1 以上 | 同上。`previous_run_state` は `idle` になる |
-| `usage_limited` | `resets_at` の 1 分後にタイマーを張り直す。閉じた会話と、そのスレッドには張らない |
+| `usage_limited` | `resets_at` の 1 分後にタイマーを張り直す。終了した会話 (完了・設計完了・取り下げ) と、そのスレッドには張らない |
 | `idle` で `background_tasks` が 0 / `stopped` / `failed` | 何もしない |
 
 - `stopped` (`restarted`) には、再起動の前の `background_tasks` を `background_tasks` に入れる。0 なら省く。書いたあと、すべての会話の `background_tasks` を 0 に、`background_wait` を null にする。子プロセスを止めると、バックグラウンドのタスクも終わっているためである
@@ -1733,16 +1733,16 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 ### 再開と利用枠の戻り
 
 - 設計から始まった実装の会話と AI が作った会話で最初の応答がない場合は、手動でも利用枠の回復時でも `features/design-implementation.md`「確定後の再開」に従う。通常の再開の操作は、`resumed` を書き、アプリが決めた文「中断したところから続けてください。」だけを `user_message` (`origin: "resume"`) として送る。最後の `stopped` が `background_tasks` を持つときは、本書「ランナーの再起動」の文を後ろに足す。利用枠の戻りの自動の再開でも同じである。届く前の指示は残し、再開した番が正常に終わってから届ける
-- `usage_limited` の会話は、`resets_at` の 1 分後にタイマーで再開する (`resumed` の `by: "usage_limit"`)。その時刻が過ぎていたら、起動の直後に再開する
+- `usage_limited` の会話は、`resets_at` の 1 分後にタイマーで再開する (`resumed` の `by: "usage_limit"`)。その時刻が過ぎていたら、起動の直後に再開する。終了した会話 (工程が `done`・`design_completed`・`withdrawn`) とそのスレッドでは、タイマーを張らず、自動では再開しない
 - `resets_at` が無いときは、15 分ごとに再開を試みる。再開して再び利用枠切れになったら、新しい `resets_at` でタイマーを張り直す
-- 開発者の再開を受け付けた番が開き直しの前に利用枠切れになった場合も、その停止にタイマーを張る。期限に達したら、同じ停止の会話が開いていることを確かめてから再開する
-- 枠が戻っても閉じたままなら、再開の受付から 15 秒まで開き直しを待つ。15 秒は、IPC の応答待ち 10 秒と SQLite の更新待ち 5 秒を合わせた時間である
-- ストックで受け付けた指示は、受付から 30 秒まで開き直しを待つ。IPC の応答待ち 10 秒とストック送信結果の照合待ち 20 秒を合わせた時間である
+- 開発者の再開を受け付けた番が応答に戻る前に利用枠切れになった場合も、その停止にタイマーを張る。期限に達したら、同じ停止の会話が開いていることを確かめてから再開する
+- 枠が戻っても終了したままなら、再開の受付から 15 秒まで応答に戻るのを待つ。15 秒は、IPC の応答待ち 10 秒と SQLite の更新待ち 5 秒を合わせた時間である
+- ストックで受け付けた指示は、受付から 30 秒まで応答に戻るのを待つ。IPC の応答待ち 10 秒とストック送信結果の照合待ち 20 秒を合わせた時間である
 - `credits_required` で止まった会話は、自動では再開しない
 - 自動で再開したときは、`notice` を出さない。作業中の表示に戻ることで分かるためである (`features/notices.md`「出さない知らせ」)
-- 実行を手放す操作 (`release`) は、その会話の利用枠の戻りを待つタイマーも外す。閉じる・削除する操作で予約を使う場合は、予約中だけタイマーを止める。閉鎖や削除が確定せず、会話も親も開いたままなら、解除後に同じ予定時刻から待ち直す。期限を過ぎていれば解除後に試す (`features/conversation-lifecycle.md`)
+- 実行を手放す操作 (`release`) は、その会話の利用枠の戻りを待つタイマーも外す。完了・取り下げ・削除する操作で予約を使う場合は、予約中だけタイマーを止める。終了や削除が確定せず、会話も親も終了していなければ、解除後に同じ予定時刻から待ち直す。期限を過ぎていれば解除後に試す (`features/conversation-lifecycle.md`)
 - ランナーは書き込みトランザクションで同じトークンの予約を削除する。削除に失敗したら、同じトランザクションで期限を確認する。予約が有効な場合やロックを取れない場合は削除を再試行する。削除か期限切れを確かめるまで、会話の直列処理とタイマーの一時停止を保つ
-- 閉鎖を確定したとき、画面のサーバーは利用枠切れの会話とスレッドの最後の記録番号を保存する。ランナーは、番号が一致する間は予約の解除や再起動で古いタイマーを張り直さない
+- 終了を確定したとき、画面のサーバーは利用枠切れの会話とスレッドの最後の記録番号を保存する。ランナーは、番号が一致する間は予約の解除や再起動で古いタイマーを張り直さない
 
 ### マイグレーション
 

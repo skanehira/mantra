@@ -56,7 +56,7 @@ async function chooseConversation(page: Page, region: Locator) {
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("（US-024）残りの無い会話を Space z で閉じ、一覧の完了から選んで続きを送り、キーボードだけで再開する", async ({
+test("（US-024）残りの無い会話を Space z で取り下げ、一覧の完了から選んで続きを送り、キーボードだけで再開する", async ({
   page,
 }) => {
   await page.goto("/");
@@ -72,11 +72,11 @@ test("（US-024）残りの無い会話を Space z で閉じ、一覧の完了�
   await page.keyboard.press("Space");
   await page.keyboard.press("z");
   await expect(page).toHaveURL("/");
-  await expect(page.getByRole("dialog", { name: "会話を閉じますか?" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "会話を取り下げますか?" })).toHaveCount(0);
   await expect(inbox.getByRole("listbox")).toBeFocused();
   await expect(done.getByText(title, { exact: true })).toBeVisible();
-  await expect(done.getByText(/^閉じた/)).toBeVisible();
-  await capture(page, "閉じた会話が完了のカラムに移った一覧");
+  await expect(done.getByText(/^取り下げ/)).toBeVisible();
+  await capture(page, "取り下げた会話が完了のカラムに移った一覧");
 
   await chooseConversation(page, inbox);
 

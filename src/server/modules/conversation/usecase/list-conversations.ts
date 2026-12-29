@@ -1,6 +1,11 @@
 import { err, ok, type Result } from "neverthrow";
-import type { ListedConversation, ProjectConversations } from "../../../../shared/lifecycle";
-import type { ConversationRecord, LifecycleError, LifecycleRepository } from "../domain/lifecycle";
+import type { ListedThread, ProjectConversations } from "../../../../shared/lifecycle";
+import {
+  resolvedConversationStage,
+  type ConversationRecord,
+  type LifecycleError,
+  type LifecycleRepository,
+} from "../domain/lifecycle";
 
 export function listConversations(
   id: string,
@@ -13,7 +18,7 @@ export function listConversations(
       message: "プロジェクトが見つかりません。読み直してください。",
     });
   const rows = new Map(data.conversations.map((row) => [row.id, row]));
-  const threads = new Map<string, ListedConversation[]>();
+  const threads = new Map<string, ListedThread[]>();
   for (const thread of data.conversations) {
     if (thread.kind !== "thread" || thread.parentId === null) continue;
     const parent = rows.get(thread.parentId);
@@ -23,26 +28,26 @@ export function listConversations(
     conversations: data.conversations
       .filter((row) => row.kind === "chat")
       .sort((a, b) => b.lastActivityAt - a.lastActivityAt || b.id.localeCompare(a.id))
-      .map((row) => ({ ...listed(row), threads: threads.get(row.id) ?? [] })),
+      .map((row) => ({
+        id: row.id,
+        title: row.title,
+        runState: row.runState,
+        stage: resolvedConversationStage(row),
+        lastActivityAt: row.lastActivityAt,
+        threads: threads.get(row.id) ?? [],
+      })),
   });
 }
 
-function listed({
-  id,
-  title,
-  runState,
-  closedAt,
-  lastActivityAt,
-}: ConversationRecord): ListedConversation {
-  return { id, title, runState, closedAt, lastActivityAt };
-}
-
-function addThread(
-  groups: Map<string, ListedConversation[]>,
-  id: string,
-  thread: ConversationRecord,
-) {
+function addThread(groups: Map<string, ListedThread[]>, id: string, thread: ConversationRecord) {
+  const listed: ListedThread = {
+    id: thread.id,
+    title: thread.title,
+    runState: thread.runState,
+    closedAt: thread.closedAt,
+    lastActivityAt: thread.lastActivityAt,
+  };
   const group = groups.get(id);
-  if (group) group.push(listed(thread));
-  else groups.set(id, [listed(thread)]);
+  if (group) group.push(listed);
+  else groups.set(id, [listed]);
 }

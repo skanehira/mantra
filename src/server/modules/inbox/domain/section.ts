@@ -2,14 +2,14 @@ import type { RowPlacement } from "../../../../shared/inbox/schema";
 export type ConversationFacts = {
   runState: string;
   stopReason: string | null;
-  closedAt: number | null;
+  ended: boolean;
   unansweredQuestions: number;
   backgroundAlive: boolean;
   backgroundTasks: number;
 };
 export function threadNeedsDecision(c: ConversationFacts): boolean {
   return (
-    c.closedAt === null &&
+    !c.ended &&
     (["waiting_answer", "waiting_permission", "failed", "usage_limited"].includes(c.runState) ||
       (c.runState === "stopped" && c.stopReason === "restarted"))
   );
@@ -18,7 +18,7 @@ export function conversationSection(
   c: ConversationFacts,
   threadDecision: boolean,
 ): RowPlacement | null {
-  if (c.closedAt !== null) return null;
+  if (c.ended) return null;
   if (threadDecision) return { section: "decision", reason: "thread" };
   switch (c.runState) {
     case "working":
@@ -55,6 +55,7 @@ export type PullRequestSectionContext = {
     | "done"
     | "pending"
     | "design_completed"
+    | "withdrawn"
     | "pr"
     | "merged";
   manual: boolean;

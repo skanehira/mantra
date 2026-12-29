@@ -20,6 +20,7 @@ type TargetConversation = {
   kind: string;
   title: string | null;
   closedAt: number | null;
+  ended: boolean;
 };
 
 type TargetProject = {
@@ -35,7 +36,7 @@ export type DeliveryRepository = {
   projectResolved: (id: string) => ResolvedAgent | null;
 };
 
-export const conversationClosedReason = "配達先の会話が閉じています";
+export const conversationClosedReason = "配達先の会話が終了しています";
 export const conversationMissingReason = "配達先の会話が見つかりません";
 export const projectRemovedReason = "配達先のプロジェクトの登録が解除されています";
 export const conversationThreadReason = "配達先の会話はスレッドのため配達できません";
@@ -54,7 +55,7 @@ export function checkDeliveryTarget(
   if (task.targetKind === "new_once" && task.targetConversationId !== null) {
     const conversation = repo.conversation(task.targetConversationId);
     if (!conversation) return { ok: false, reason: conversationMissingReason };
-    if (conversation.closedAt !== null) return { ok: false, reason: conversationClosedReason };
+    if (conversation.ended) return { ok: false, reason: conversationClosedReason };
     if (conversation.kind !== "chat") return { ok: false, reason: conversationThreadReason };
     const project = repo.project(conversation.projectId);
     if (!project || project.removedAt !== null) return { ok: false, reason: projectRemovedReason };

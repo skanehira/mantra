@@ -205,7 +205,7 @@ function RoundRow({
           <p className={stopped ? "text-ink" : "text-muted"}>
             {stopped
               ? "改善を止めています。件数を入れると、その件数だけまとめます"
-              : "毎日 04:00 と、会話を閉じたときに教訓をまとめます"}
+              : "毎日 04:00 と、会話が完了したときに教訓をまとめます"}
           </p>
           {failure !== null || retry ? (
             <div className="flex flex-col gap-2 rounded-lg border border-wait bg-ground px-3 py-2">

@@ -67,15 +67,14 @@ describe("カードをマークする", () => {
     });
   });
 
-  it("閉じた会話はマークせず、別のカラムでも閉じた会話のメッセージを返す", () => {
+  it("終了した会話もマークでき、別のカラムのカードは別のカラムのメッセージを返す", () => {
     expect(markCard(closed("conversation:d"), noMarks, "done")).toEqual({
-      marks: noMarks,
-      message: markMessages.closed,
+      marks: { keys: ["conversation:d"], column: "done", target: "done" },
     });
     const marks = marked(["conversation:a"], "reply");
     expect(markCard(closed("conversation:d"), marks, "done")).toEqual({
       marks,
-      message: markMessages.closed,
+      message: markMessages.otherColumn,
     });
   });
 

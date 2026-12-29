@@ -16,7 +16,7 @@ import {
 } from "../../../../shared/agent";
 import {
   agentFirstPromptMessage,
-  agentSwitchClosed,
+  agentSwitchEnded,
   staleAgentMessage,
 } from "../../../../shared/conversation/agent-switch";
 import { conflict, InputRefused, type ConversationRuntime } from "./runtime";
@@ -70,7 +70,7 @@ export function switchAgent(
         if (same) return { conversation, revision, changed: false };
         if (revision !== expectedRevision) throw new InputRefused(conflict(staleAgentMessage));
         if (this.closing || this.releases.has(id))
-          throw new InputRefused(conflict(agentSwitchClosed));
+          throw new InputRefused(conflict(agentSwitchEnded));
         const blocked = this.store.agentSwitchBlocked(id, this.agentSwitchBusy(id));
         if (blocked) throw new InputRefused(conflict(blocked));
         return { conversation, revision, changed: true };

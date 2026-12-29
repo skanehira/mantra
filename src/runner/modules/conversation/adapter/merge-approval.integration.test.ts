@@ -71,6 +71,7 @@ function directMerge(
   const store = createMergeApprovalStore(f.database.sqlite);
   const runtime = {
     partsChanged: (id: string, parts: string[]) => options.parts?.(id, parts),
+    conversationCompleted: () => {},
     sendApplicationMessage: async () => ok({ result: "delivered" } as never),
     notifyChildMerged: async () => {},
   } as unknown as ConversationRuntime;
@@ -523,6 +524,39 @@ describe("マージ承認とローカルでのマージの結合テスト", () =
       call.args.join(" "),
     );
     expect(ghCalls).toEqual(["issue close 12"]);
+  });
+
+  it("（US-076）マージで会話が完了になると、作業中のスレッドを止めて完了の合図を出す", async () => {
+    const f = await setup();
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    const thread = (
+      await f.runner.runtime.start({
+        projectId: "p",
+        kind: "thread",
+        parentConversationId: "c",
+        cwd: f.worktreePath,
+        worktreeId: "wt1",
+        title: "スレッド",
+      })
+    )._unsafeUnwrap().conversationId;
+    expect(
+      (
+        await f.runner.runtime.send(thread, {
+          text: "作業中",
+          images: [],
+          origin: "developer",
+        })
+      ).isOk(),
+    ).toBe(true);
+    await expect.poll(() => f.runner.runtime.store.get(thread)?.runState).toBe("working");
+    const completed: string[] = [];
+    f.runner.runtime.subscribe((signal) => {
+      if (signal.type === "conversationCompleted") completed.push(signal.conversationId);
+    });
+    expect((await f.merge("c"))._unsafeUnwrap()).toEqual({ result: "queued", position: 1 });
+    expect(completed).toEqual(["c"]);
+    await expect.poll(() => f.runner.runtime.store.get(thread)?.runState).toBe("stopped");
   });
 
   it("（US-093）マージが済むと片付けの依頼の時刻を記録して知らせを出し、そのあと開発者の入力が届くと工程を応答に戻して依頼を空にする", async () => {
@@ -1469,10 +1503,10 @@ describe("マージ承認とローカルでのマージの結合テスト", () =
     ).toEqual({ stage: "implement" });
   });
 
-  it("（US-099）元の会話が閉じているか、完了かペンディングの工程か、質問待ちか許可待ちか止まった状態か idle で判断待ちの質問があるなら、child_merged の発言を送らない", async () => {
+  it("（US-099）元の会話が終了しているか、完了かペンディングの工程か、質問待ちか許可待ちか止まった状態か idle で判断待ちの質問があるなら、child_merged の発言を送らない", async () => {
     const f = await setup();
     const conditions = [
-      { id: "closed", values: { closedAt: 200 } },
+      { id: "closed", values: { stage: "withdrawn", stageChangedAt: 200, stageManual: true } },
       { id: "done", values: { stage: "done", stageChangedAt: 200 } },
       { id: "pending", values: { stage: "pending", stageChangedAt: 200 } },
       { id: "waiting-answer", values: { runState: "waiting_answer" } },

@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { err, ok, Result } from "neverthrow";
 import { backgroundWaitSchema } from "../../../../shared/activity/background-wait";
+import type { StagePullRequest } from "../../../../shared/activity/stage";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
   conversationMergeApprovals,
@@ -86,12 +87,35 @@ export function createWorktreeRepository(
               approval.commit,
             ]);
         }
+        const pullRequests = new Map<string, StagePullRequest[]>();
+        for (const pr of db
+          .select({
+            conversationId: conversationPullRequests.conversationId,
+            state: conversationPullRequests.state,
+            mergedAt: conversationPullRequests.mergedAt,
+          })
+          .from(conversationPullRequests)
+          .all()) {
+          const list = pullRequests.get(pr.conversationId) ?? [];
+          list.push({
+            number: 0,
+            state: pr.state,
+            isDraft: false,
+            reviewDecision: "",
+            reviewRequested: false,
+            checks: null,
+            mergedAt: pr.mergedAt,
+            fetchError: "",
+          });
+          pullRequests.set(pr.conversationId, list);
+        }
         return {
           project,
           worktrees: registered,
           conversations: db
             .select({
               id: conversations.id,
+              kind: conversations.kind,
               cwd: conversations.cwd,
               worktreeId: conversations.worktreeId,
               title: conversations.title,
@@ -99,6 +123,8 @@ export function createWorktreeRepository(
               closedAt: conversations.closedAt,
               parentId: conversations.parentConversationId,
               stage: conversations.stage,
+              stageChangedAt: conversations.stageChangedAt,
+              stageManual: conversations.stageManual,
               backgroundWait: conversations.backgroundWait,
             })
             .from(conversations)
@@ -107,6 +133,7 @@ export function createWorktreeRepository(
             .all()
             .map(({ backgroundWait, ...conversation }) => ({
               ...conversation,
+              pullRequests: pullRequests.get(conversation.id) ?? [],
               liveBackground: hasLiveBackground(backgroundWait),
               approvalMergedAt: approvals.get(conversation.id) ?? null,
               mergedPrHeads: [...new Set(mergedHeads.get(conversation.id) ?? [])],

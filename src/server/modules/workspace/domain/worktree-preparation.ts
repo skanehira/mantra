@@ -1,4 +1,5 @@
 import type { Result } from "neverthrow";
+import type { ConversationStage, StagePullRequest } from "../../../../shared/activity/stage";
 import type {
   WorktreePreparationPhase,
   WorktreePreparationState,
@@ -19,9 +20,13 @@ export type PreparationRecord = {
 export type PreparationConversation = {
   id: string;
   projectId: string;
-  closedAt: number | null;
+  kind: string;
+  stage: ConversationStage | null;
+  stageChangedAt: number | null;
+  stageManual: boolean;
   cwd: string;
   worktreeId: string | null;
+  pullRequests: StagePullRequest[];
 };
 
 export type PreparationProject = {

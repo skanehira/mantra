@@ -47,7 +47,7 @@ test.afterAll(() =>
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("（US-076）一覧で残りの無い会話の行の dd を押すと、会話を開かずに閉じ、一覧のまま完了のカラムへ移る", async ({
+test("（US-076）一覧で残りの無い会話の行の dd を押すと、会話を開かずに取り下げ、一覧のまま完了のカラムへ移る", async ({
   page,
 }) => {
   await page.goto("/");
@@ -57,7 +57,7 @@ test("（US-076）一覧で残りの無い会話の行の dd を押すと、会�
   const done = inbox.getByRole("group", { name: "完了", exact: true });
   await expect(row).toBeVisible();
   await expect(buffer).toBeFocused();
-  await capture(page, "閉じる前の一覧");
+  await capture(page, "取り下げ前の一覧");
 
   await page.keyboard.press("/");
   await expect(inbox.page().getByRole("textbox", { name: "検索" })).toBeFocused();
@@ -67,9 +67,10 @@ test("（US-076）一覧で残りの無い会話の行の dd を押すと、会�
   await page.keyboard.press("d");
   await page.keyboard.press("d");
   await expect(done.getByText(title, { exact: true })).toBeVisible();
-  await expect(done.getByText(/^閉じた/)).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "会話を閉じますか?" })).toHaveCount(0);
+  await expect(done.getByText(/^取り下げ/)).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "会話を取り下げますか?" })).toHaveCount(0);
   await expect(page).toHaveURL("/");
   await expect(buffer).toBeFocused();
-  await capture(page, "閉じた会話が完了のカラムへ移った一覧");
+  await done.scrollIntoViewIfNeeded();
+  await capture(page, "取り下げた会話が完了のカラムへ移った一覧");
 });

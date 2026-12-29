@@ -1061,14 +1061,14 @@ test("（US-028）スマホの一覧で、マージ承認と完了のセクシ�
   const now = Date.now();
   const closed = Array.from({ length: 3 }, (_, index) => ({
     id: ulid(),
-    title: `閉じた会話 ${String(index + 1).padStart(2, "0")}`,
+    title: `終了した会話 ${String(index + 1).padStart(2, "0")}`,
     closedAt: now - index * 1000,
   }));
   const db = new Database(databasePath(home), { fileMustExist: true });
   try {
     db.pragma("foreign_keys = ON");
     const insert = db.prepare(
-      "INSERT INTO conversations (id, project_id, kind, title, cwd, run_state, last_seq, last_read_seq, last_activity_at, closed_at) VALUES (?, ?, 'chat', ?, ?, 'idle', 0, 0, ?, ?)",
+      "INSERT INTO conversations (id, project_id, kind, title, cwd, run_state, stage, stage_changed_at, stage_manual, last_seq, last_read_seq, last_activity_at) VALUES (?, ?, 'chat', ?, ?, 'idle', 'done', ?, 1, 0, 0, ?)",
     );
     for (const chat of closed) {
       insert.run(chat.id, projectId, chat.title, projectPath, chat.closedAt, chat.closedAt);
@@ -1091,7 +1091,7 @@ test("（US-028）スマホの一覧で、マージ承認と完了のセクシ�
     const merge = page.getByRole("region", { name: "マージ承認" });
     const done = page.getByRole("region", { name: "完了" });
     await expect(merge.getByRole("link", { name: new RegExp(title) })).toBeVisible();
-    await expect(done.getByRole("link").filter({ hasText: /^閉じた会話 01/ })).toBeVisible();
+    await expect(done.getByRole("link").filter({ hasText: /^終了した会話 01/ })).toBeVisible();
     await capture(page, "一覧にマージ承認と完了のセクションが並ぶ");
 
     const mergeButton = merge.getByRole("button", { name: /^マージ承認 / });
@@ -1105,13 +1105,13 @@ test("（US-028）スマホの一覧で、マージ承認と完了のセクシ�
     const doneButton = done.getByRole("button", { name: /^完了 / });
     await doneButton.click();
     await expect(doneButton).toHaveAttribute("aria-expanded", "false");
-    await expect(done.getByRole("link").filter({ hasText: /^閉じた会話 01/ })).toBeHidden();
+    await expect(done.getByRole("link").filter({ hasText: /^終了した会話 01/ })).toBeHidden();
     await capture(page, "完了の見出しをタップして完了のセクションを畳んだ状態");
     await doneButton.click();
     await expect(doneButton).toHaveAttribute("aria-expanded", "true");
-    await expect(done.getByRole("link").filter({ hasText: /^閉じた会話 01/ })).toBeVisible();
+    await expect(done.getByRole("link").filter({ hasText: /^終了した会話 01/ })).toBeVisible();
 
-    const oldest = done.getByRole("link").filter({ hasText: /^閉じた会話 03/ });
+    const oldest = done.getByRole("link").filter({ hasText: /^終了した会話 03/ });
     await expect(oldest).toBeHidden();
     await done.getByRole("button", { name: /ほか \d+ 件を表示する/ }).click();
     await expect(oldest).toBeVisible();
@@ -1119,8 +1119,8 @@ test("（US-028）スマホの一覧で、マージ承認と完了のセクシ�
 
     await oldest.click();
     await expect(page).toHaveURL(`/conversations/${closed[2]!.id}`);
-    await expect(page.getByRole("heading", { name: "閉じた会話 03", exact: true })).toBeVisible();
-    await capture(page, "残りを広げて開いた閉じた会話の画面");
+    await expect(page.getByRole("heading", { name: "終了した会話 03", exact: true })).toBeVisible();
+    await capture(page, "残りを広げて開いた終了した会話の画面");
   } finally {
     cleanup();
   }

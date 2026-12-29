@@ -50,7 +50,7 @@ test.beforeAll(() => {
   );
   for (const [index, title] of moveTargets.entries()) {
     const id = ulid();
-    const at = Date.now() - (index + 1) * 1000;
+    const at = Date.now() + (moveTargets.length - index) * 1000;
     db.prepare(
       "INSERT INTO conversations (id, project_id, kind, cwd, title, run_state, stage, stage_changed_at, stage_manual, last_seq, last_activity_at) VALUES (?, ?, 'chat', ?, ?, 'idle', 'done', ?, 1, 2, ?)",
     ).run(id, projectId, home, title, at, at);

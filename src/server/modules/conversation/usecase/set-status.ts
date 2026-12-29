@@ -20,11 +20,6 @@ export function setStatus(
       if (!state) return err({ code: "not_found", message: "会話が見つかりません。" });
       if (state.kind === "thread")
         return err({ code: "invalid_input", message: "スレッドのステータスは変えられません" });
-      if (state.closedAt !== null)
-        return err({
-          code: "conflict",
-          message: "閉じた会話のステータスは変えられません。開き直してから変更してください",
-        });
       if (state.stageManual && state.stage === status) return ok({ status });
       const at = deps.now();
       const leftMergeApproval = state.stage === "merge_approval";
@@ -53,7 +48,6 @@ export function setStatus(
           kind: state.kind,
           stage: status,
           stageChangedAt: at,
-          closedAt: state.closedAt,
           stageManual: true,
         },
         pullRequests,

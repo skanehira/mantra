@@ -48,6 +48,11 @@ export type Conversation = {
   lastActivityAt: number | null;
   backgroundTasks: number;
   closedAt: number | null;
+  stage: ConversationStage | null;
+  stageChangedAt: number | null;
+  stageManual: boolean;
+  ended: boolean;
+  completed: boolean;
   inheritedTimeline?: TimelineEntry[];
 };
 export type ConversationWorkspace = Pick<Conversation, "cwd" | "worktreeId">;
@@ -97,7 +102,7 @@ export type CreatedConversationStatus = {
   title: string;
   stage: string;
   runState: string;
-  closed: boolean;
+  ended: boolean;
 };
 export type SendResult =
   | { result: "delivered"; seq: number }

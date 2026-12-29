@@ -88,15 +88,21 @@ export function inboxFixture(inbox: Partial<InboxDependencies> = {}) {
       );
     },
     conversation(id: string, values: Partial<typeof conversations.$inferInsert> = {}) {
+      const kind = values.kind ?? "chat";
+      const endedByClosedAt =
+        kind === "chat" && values.closedAt != null && values.stage === undefined;
       opened.db
         .insert(conversations)
         .values({
           id,
           projectId: "p",
-          kind: "chat",
+          kind,
           cwd: "/p",
           title: id,
           lastActivityAt: 100,
+          ...(endedByClosedAt
+            ? { stage: "done", stageChangedAt: values.closedAt, stageManual: true, closedAt: null }
+            : {}),
           ...values,
         })
         .run();
@@ -137,7 +143,6 @@ export function expectedRow(values: Partial<InboxRow>): InboxRow {
     threadAnswers: 0,
     activity: null,
     pullRequests: null,
-    doneAt: null,
     ...values,
   };
 }
@@ -157,9 +162,6 @@ export function expectedCard(values: Partial<InboxCard>): InboxCard {
     pullRequests: null,
     unread: false,
     lastActivityAt: 100,
-    closedAt: null,
-    designCompletedAt: null,
-    doneAt: null,
     stageLabel: null,
     stageChangedAt: null,
     workDurationMs: null,

@@ -877,13 +877,14 @@ it("まだ消費していない会話は、閉じていて消費済みになっ�
     .run();
   const base = { projectId: "p", cwd: home };
   const removedBase = { projectId: "removed", cwd: home };
+  const ended = { stage: "done", stageChangedAt: 1, stageManual: true } as const;
   db.insert(conversations)
     .values([
-      { ...base, id: "not-extracted", kind: "chat", closedAt: 1, lastSeq: 2 },
-      { ...base, id: "unconsumed-lesson", kind: "chat", closedAt: 1, lastSeq: 2 },
-      { ...base, id: "consumed", kind: "chat", closedAt: 1, lastSeq: 2 },
+      { ...base, ...ended, id: "not-extracted", kind: "chat", lastSeq: 2 },
+      { ...base, ...ended, id: "unconsumed-lesson", kind: "chat", lastSeq: 2 },
+      { ...base, ...ended, id: "consumed", kind: "chat", lastSeq: 2 },
       { ...base, id: "open", kind: "chat", closedAt: null, lastSeq: 2 },
-      { ...base, id: "parent", kind: "chat", closedAt: 1, lastSeq: 0 },
+      { ...base, ...ended, id: "parent", kind: "chat", lastSeq: 0 },
       {
         ...base,
         id: "thread",
@@ -892,9 +893,9 @@ it("まだ消費していない会話は、閉じていて消費済みになっ�
         closedAt: null,
         lastSeq: 1,
       },
-      { ...base, id: "gave-up", kind: "chat", closedAt: 1, lastSeq: 2 },
-      { ...removedBase, id: "removed-unconsumed", kind: "chat", closedAt: 1, lastSeq: 2 },
-      { ...removedBase, id: "removed-consumed", kind: "chat", closedAt: 1, lastSeq: 2 },
+      { ...base, ...ended, id: "gave-up", kind: "chat", lastSeq: 2 },
+      { ...removedBase, ...ended, id: "removed-unconsumed", kind: "chat", lastSeq: 2 },
+      { ...removedBase, ...ended, id: "removed-consumed", kind: "chat", lastSeq: 2 },
     ])
     .run();
   db.insert(lessonFailures)

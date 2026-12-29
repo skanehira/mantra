@@ -25,7 +25,13 @@ export function deleteConversation(
     if (deps.repository.preparationState(id) === "preparing") return err(preparingDelete);
     const workspace = current.kind === "chat" ? deps.worktree.workspace(id) : null;
     const deleted = await deleteReserved(id, current, deps);
-    if (deleted.isOk() && workspace) await deps.worktree.removeDeleted(id, workspace);
+    if (deleted.isOk() && workspace)
+      await deps.worktree.removeEnded({
+        kind: "delete",
+        conversationId: id,
+        worktreeId: workspace.worktreeId,
+        background: workspace.background,
+      });
     return deleted;
   });
 }

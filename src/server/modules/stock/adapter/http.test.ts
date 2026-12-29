@@ -263,7 +263,11 @@ describe("ストックとスレッド API", () => {
     async (situation) => {
       expect((await send("c", "idle 元の会話")).isOk()).toBe(true);
       await idle();
-      database.sqlite.prepare("UPDATE conversations SET closed_at=1 WHERE id='c'").run();
+      database.sqlite
+        .prepare(
+          "UPDATE conversations SET stage='done', stage_changed_at=1, stage_manual=1 WHERE id='c'",
+        )
+        .run();
       const instruction = await add();
       const question = await addQuestion("分岐する質問");
       const fork = agent.fork.bind(agent);
@@ -293,7 +297,7 @@ describe("ストックとスレッド API", () => {
       db.exec("BEGIN IMMEDIATE");
       db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)").run("stock-fixture-setting", "{}");
       if (workerData.closedAgainAt !== null)
-        db.prepare("UPDATE conversations SET closed_at=? WHERE id='c'").run(workerData.closedAgainAt);
+        db.prepare("UPDATE conversations SET stage='done', stage_changed_at=?, stage_manual=1 WHERE id='c'").run(workerData.closedAgainAt);
       parentPort.once("message", () => {
         db.exec("COMMIT");
         db.close();
@@ -358,13 +362,13 @@ describe("ストックとスレッド API", () => {
         await (await request("/api/conversations/c/stock")).json(),
       ).items;
       expect({
-        closedAt: runner.runtime.store.get("c")?.closedAt,
+        ended: runner.runtime.store.get("c")?.ended,
         states: item.map(({ id, state }) => [id, state]),
         instructionRequests: agent.sent.length,
         threads: await listThreads(),
         busyTimeout: screenDatabase.sqlite.pragma("busy_timeout", { simple: true }),
       }).toEqual({
-        closedAt: closedAgainAt,
+        ended: closedAgainAt !== null,
         states: [
           [instruction.id, "sent"],
           [question.id, "stocked"],
@@ -1083,7 +1087,11 @@ describe("ストックとスレッド API", () => {
         expect((await send("c", "先に動く作業")).isOk()).toBe(true);
         await vi.waitFor(() => expect(runner.runtime.store.get("c")?.runState).toBe("working"));
       } else {
-        database.sqlite.prepare("UPDATE conversations SET closed_at=1 WHERE id='c'").run();
+        database.sqlite
+          .prepare(
+            "UPDATE conversations SET stage='done', stage_changed_at=1, stage_manual=1 WHERE id='c'",
+          )
+          .run();
       }
       const closedAgainAt = "closedAgainAt" in condition ? condition.closedAgainAt : null;
       if (active)
@@ -1124,7 +1132,9 @@ describe("ストックとスレッド API", () => {
         await entered;
         if (closedAgainAt !== null)
           screenDatabase.sqlite
-            .prepare("UPDATE conversations SET closed_at=? WHERE id='c'")
+            .prepare(
+              "UPDATE conversations SET stage='done', stage_changed_at=?, stage_manual=1 WHERE id='c'",
+            )
             .run(closedAgainAt);
         requestClock += 10_000;
         fireRequestDeadline();
@@ -1195,7 +1205,7 @@ describe("ストックとスレッド API", () => {
         const retried = await sendStock(sendInput);
         expect({ status: retried.status, body: await retried.json() }).toEqual({ status, body });
       }
-      expect(last.closedAt).toBe(closedAgainAt ?? (active || item ? null : 1));
+      expect(last.ended).toBe(closedAgainAt !== null ? true : !(active || item));
       expect({
         states,
         threads: threads.map(({ id, stockId }) => ({ id, stockId })),
@@ -1321,7 +1331,11 @@ describe("ストックとスレッド API", () => {
     expect(await list.json()).toEqual({
       items: [baseItem("s001"), baseItem("s002"), baseItem("s003")],
     });
-    database.sqlite.prepare("UPDATE conversations SET closed_at=1 WHERE id='c'").run();
+    database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage='done', stage_changed_at=1, stage_manual=1 WHERE id='c'",
+      )
+      .run();
     const selected = await sendStock(
       {
         kinds: "instructions",
@@ -1335,7 +1349,7 @@ describe("ストックとスレッド API", () => {
       instructions: { count: 1, delivery: "delivered" },
       questions: [],
     });
-    expect(runner.runtime.store.get("c")?.closedAt).toBe(null);
+    expect(runner.runtime.store.get("c")?.ended).toBe(false);
     expect(
       database.sqlite.prepare("SELECT id,state,sent_seq FROM stock_items ORDER BY id").all(),
     ).toEqual([
@@ -1432,7 +1446,11 @@ describe("ストックとスレッド API", () => {
   it("質問だけなら元の会話を開き直さず、分岐への返信でも親の記録は維持する", async () => {
     expect((await send("c", "idle 元の会話")).isOk()).toBe(true);
     await idle();
-    database.sqlite.prepare("UPDATE conversations SET closed_at=1 WHERE id='c'").run();
+    database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage='done', stage_changed_at=1, stage_manual=1 WHERE id='c'",
+      )
+      .run();
     const parent = runner.runtime.store.get("c")!;
     const history = runner.runtime.store.events("c");
     const fork = agent.fork.bind(agent);
@@ -1548,7 +1566,15 @@ describe("ストックとスレッド API", () => {
       "idle スレッドの返事2",
     ]);
     expect(runner.runtime.store.events("c")).toEqual(history);
-    expect(runner.runtime.store.get("c")).toEqual({ ...parent, closedAt: null });
+    expect(runner.runtime.store.get("c")).toEqual({
+      ...parent,
+      stage: "reply",
+      stageChangedAt: expect.any(Number),
+      stageManual: false,
+      ended: false,
+      completed: false,
+      closedAt: null,
+    });
   });
 
   it("分岐できない質問を残し、次の質問を別のスレッドで届ける", async () => {
@@ -1912,7 +1938,11 @@ describe("ストックとスレッド API", () => {
     const restored = await request("/api/stock/s001", "PATCH", { state: "stocked" });
     expect(restored.status).toBe(200);
     expect(await restored.json()).toEqual({ item: baseItem("s001", { text: "修正した指示" }) });
-    database.sqlite.prepare("UPDATE conversations SET closed_at=1 WHERE id='c'").run();
+    database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage='done', stage_changed_at=1, stage_manual=1 WHERE id='c'",
+      )
+      .run();
     expect(await (await request("/api/conversations/c/stock")).json()).toEqual({
       items: [
         baseItem("s001", { text: "修正した指示" }),
@@ -2062,9 +2092,12 @@ describe("ストックとスレッド API", () => {
       thread();
       expect((await finish("t", { action: "close" })).status).toBe(200);
       expect(runner.runtime.store.get("t")?.closedAt).toBe(1234);
-      database.sqlite
-        .prepare("UPDATE conversations SET closed_at=? WHERE id='c'")
-        .run(parentClosedAt);
+      if (parentClosedAt !== null)
+        database.sqlite
+          .prepare(
+            "UPDATE conversations SET stage='done', stage_changed_at=?, stage_manual=1 WHERE id='c'",
+          )
+          .run(parentClosedAt);
 
       const reply = "idle 期限についての補足です";
       const response = await request("/api/conversations/t/messages", "POST", {
@@ -2076,10 +2109,10 @@ describe("ストックとスレッド API", () => {
       expect(response.status).toBe(202);
       expect(await response.json()).toEqual({ result: "delivered", queueItem: null });
       expect(
-        database.sqlite.prepare("SELECT id, closed_at FROM conversations ORDER BY id").all(),
+        database.sqlite.prepare("SELECT id, stage, closed_at FROM conversations ORDER BY id").all(),
       ).toEqual([
-        { id: "c", closed_at: null },
-        { id: "t", closed_at: null },
+        { id: "c", stage: parentClosedAt === null ? null : "reply", closed_at: null },
+        { id: "t", stage: null, closed_at: null },
       ]);
       expect(agent.sent.map(({ text }) => text)).toEqual([reply]);
     },

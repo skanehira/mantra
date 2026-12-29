@@ -181,7 +181,9 @@ it("（US-002）完了のカードの作業にかかった時間は、タイム�
         kind: "chat",
         cwd: "/p",
         runState: "idle",
-        closedAt,
+        stage: "done",
+        stageChangedAt: closedAt,
+        stageManual: true,
       },
       {
         id: parentOnly,
@@ -189,7 +191,9 @@ it("（US-002）完了のカードの作業にかかった時間は、タイム�
         kind: "chat",
         cwd: "/p",
         runState: "idle",
-        closedAt: created + 120_000 + 30 * minute,
+        stage: "done",
+        stageChangedAt: created + 120_000 + 30 * minute,
+        stageManual: true,
       },
       {
         id: designWorking,
@@ -206,7 +210,9 @@ it("（US-002）完了のカードの作業にかかった時間は、タイム�
         kind: "chat",
         cwd: "/p",
         runState: "idle",
-        closedAt: created + 1_000,
+        stage: "done",
+        stageChangedAt: created + 1_000,
+        stageManual: true,
       },
     ])
     .run();
@@ -342,7 +348,7 @@ it("（US-002）完了のカードの作業にかかった時間は、タイム�
     [withTimeline]: 31 * minute,
     [withoutTimeline]: 45 * minute,
     [parentOnly]: 30 * minute,
-    [designWorking]: null,
+    [designWorking]: 30 * minute,
     [noCreatedTime]: null,
   });
 });
@@ -614,7 +620,9 @@ it("同じ一覧を続けて取得したときは完了のカードの会話の�
         kind: "chat",
         cwd: "/p",
         runState: "idle",
-        closedAt: base + 10 * minute,
+        stage: "done",
+        stageChangedAt: base + 10 * minute,
+        stageManual: true,
       },
       {
         id: shown,
@@ -622,7 +630,9 @@ it("同じ一覧を続けて取得したときは完了のカードの会話の�
         kind: "chat",
         cwd: "/p",
         runState: "idle",
-        closedAt: base + 20 * minute,
+        stage: "done",
+        stageChangedAt: base + 20 * minute,
+        stageManual: true,
       },
     ])
     .run();

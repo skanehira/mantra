@@ -618,7 +618,11 @@ it.each([
     const id = await f.start();
     expect(await f.send(id, "失敗")).toEqual(delivered);
     await settled(f, id, "failed");
-    f.database.sqlite.prepare("UPDATE conversations SET closed_at=50 WHERE id=?").run(id);
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage='done', stage_changed_at=50, stage_manual=1 WHERE id=?",
+      )
+      .run(id);
     const endManual = deferred();
     const endAutomatic = deferred();
     f.agent.beforeTurnEnd = () =>
@@ -627,33 +631,33 @@ it.each([
           ? Promise.resolve()
           : endManual.promise
         : endAutomatic.promise;
-    const closedAtWhenStopped: (number | null | undefined)[] = [];
+    const endedWhenStopped: boolean[] = [];
     f.runner().runtime.subscribe((signal) => {
       if (
         signal.type === "stopped" &&
         signal.conversationId === id &&
         signal.reason === "usage_limit"
       )
-        closedAtWhenStopped.push(f.runner().runtime.store.get(id)?.closedAt);
+        endedWhenStopped.push(f.runner().runtime.store.get(id)?.ended ?? false);
     });
     try {
       expect(await f.resume(id)).toEqual(resumeAccepted);
       endManual.resolve();
       await settled(f, id, "usage_limited");
-      expect(closedAtWhenStopped).toEqual([beforeReopen ? 50 : null]);
+      expect(endedWhenStopped).toEqual([true]);
       await f.clock.advance(deadline - f.clock.now() - 1);
       const stopped = (await f.snapshot(id)).body.conversation;
       expect({
         state: stopped.runState,
         reason: stopped.stopReason,
         resetsAt: stopped.resetsAt,
-        closedAt: stopped.closedAt,
+        ended: stopped.ended,
         sent: f.agent.messages.map(({ text }) => text),
       }).toEqual({
         state: "usage_limited",
         reason: "usage_limit",
         resetsAt: resetsAt === null ? null : resetsAt * 1000,
-        closedAt: null,
+        ended: true,
         sent: ["失敗", resumeText],
       });
       await f.clock.advance(1);
@@ -662,14 +666,14 @@ it.each([
         .events;
       expect({
         state: active.runState,
-        closedAt: active.closedAt,
+        ended: active.ended,
         sent: f.agent.messages.map(({ text }) => text),
         resumed: history.filter(({ type }) => type === "resumed").map(({ payload }) => payload),
       }).toEqual({
-        state: "working",
-        closedAt: null,
-        sent: ["失敗", resumeText, resumeText],
-        resumed: [{ by: "developer" }, { by: "usage_limit" }],
+        state: "usage_limited",
+        ended: true,
+        sent: ["失敗", resumeText],
+        resumed: [{ by: "developer" }],
       });
     } finally {
       endManual.resolve();
@@ -686,7 +690,11 @@ it.each(["期限内に開き直す", "応答が失われて待機を打ち切る
     const id = await f.start();
     expect(await f.send(id, "失敗")).toEqual(delivered);
     await settled(f, id, "failed");
-    f.database.sqlite.prepare("UPDATE conversations SET closed_at=50 WHERE id=?").run(id);
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage='done', stage_changed_at=50, stage_manual=1 WHERE id=?",
+      )
+      .run(id);
     const allowResponse = deferred();
     const responseReady = deferred();
     f.deps.runner = {
@@ -707,22 +715,26 @@ it.each(["期限内に開き直す", "応答が失われて待機を打ち切る
       await settled(f, id, "usage_limited");
       await f.clock.advance(0);
       expect({
-        closedAt: (await f.snapshot(id)).body.conversation.closedAt,
+        ended: (await f.snapshot(id)).body.conversation.ended,
         messages: f.agent.messages.map(({ text }) => text),
-      }).toEqual({ closedAt: 50, messages: ["失敗", resumeText] });
+      }).toEqual({ ended: true, messages: ["失敗", resumeText] });
       allowResponse.resolve();
       if (scenario === "期限内に開き直す") {
         expect(await manual).toEqual(resumeAccepted);
         await f.clock.advance(1000);
         expect({
-          closedAt: (await f.snapshot(id)).body.conversation.closedAt,
+          ended: (await f.snapshot(id)).body.conversation.ended,
           messages: f.agent.messages.map(({ text }) => text),
-        }).toEqual({ closedAt: null, messages: ["失敗", resumeText, resumeText] });
+        }).toEqual({ ended: true, messages: ["失敗", resumeText] });
       } else {
         expect(await manual).toEqual({ status: 503, body: { error: runnerUnavailable } });
         await f.clock.advance(15_000);
-        expect((await f.snapshot(id)).body.conversation.closedAt).toBe(50);
-        f.database.sqlite.prepare("UPDATE conversations SET closed_at=NULL WHERE id=?").run(id);
+        expect((await f.snapshot(id)).body.conversation.ended).toBe(true);
+        f.database.sqlite
+          .prepare(
+            "UPDATE conversations SET stage='reply', stage_changed_at=50, stage_manual=0 WHERE id=?",
+          )
+          .run(id);
         await f.clock.advance(1000);
         expect({
           state: (await f.snapshot(id)).body.conversation.runState,
@@ -741,26 +753,34 @@ it("正常に開き直したあとでも再度閉じた利用枠停止は自動�
   const id = await f.start();
   expect(await f.send(id, "失敗")).toEqual(delivered);
   await settled(f, id, "failed");
-  f.database.sqlite.prepare("UPDATE conversations SET closed_at=50 WHERE id=?").run(id);
+  f.database.sqlite
+    .prepare(
+      "UPDATE conversations SET stage='done', stage_changed_at=50, stage_manual=1 WHERE id=?",
+    )
+    .run(id);
   expect(await f.resume(id)).toEqual(resumeAccepted);
-  expect(f.scheduleRetries).toEqual([id]);
+  expect(f.scheduleRetries).toEqual([]);
   await settled(f, id, "usage_limited");
-  expect((await f.snapshot(id)).body.conversation.closedAt).toBeNull();
+  expect((await f.snapshot(id)).body.conversation.ended).toBe(true);
   const released = await f.link.call("POST", `/conversations/${id}/release`);
   expect(released._unsafeUnwrap()).toEqual({ status: 200, body: { run_state: "usage_limited" } });
-  f.database.sqlite.prepare("UPDATE conversations SET closed_at=51 WHERE id=?").run(id);
+  f.database.sqlite
+    .prepare(
+      "UPDATE conversations SET stage='done', stage_changed_at=51, stage_manual=1 WHERE id=?",
+    )
+    .run(id);
 
   await f.clock.advance(183000 - f.clock.now());
   const stopped = (await f.snapshot(id)).body.conversation;
   expect({
     state: stopped.runState,
     reason: stopped.stopReason,
-    closedAt: stopped.closedAt,
+    ended: stopped.ended,
     messages: f.agent.messages.map(({ text }) => text),
   }).toEqual({
     state: "usage_limited",
     reason: "usage_limit",
-    closedAt: 51,
+    ended: true,
     messages: ["失敗", resumeText],
   });
 });
@@ -830,11 +850,15 @@ it("閉じた失敗会話の再開は届ける前の確認に断られた間は�
   const id = await f.start();
   expect(await f.send(id, "失敗する指示")).toEqual(delivered);
   await settled(f, id, "failed");
-  f.database.sqlite.prepare("UPDATE conversations SET closed_at=50 WHERE id=?").run(id);
+  f.database.sqlite
+    .prepare(
+      "UPDATE conversations SET stage='done', stage_changed_at=50, stage_manual=1 WHERE id=?",
+    )
+    .run(id);
   const inspections: unknown[] = [];
   let refusal: { code: "conflict" | "worktree_failed"; message: string } | null = null;
   f.runner().runtime.runOptions.registerDeliveryGuard((conversation, input) => {
-    inspections.push({ id: conversation.id, closedAt: conversation.closedAt, input });
+    inspections.push({ id: conversation.id, ended: conversation.ended, input });
     return refusal ? err(refusal) : ok(undefined);
   });
   const before = await f.snapshot(id);
@@ -853,20 +877,20 @@ it("閉じた失敗会話の再開は届ける前の確認に断られた間は�
   expect(f.agent.messages).toEqual([{ text: "失敗する指示", images: [], uuid: "uuid-1" }]);
 
   refusal = null;
-  const closedAtWhenSent: (number | null | undefined)[] = [];
-  f.agent.beforeSend = () => closedAtWhenSent.push(f.runner().runtime.store.get(id)?.closedAt);
+  const endedWhenSent: boolean[] = [];
+  f.agent.beforeSend = () => endedWhenSent.push(f.runner().runtime.store.get(id)?.ended ?? false);
   expect(await f.resume(id)).toEqual(resumeAccepted);
   expect({
-    closedAtWhenSent,
-    current: (await f.snapshot(id)).body.conversation.closedAt,
+    endedWhenSent,
+    current: (await f.snapshot(id)).body.conversation.ended,
     inspections,
     sent: f.agent.messages,
   }).toEqual({
-    closedAtWhenSent: [50],
-    current: null,
+    endedWhenSent: [true],
+    current: true,
     inspections: Array.from({ length: 3 }, () => ({
       id,
-      closedAt: 50,
+      ended: true,
       input: { text: resumeText, images: [], origin: "resume" },
     })),
     sent: [
@@ -911,34 +935,38 @@ it.each(["開き直し前に成功", "開き直し後に成功", "失敗"] as co
       initialEnd.resolve();
     }
     await settled(f, id, "failed");
-    f.database.sqlite.prepare("UPDATE conversations SET closed_at=50 WHERE id=?").run(id);
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage='done', stage_changed_at=50, stage_manual=1 WHERE id=?",
+      )
+      .run(id);
     const successfulEnd = deferred();
     f.agent.beforeTurnEnd = order === "開き直し後に成功" ? () => successfulEnd.promise : undefined;
-    const closedAtEnd: (number | null | undefined)[] = [];
+    const endedAtEnd: boolean[] = [];
     f.runner().runtime.subscribe((signal) => {
       if (
         signal.type === "turnEnded" &&
         signal.conversationId === id &&
         signal.subtype === (failed ? "error_during_execution" : "success")
       )
-        closedAtEnd.push(f.runner().runtime.store.get(id)?.closedAt);
+        endedAtEnd.push(f.runner().runtime.store.get(id)?.ended ?? false);
     });
     try {
       expect(await f.resume(id)).toEqual(resumeAccepted);
     } finally {
       successfulEnd.resolve();
     }
-    await expect.poll(() => closedAtEnd).toEqual([order === "開き直し後に成功" ? null : 50]);
+    await expect.poll(() => endedAtEnd).toEqual([true]);
     await f.runner().runtime.serial(id, async () => ok(undefined));
     const after = (await f.snapshot(id)).body;
     expect({
       state: after.conversation.runState,
-      closedAt: after.conversation.closedAt,
+      ended: after.conversation.ended,
       queue: after.queue,
       messages: f.agent.messages,
     }).toEqual({
       state: failed ? "failed" : "working",
-      closedAt: null,
+      ended: failed,
       queue: failed ? [queued] : [],
       messages: [
         { text: "初回", images: [], uuid: "uuid-1" },
@@ -965,7 +993,11 @@ it("明示的に再開していない閉じた会話では、正常終了後も�
   try {
     expect(await f.send(id, "初回")).toEqual(delivered);
     expect((await f.send(id, "預けた指示")).body.result).toBe("queued");
-    f.database.sqlite.prepare("UPDATE conversations SET closed_at=50 WHERE id=?").run(id);
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage='done', stage_changed_at=50, stage_manual=1 WHERE id=?",
+      )
+      .run(id);
   } finally {
     end.resolve();
   }
@@ -973,11 +1005,11 @@ it("明示的に再開していない閉じた会話では、正常終了後も�
   await f.runner().runtime.serial(id, async () => ok(undefined));
   const current = (await f.snapshot(id)).body;
   expect({
-    closedAt: current.conversation.closedAt,
+    ended: current.conversation.ended,
     texts: current.queue.map(({ text }) => text),
     messages: f.agent.messages,
   }).toEqual({
-    closedAt: 50,
+    ended: true,
     texts: ["預けた指示"],
     messages: [{ text: "初回", images: [], uuid: "uuid-1" }],
   });
@@ -1066,7 +1098,11 @@ it.each(["9999ms", "10000msで接続中", "IPC切断", "古い実行の終了待
     const id = await f.start();
     expect(await f.send(id, "失敗")).toEqual(delivered);
     await settled(f, id, "failed");
-    f.database.sqlite.prepare("UPDATE conversations SET closed_at=50 WHERE id=?").run(id);
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage='done', stage_changed_at=50, stage_manual=1 WHERE id=?",
+      )
+      .run(id);
     const entered = deferred();
     const proceed = deferred();
     const oldExecution = scenario === "古い実行の終了待ち";
@@ -1111,7 +1147,7 @@ it.each(["9999ms", "10000msで接続中", "IPC切断", "古い実行の終了待
     const history = (await f.request<ConversationEventsPage>(`/conversations/${id}/events`)).body
       .events;
     expect({
-      closedAt: after.closedAt,
+      ended: after.ended,
       state: after.runState,
       reason: after.stopReason,
       opened: f.agent.opened.length,
@@ -1120,7 +1156,7 @@ it.each(["9999ms", "10000msで接続中", "IPC切断", "古い実行の終了待
     }).toEqual(
       beforeDeadline
         ? {
-            closedAt: null,
+            ended: true,
             state: "working",
             reason: null,
             opened: 1,
@@ -1128,7 +1164,7 @@ it.each(["9999ms", "10000msで接続中", "IPC切断", "古い実行の終了待
             resumed: [{ by: "developer" }],
           }
         : {
-            closedAt: 50,
+            ended: true,
             state: "failed",
             reason: "api_error",
             opened: 1,
@@ -1160,7 +1196,11 @@ it.each([9999, 10000])(
     await settled(f, id, "failed");
     await f.restart();
     const { sqlite } = f.database;
-    sqlite.prepare("UPDATE conversations SET closed_at=50 WHERE id=?").run(id);
+    sqlite
+      .prepare(
+        "UPDATE conversations SET stage='done', stage_changed_at=50, stage_manual=1 WHERE id=?",
+      )
+      .run(id);
     const before = (await f.snapshot(id)).body.conversation;
     const eventsPath = `/conversations/${id}/events`;
     const previousEvents = (await f.request<ConversationEventsPage>(eventsPath)).body.events;
@@ -1192,7 +1232,7 @@ it.each([9999, 10000])(
       writes,
       state: current.runState,
       reason: current.stopReason,
-      closedAt: current.closedAt,
+      ended: current.ended,
       seq: current.lastSeq,
       events: events.slice(0, previousEvents.length),
       additions: events.slice(previousEvents.length).map(({ type }) => type),
@@ -1203,7 +1243,7 @@ it.each([9999, 10000])(
       writes: 1,
       state: accepted ? "working" : before.runState,
       reason: accepted ? null : before.stopReason,
-      closedAt: accepted ? null : before.closedAt,
+      ended: before.ended,
       seq: accepted ? before.lastSeq + 2 : before.lastSeq,
       events: previousEvents,
       additions: accepted ? ["resumed", "user_message"] : [],
@@ -1304,6 +1344,7 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
         lastReadSeq: 0,
         lastPosition: null,
         closedAt: null,
+        ended: false,
       },
       currentStage: "reply",
       merge: null,
@@ -2903,7 +2944,11 @@ it("停止した質問への保存済み回答は通常の指示として届け�
   const answers = { "0": { choices: ["A"], text: null } };
   await f.request(`/conversations/${id}/answers`, "PUT", { questionSeq: q.seq, answers });
   await f.request(`/conversations/${id}/stop`, "POST");
-  f.database.sqlite.prepare("UPDATE conversations SET closed_at=500 WHERE id=?").run(id);
+  f.database.sqlite
+    .prepare(
+      "UPDATE conversations SET stage='done', stage_changed_at=500, stage_manual=1 WHERE id=?",
+    )
+    .run(id);
   const send = `/conversations/${id}/answers/send`;
   expect(await f.request(send, "POST", { confirmUnanswered: true })).toEqual(
     changedAnswersResponse,
@@ -2922,7 +2967,7 @@ it("停止した質問への保存済み回答は通常の指示として届け�
     "質問",
     "Q: Q1\nA: A\n\nQ: Q2\nA: (開発者は答えなかった)",
   ]);
-  expect((await f.snapshot(id)).body.conversation.closedAt).toBe(null);
+  expect((await f.snapshot(id)).body.conversation.ended).toBe(false);
   expect(f.scheduleRetries).toEqual([id]);
 });
 it("古い履歴にこの版が知らない記録があっても、詳細に最新の許可要求を返す", async () => {
@@ -2992,7 +3037,9 @@ it("閉じたスレッドと親は受理後だけ開き、ランナー不通やf
   const f = await fixture();
   const parent = await f.start();
   const id = await f.start();
-  f.database.sqlite.prepare("UPDATE conversations SET closed_at=50").run();
+  f.database.sqlite
+    .prepare("UPDATE conversations SET stage='done', stage_changed_at=50, stage_manual=1")
+    .run();
   f.database.sqlite
     .prepare("UPDATE conversations SET kind='thread',parent_conversation_id=? WHERE id=?")
     .run(parent, id);
@@ -3010,19 +3057,23 @@ it("閉じたスレッドと親は受理後だけ開き、ランナー不通やf
     body: { error: { code: "conflict", message: "担当の会話ではありません" } },
   });
   await f.restart();
-  const acceptedStates: (number | null)[] = [];
+  const acceptedStates: boolean[] = [];
   f.runner().runtime.runOptions.registerDeliveryGuard((conversation) => {
-    acceptedStates.push(conversation.closedAt);
+    acceptedStates.push(conversation.ended);
     return ok(undefined);
   });
   expect(await f.send(id, "残す")).toEqual(delivered);
   expect({
     acceptedStates,
     closed: f.database.sqlite.prepare("SELECT closed_at FROM conversations ORDER BY id").all(),
+    parentStage: f.database.sqlite
+      .prepare("SELECT stage FROM conversations WHERE id=?")
+      .get(parent),
     draft: (await f.snapshot(id)).body.draft,
   }).toEqual({
-    acceptedStates: [50],
+    acceptedStates: [true],
     closed: [{ closed_at: null }, { closed_at: null }],
+    parentStage: { stage: "reply" },
     draft: null,
   });
   f.database.sqlite.prepare("UPDATE conversations SET closed_at=70 WHERE id=?").run(id);
@@ -3036,11 +3087,11 @@ it("閉じたスレッドと親は受理後だけ開き、ランナー不通やf
   expect(await f.send(id, "接続失敗")).toEqual({ status: 503, body: { error: runnerUnavailable } });
   const snapshot = (await f.snapshot(id)).body;
   expect({
-    closedAt: snapshot.conversation.closedAt,
+    ended: snapshot.conversation.ended,
     draft: snapshot.draft,
     sent: f.agent.sent.map((m) => m.text),
   }).toEqual({
-    closedAt: 70,
+    ended: true,
     draft: { text: "失わない", images: [], updatedAt: 2000, updatedBy: "tab" },
     sent: ["残す"],
   });
@@ -3313,16 +3364,20 @@ it("キューだけを配達して閉じた会話を開き直しても、未送�
     clientId: draft.updatedBy,
   });
   await f.request(`/conversations/${id}/stop`, "POST");
-  f.database.sqlite.prepare("UPDATE conversations SET closed_at=500 WHERE id=?").run(id);
+  f.database.sqlite
+    .prepare(
+      "UPDATE conversations SET stage='done', stage_changed_at=500, stage_manual=1 WHERE id=?",
+    )
+    .run(id);
   expect(await f.send(id, "", "deliver-only")).toEqual(delivered);
   const snapshot = (await f.snapshot(id)).body;
   expect({
     draft: snapshot.draft,
-    closedAt: snapshot.conversation.closedAt,
+    ended: snapshot.conversation.ended,
     messages: f.agent.messages,
   }).toEqual({
     draft,
-    closedAt: null,
+    ended: false,
     messages: [
       { text: "最初", images: [], uuid: "uuid-1" },
       { text: "預ける", images: [], uuid: expect.any(String) },

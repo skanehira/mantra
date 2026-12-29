@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import {
   decideConversationStage,
+  isEndedStage,
   nextStageEvent,
   type ConversationStage,
   type ConversationStageEventStage,
@@ -99,7 +100,6 @@ export function createMergeApprovalStore(sqlite: Database.Database): MergeApprov
         kind: row.kind,
         stage: row.stage,
         stageChangedAt: row.stageChangedAt,
-        closedAt: row.closedAt,
         stageManual: row.stageManual === 1,
       },
       pullRequests: pullRequests(conversationId),
@@ -136,6 +136,17 @@ export function createMergeApprovalStore(sqlite: Database.Database): MergeApprov
         ...rest,
         projectRemoved: row.projectRemoved === 1,
         stageManual: row.stageManual === 1,
+        ended: isEndedStage(
+          decideConversationStage({
+            conversation: {
+              kind: row.kind,
+              stage: row.stage,
+              stageChangedAt: row.stageChangedAt,
+              stageManual: row.stageManual === 1,
+            },
+            pullRequests: pullRequests(id),
+          }).stage,
+        ),
         backgroundAlive: wait?.tasks.some((task) => task.alive) ?? false,
       };
     },
@@ -356,7 +367,6 @@ export function createMergeApprovalStore(sqlite: Database.Database): MergeApprov
           kind: row.kind,
           stage: row.stage,
           stageChangedAt: row.stageChangedAt,
-          closedAt: row.closedAt,
           stageManual: row.stageManual === 1,
         },
         pullRequests: pullRequests(conversationId),

@@ -97,6 +97,7 @@ import { formatStatusLine, statusLineElements } from "../../lib/status-line/form
 import { scheduleTaskLine, sortScheduleTasks } from "../../components/conversation/ScheduleClock";
 import { systemTimeZone } from "../../../shared/schedule/timing";
 import type { StatusLineSource, StatusLineValues } from "../../lib/status-line/use-status-line";
+import type { EndedWorktree } from "../../../shared/lifecycle";
 import type { LifecycleApi } from "../../lib/lifecycle/api";
 import { remainingRows, type RemainingRow } from "../../lib/lifecycle/remaining-rows";
 import { stockMarks, type StockMark } from "../../lib/stock/marks";
@@ -178,7 +179,7 @@ export type PhoneConversationServices = {
   flash: (text: string) => void;
   stock: PhoneStockServices;
   selection: PhoneSelection;
-  lifecycle: Pick<LifecycleApi, "closingSummary" | "close">;
+  lifecycle: Pick<LifecycleApi, "remaining" | "complete" | "withdraw">;
   observeOverflow?: ObserveOverflow;
   schedule?: { timeZone: () => string };
 };
@@ -2110,7 +2111,7 @@ function AskedQuestions({
 function ResumeRow({ conversation }: { conversation: PhoneConversation }) {
   const data = conversation.store.state.data;
   if (!data) return null;
-  const { runState, stopReason, resetsAt, closedAt } = data.conversation;
+  const { runState, stopReason, resetsAt, ended } = data.conversation;
   const resumable =
     runState === "failed" ||
     runState === "usage_limited" ||
@@ -2119,9 +2120,7 @@ function ResumeRow({ conversation }: { conversation: PhoneConversation }) {
   const recorded = conversation.store.events.some((event) => event.type === "stopped");
   return (
     <Separator
-      text={
-        recorded ? "" : stoppedText(stopReason ?? "error", undefined, resetsAt, closedAt !== null)
-      }
+      text={recorded ? "" : stoppedText(stopReason ?? "error", undefined, resetsAt, ended)}
     >
       <button
         type="button"
@@ -2130,7 +2129,7 @@ function ResumeRow({ conversation }: { conversation: PhoneConversation }) {
           void conversation.run(() => conversation.services.actions.resume(conversation.store.id))
         }
       >
-        {runState === "usage_limited" && closedAt === null ? "いま再開する" : "再開する"}
+        {runState === "usage_limited" && !ended ? "いま再開する" : "再開する"}
       </button>
     </Separator>
   );
@@ -2468,8 +2467,7 @@ function WorktreePreparationPanel({ conversation }: { conversation: PhoneConvers
   const preparation = data?.worktreePreparation ?? null;
   const schedule = (callback: () => void, ms: number) => services.env.schedule(callback, ms);
   useTicks(schedule, 1000, preparation?.state === "preparing");
-  if (!preparation || preparation.state === "ready" || data?.conversation.closedAt !== null)
-    return null;
+  if (!preparation || preparation.state === "ready" || data?.conversation.ended) return null;
   if (preparation.state === "preparing") {
     const elapsed = formatTurnElapsed(preparation.startedAt, { now: () => services.env.now() });
     return (
@@ -2986,7 +2984,23 @@ function StockCount({ total }: { total: number }) {
   );
 }
 
-const closedMessage = "会話を閉じました。検索から開き直せます";
+function phoneWithdrawMessage(worktree: EndedWorktree | null): string {
+  const reopen = "一覧の完了のカラムから開けます";
+  switch (worktree?.result) {
+    case "removed": {
+      const kept = worktree.keptBranch
+        ? `ブランチ ${worktree.keptBranch.name} は残しました: ${worktree.keptBranch.message}。`
+        : "";
+      return `会話を取り下げ、worktree ${worktree.name} を消しました。${kept}${reopen}`;
+    }
+    case "blocked":
+      return `会話を取り下げました。worktree ${worktree.name} は残しました: ${worktree.message}`;
+    case "unknown":
+      return `会話を取り下げました。worktree ${worktree.name} を消せるか確かめられなかったので残しました`;
+    default:
+      return `会話を取り下げました。${reopen}`;
+  }
+}
 
 function ConversationView({
   conversation,
@@ -3110,17 +3124,17 @@ function ConversationView({
   };
   const close = (stop: boolean) =>
     act(async () => {
-      await services.lifecycle.close(store.id, stop);
-      services.flash(closedMessage);
+      const { worktree } = await services.lifecycle.withdraw(store.id, stop);
+      services.flash(phoneWithdrawMessage(worktree));
       navigation.home();
     });
   const conclude = () =>
     act(async () => {
       try {
-        const rows = remainingRows(await services.lifecycle.closingSummary(store.id));
+        const rows = remainingRows(await services.lifecycle.remaining(store.id));
         if (rows.length === 0) {
-          await services.lifecycle.close(store.id, false);
-          services.flash(closedMessage);
+          const { worktree } = await services.lifecycle.withdraw(store.id, false);
+          services.flash(phoneWithdrawMessage(worktree));
           navigation.home();
           return;
         }
@@ -3233,7 +3247,7 @@ function ConversationView({
         ...(data.conversation.kind === "chat"
           ? [
               {
-                label: "会話を締めくくる",
+                label: "会話を取り下げる",
                 press: () => {
                   if (!busy) void conclude();
                 },
@@ -3324,7 +3338,7 @@ function ConversationView({
                   navigation={navigation}
                   hint={parent ? THREAD_LONG_PRESS_HINT : LONG_PRESS_HINT}
                 />
-                {parent === null && data.conversation.closedAt === null ? (
+                {parent === null && !data.conversation.ended ? (
                   data.merge?.state === "merging" ? (
                     <MergeProgressPanel
                       merge={data.merge}
@@ -3610,7 +3624,7 @@ function ConversationView({
         />
       ) : null}
       {sheet === "close" ? (
-        <Sheet title="会話を閉じますか?" closeLabel="やめる" onClose={navigation.closeSheet}>
+        <Sheet title="会話を取り下げますか?" closeLabel="やめる" onClose={navigation.closeSheet}>
           <div className="flex flex-col gap-1 px-4 py-2 text-[14px]">
             <p>残っているものがあります。</p>
             <ul aria-label="残っているもの">
@@ -3622,7 +3636,7 @@ function ConversationView({
               ))}
             </ul>
             <p className="pt-2 text-xs text-muted">
-              閉じても、会話の内容と未送信のストックは残ります。
+              取り下げても、会話の内容と未送信のストックは残ります。続きを送ると応答に戻ります。
             </p>
             <button
               type="button"
@@ -3630,7 +3644,7 @@ function ConversationView({
               className="button-content h-12 rounded bg-accent font-bold text-surface disabled:opacity-50"
               onClick={() => void close(working)}
             >
-              {working ? "AI を止めて、この会話を閉じる" : "この会話を閉じる"}
+              {working ? "AI を止めて、この会話を取り下げる" : "この会話を取り下げる"}
             </button>
           </div>
         </Sheet>

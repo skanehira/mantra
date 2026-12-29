@@ -1,18 +1,5 @@
 import { backgroundWaitSchema } from "../../../../shared/activity/background-wait";
-import {
-  and,
-  asc,
-  count,
-  eq,
-  getTableColumns,
-  inArray,
-  isNotNull,
-  isNull,
-  ne,
-  or,
-  sql,
-  type SQL,
-} from "drizzle-orm";
+import { and, asc, count, eq, getTableColumns, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { ok } from "neverthrow";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
@@ -33,6 +20,7 @@ import {
   scheduledTaskInvolvements,
 } from "../../../../shared/db/schema";
 import { mergeStatusFromRow } from "../../../../shared/conversation/merge-status";
+import { conversationEndedSql } from "../../../../shared/activity/stage-sql";
 import { prMergeStatusFromRow } from "../../../../shared/conversation/pr-merge-status";
 import { basename } from "node:path";
 import type { InboxRepositoryPort } from "../domain/ports";
@@ -88,10 +76,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
     const projectConversations = inArray(conversations.projectId, projectIds);
     const conversationFilter = includeClosedStandaloneChats
       ? projectConversations
-      : sql`${projectConversations} AND ${or(
-          ne(conversations.kind, "chat"),
-          isNull(conversations.closedAt),
-        )}`;
+      : sql`${projectConversations} AND NOT (${conversations.kind} = 'chat' AND ${sql.raw(conversationEndedSql("conversations"))})`;
     const conversationIds = db
       .select({ id: conversations.id })
       .from(conversations)
@@ -126,6 +111,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
           lastReadSeq: conversations.lastReadSeq,
           lastActivityAt: conversations.lastActivityAt,
           closedAt: conversations.closedAt,
+          ended: sql<number>`${sql.raw(conversationEndedSql("conversations"))}`,
           stage: conversations.stage,
           stageChangedAt: conversations.stageChangedAt,
           stageManual: conversations.stageManual,
@@ -241,9 +227,8 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
       .where(inArray(scheduledTaskInvolvements.conversationId, conversationIds))
       .all();
     const involvementsByConversation = groupBy(involvementRows, (row) => row.conversationId);
-    const scheduleSummaries = (conversationId: string, closedAt: number | null) => {
-      if (closedAt !== null)
-        return { scheduleTasks: [] as ScheduleTaskSummary[], scheduleTaskCount: 0 };
+    const scheduleSummaries = (conversationId: string, ended: boolean) => {
+      if (ended) return { scheduleTasks: [] as ScheduleTaskSummary[], scheduleTaskCount: 0 };
       const involved = new Set(
         (involvementsByConversation.get(conversationId) ?? []).map((row) => row.taskId),
       );
@@ -275,7 +260,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
           and(
             inArray(conversations.projectId, projectIds),
             eq(conversations.kind, "chat"),
-            isNotNull(conversations.closedAt),
+            sql`${sql.raw(conversationEndedSql("conversations"))}`,
           ),
         )
         .groupBy(conversations.projectId)
@@ -292,6 +277,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
         colorIndex: colorIndex.get(project.id) ?? 0,
         conversations: (conversationRows.get(project.id) ?? []).map((conversation) => ({
           ...conversation,
+          ended: conversation.ended === 1,
           backgroundWait: conversation.backgroundWait
             ? backgroundWaitSchema.parse(JSON.parse(conversation.backgroundWait))
             : null,
@@ -312,7 +298,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
           merge: mergeRows.get(conversation.id) ?? null,
           prMerge: prMergeRows.get(conversation.id) ?? null,
           worktreePreparation: preparationRows.get(conversation.id) ?? null,
-          ...scheduleSummaries(conversation.id, conversation.closedAt),
+          ...scheduleSummaries(conversation.id, conversation.ended === 1),
           events: events.get(conversation.id) ?? [],
           questions: (openQuestions.get(conversation.id) ?? []).map((q) => q.text),
         })),
@@ -361,7 +347,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
                   snapshot.projects.map(({ id }) => id),
                 ),
                 eq(conversations.kind, "chat"),
-                isNull(conversations.closedAt),
+                sql`NOT ${sql.raw(conversationEndedSql("conversations"))}`,
               ),
             )
             .all();

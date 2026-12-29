@@ -188,7 +188,6 @@ class BoardModel {
           isMarkableCard({
             key: item.line.id,
             conversationId: item.conversationId,
-            closed: item.closed,
           }),
         )
         .map((item) => item.line.id),
@@ -212,9 +211,7 @@ class BoardModel {
     const column = at === null ? undefined : this.columns[at.column];
     const item = column?.items[at?.index ?? -1];
     const result = markCard(
-      item
-        ? { key: item.line.id, conversationId: item.conversationId, closed: item.closed }
-        : undefined,
+      item ? { key: item.line.id, conversationId: item.conversationId } : undefined,
       this.marks,
       column?.name ?? "",
     );

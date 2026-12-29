@@ -519,12 +519,6 @@ export class ConversationSession {
   connect(monitor = this.monitor, splitId?: string): () => void {
     this.mainSplitId = splitId ?? this.controller.snapshot().splitId;
     this.viewConnection = Symbol();
-    let connecting = true;
-    const conversation = this.state.data?.conversation;
-    if (conversation?.kind === "chat" && conversation.closedAt !== null)
-      queueMicrotask(() => {
-        if (connecting) this.controller.notify("閉じた会話です。続きを書いて送ると再開します");
-      });
     this.removers.push(this.controller.onKeymapChange(() => this.updateKeyHints()));
     const main = this.view === "conversation";
     const oldPrompt = this.controller.options.prompt?.bind(this.controller.options);
@@ -663,7 +657,6 @@ export class ConversationSession {
     const hideCompletion = this.completion.show(this.id);
     return () => {
       hideCompletion();
-      connecting = false;
       this.autoOpenPending = false;
       this.viewConnection = null;
       this.syncPermissionActions();
@@ -1719,7 +1712,7 @@ export class ConversationSession {
     this.setTail("question", questionLines);
     const preparation = data.worktreePreparation ?? null;
     const blockedPreparation =
-      preparation !== null && preparation.state !== "ready" && data.conversation.closedAt === null
+      preparation !== null && preparation.state !== "ready" && !data.conversation.ended
         ? preparation
         : null;
     const queued = [...data.queue]
@@ -1736,7 +1729,7 @@ export class ConversationSession {
         action: conversationActions.sendQueue.name,
         menuTarget: this.menuTarget(conversationActions.sendQueue.name),
       });
-    const { runState, stopReason, resetsAt, closedAt } = data.conversation;
+    const { runState, stopReason, resetsAt, ended } = data.conversation;
     if (
       ["failed", "usage_limited"].includes(runState) ||
       (runState === "stopped" && stopReason === "restarted")
@@ -1744,37 +1737,21 @@ export class ConversationSession {
       if (!this.events.some((event) => event.type === "stopped"))
         queued.push({
           kind: "note",
-          text: stoppedText(stopReason ?? "error", undefined, resetsAt, closedAt !== null),
+          text: stoppedText(stopReason ?? "error", undefined, resetsAt, ended),
           tone: "wait",
         });
       queued.push({
         kind: "menu",
-        text: runState === "usage_limited" && closedAt === null ? "いま再開する" : "再開する",
+        text: runState === "usage_limited" && !ended ? "いま再開する" : "再開する",
         action: conversationActions.resume.name,
         menuTarget: this.menuTarget(conversationActions.resume.name),
       });
     }
-    if (data.conversation.kind === "chat" && data.conversation.closedAt === null) {
+    if (data.conversation.kind === "chat") {
       const merge = data.merge ?? null;
       const prMerge = data.prMerge ?? null;
       const title = data.conversation.title || "(題名なし)";
-      if (merge?.state === "queued") {
-        queued.push({
-          kind: "note",
-          text: mergeWaitingText(merge.position),
-          tone: "muted",
-          status: true,
-        });
-      } else if (merge?.state === "failed") {
-        queued.push({ kind: "note", text: merge.error, tone: "wait", alert: true });
-        queued.push({
-          kind: "menu",
-          text: "もう一度マージする",
-          action: conversationActions.merge.name,
-          menuTarget: this.menuTarget(conversationActions.merge.name),
-          main: true,
-        });
-      } else if (merge?.state === "merged") {
+      if (merge?.state === "merged") {
         const defaultBranch = this.ensureDefaultBranch(data.conversation.projectId);
         if (defaultBranch !== undefined)
           queued.push({
@@ -1788,23 +1765,56 @@ export class ConversationSession {
             text: failedIssuesMessage(merge.failedIssues),
             tone: "wait",
           });
-      } else if (merge === null) {
-        if (prMerge?.state === "waiting_human") {
+      } else if (!data.conversation.ended) {
+        if (merge?.state === "queued") {
           queued.push({
             kind: "note",
-            text: prMerge.reason ?? "",
-            tone: "wait",
-            alert: true,
+            text: mergeWaitingText(merge.position),
+            tone: "muted",
+            status: true,
           });
-          if (data.currentStage === "pr" && prMerge.number !== null) {
+        } else if (merge?.state === "failed") {
+          queued.push({ kind: "note", text: merge.error, tone: "wait", alert: true });
+          queued.push({
+            kind: "menu",
+            text: "もう一度マージする",
+            action: conversationActions.merge.name,
+            menuTarget: this.menuTarget(conversationActions.merge.name),
+            main: true,
+          });
+        } else if (merge === null) {
+          if (prMerge?.state === "waiting_human") {
             queued.push({
-              kind: "menu",
-              text: "もう一度 PR のマージを続ける",
-              action: conversationActions.prMerge.name,
-              menuTarget: this.menuTarget(conversationActions.prMerge.name),
-              main: true,
+              kind: "note",
+              text: prMerge.reason ?? "",
+              tone: "wait",
+              alert: true,
             });
-          } else {
+            if (data.currentStage === "pr" && prMerge.number !== null) {
+              queued.push({
+                kind: "menu",
+                text: "もう一度 PR のマージを続ける",
+                action: conversationActions.prMerge.name,
+                menuTarget: this.menuTarget(conversationActions.prMerge.name),
+                main: true,
+              });
+            } else {
+              queued.push({
+                kind: "menu",
+                text: "マージ",
+                action: conversationActions.merge.name,
+                menuTarget: this.menuTarget(conversationActions.merge.name),
+                main: true,
+              });
+              queued.push({
+                kind: "menu",
+                text: "PRマージ",
+                action: conversationActions.prMerge.name,
+                menuTarget: this.menuTarget(conversationActions.prMerge.name),
+                main: true,
+              });
+            }
+          } else if (prMerge === null && data.currentStage === "merge_approval") {
             queued.push({
               kind: "menu",
               text: "マージ",
@@ -1820,21 +1830,6 @@ export class ConversationSession {
               main: true,
             });
           }
-        } else if (prMerge === null && data.currentStage === "merge_approval") {
-          queued.push({
-            kind: "menu",
-            text: "マージ",
-            action: conversationActions.merge.name,
-            menuTarget: this.menuTarget(conversationActions.merge.name),
-            main: true,
-          });
-          queued.push({
-            kind: "menu",
-            text: "PRマージ",
-            action: conversationActions.prMerge.name,
-            menuTarget: this.menuTarget(conversationActions.prMerge.name),
-            main: true,
-          });
         }
       }
     }
@@ -1855,7 +1850,7 @@ export class ConversationSession {
       });
     }
     const preparationNotice: LineInfo[] =
-      data.conversation.closedAt === null &&
+      !data.conversation.ended &&
       preparation?.state === "ready" &&
       preparation.notice &&
       this.events.length === 0
@@ -2771,8 +2766,6 @@ export class ConversationSession {
       this.message ??= this.store.startMessageAttempt();
       const submitted = this.message;
       const order = this.controller.reserveUndo();
-      const conversation = this.state.data?.conversation;
-      const reopening = conversation?.kind === "chat" && conversation.closedAt !== null;
       const result = await this.actions.send(
         this.id,
         { text, images, ...structured },
@@ -2784,7 +2777,6 @@ export class ConversationSession {
         },
       );
       const responseReceivedAt = this.store.retractionTime();
-      if (reopening) this.controller.notify("会話を再開し、一覧に戻しました");
       if (result.result === "delivered" && !interrupt && (!this.sent || order > this.sent.order)) {
         const target = {
           ...submitted,

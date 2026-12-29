@@ -238,7 +238,7 @@ export class TimelineReports {
 
   private conversation(reader: Pick<ConversationStore, "get">) {
     const conversation = reader.get(this.id);
-    if (!conversation || conversation.closedAt !== null) {
+    if (!conversation || conversation.ended) {
       this.close();
       return null;
     }

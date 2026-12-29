@@ -15,7 +15,7 @@ export function conversationFacts(c: InboxConversation): ConversationFacts {
   return {
     runState: c.runState,
     stopReason: c.stopReason,
-    closedAt: c.closedAt,
+    ended: c.ended === true,
     unansweredQuestions: c.questions.length,
     backgroundAlive: alive,
     backgroundTasks: c.backgroundTasks,

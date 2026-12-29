@@ -37,7 +37,6 @@ export const inboxRowSchema = z.strictObject({
   threadAnswers: z.number(),
   activity: progressResponseSchema.shape.activity,
   pullRequests: z.string().nullable(),
-  doneAt: z.number().nullable(),
 });
 export const columnNames = [
   "urgent",
@@ -68,9 +67,6 @@ export const inboxCardSchema = z.strictObject({
   pullRequests: z.string().nullable(),
   unread: z.boolean(),
   lastActivityAt: z.number(),
-  closedAt: z.number().nullable(),
-  designCompletedAt: z.number().nullable(),
-  doneAt: z.number().nullable(),
   stageLabel: z.string().nullable(),
   stageChangedAt: z.number().nullable(),
   workDurationMs: z.number().nullable(),

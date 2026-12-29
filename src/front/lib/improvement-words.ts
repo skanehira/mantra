@@ -218,7 +218,7 @@ export function improvementFileCount(items: readonly Pick<ImprovementItemView, "
 }
 
 export function emptyMessage() {
-  return "閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。";
+  return "完了した会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。";
 }
 
 export function roundKindText(kind: RoundKindName): string {

@@ -84,7 +84,7 @@ function ScheduleCardMark({
   const [position, setPosition] = useState({ left: 0, top: 0 });
   const markRef = useRef<HTMLSpanElement>(null);
   const count = card.scheduleTaskCount ?? 0;
-  if (card.closedAt !== null || count === 0) return null;
+  if (count === 0 || card.sign === "done") return null;
   const tasks = sortScheduleTasks(card.scheduleTasks ?? []);
   const zone = timeZone?.() ?? systemTimeZone();
   const show = () => {
@@ -220,9 +220,7 @@ export function cardStatus(
   else if (column === "done") {
     if (card.sign === "working" && activity)
       status = `${stageText(activity, card.workTime, now, runnerConnected)} · ${activity.lastAction}`;
-    else if (card.closedAt !== null) status = workStatus("閉じた", card);
-    else if (card.designCompletedAt !== null) status = workStatus("設計完了", card);
-    else if (card.doneAt !== null) status = workStatus("完了", card);
+    else if (card.stageLabel !== null) status = workStatus(card.stageLabel, card);
   } else if (column === "pending") {
     if (card.sign === "working")
       status =
@@ -271,7 +269,12 @@ function cardFoot(card: InboxCard, column: ColumnName, now: number): string {
   }
   if (column === "done") {
     if (card.pullRequests !== null)
-      return [card.pullRequests, card.status === "PR を残して閉じた会話" ? card.status : null]
+      return [
+        card.pullRequests,
+        card.status === "PR を残して取り下げの会話" || card.status === "PR を残して完了にした会話"
+          ? card.status
+          : null,
+      ]
         .filter(Boolean)
         .join("\n");
     return "";
@@ -402,10 +405,7 @@ function CardContent({
         </div>
       ) : null}
       {column !== "merge" &&
-      (foot ||
-        column === "urgent" ||
-        pendingElapsed ||
-        (card.closedAt === null && (card.scheduleTaskCount ?? 0) > 0)) ? (
+      (foot || column === "urgent" || pendingElapsed || (card.scheduleTaskCount ?? 0) > 0) ? (
         <div className="mt-1.5 flex items-baseline gap-2.5 text-[12px] leading-[18px] text-muted">
           {column === "urgent" ? (
             <>
@@ -498,7 +498,7 @@ export function cardItem(card: InboxCard, column: ColumnName, env: CardEnvironme
     dashed: false,
     content: (marked) => <CardContent card={card} column={column} env={env} marked={marked} />,
     conversationId: card.id,
-    closed: card.closedAt !== null,
+    closed: card.sign === "done",
     remainsUrgent: card.section === "decision",
   };
 }

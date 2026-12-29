@@ -28,8 +28,12 @@ const inputArbitrary: fc.Arbitrary<ConsumedConversationInput> = fc
       id: ids[index]!,
       kind: item.kind,
       parentConversationId: item.parentIndex === null ? null : ids[item.parentIndex]!,
-      closedAt: item.closedAt,
+      stage: item.kind === "chat" ? "done" : null,
+      stageChangedAt: item.kind === "chat" ? 100 : null,
+      stageManual: false,
+      closedAt: item.kind === "thread" ? item.closedAt : null,
       lastSeq: item.lastSeq,
+      pullRequests: [],
     }));
     const maxIndex = conversations.length - 1;
     const scans = fc.array(
@@ -98,13 +102,17 @@ const inputArbitrary: fc.Arbitrary<ConsumedConversationInput> = fc
     proposals: proposals.map((item): CleanupProposal => item),
   }));
 
-const isClosed = (input: ConsumedConversationInput, conversation: CleanupConversation) =>
-  conversation.kind === "chat"
-    ? conversation.closedAt !== null
-    : conversation.closedAt !== null ||
-      (conversation.parentConversationId !== null &&
-        (input.conversations.find((item) => item.id === conversation.parentConversationId)
-          ?.closedAt ?? null) !== null);
+const isCompleted = (conversation: CleanupConversation) =>
+  conversation.stage === "done" || conversation.stage === "design_completed";
+const isClosed = (input: ConsumedConversationInput, conversation: CleanupConversation) => {
+  if (conversation.kind === "chat") return isCompleted(conversation);
+  if (conversation.closedAt !== null) return true;
+  const parent =
+    conversation.parentConversationId === null
+      ? undefined
+      : input.conversations.find((item) => item.id === conversation.parentConversationId);
+  return parent !== undefined && isCompleted(parent);
+};
 
 const isExtracted = (scans: ReadonlyMap<string, number>, conversation: CleanupConversation) =>
   conversation.lastSeq === 0 ||
@@ -122,14 +130,38 @@ test.prop([
           id: "t",
           kind: "thread",
           parentConversationId: "p",
+          stage: null,
+          stageChangedAt: null,
+          stageManual: false,
           closedAt: null,
           lastSeq,
+          pullRequests: [],
         }
-      : { id: "a", kind: "chat", parentConversationId: null, closedAt: 100, lastSeq };
+      : {
+          id: "a",
+          kind: "chat",
+          parentConversationId: null,
+          stage: "done",
+          stageChangedAt: 100,
+          stageManual: false,
+          closedAt: null,
+          lastSeq,
+          pullRequests: [],
+        };
     const input: ConsumedConversationInput = {
       conversations: parentClosed
         ? [
-            { id: "p", kind: "chat", parentConversationId: null, closedAt: 100, lastSeq: 0 },
+            {
+              id: "p",
+              kind: "chat",
+              parentConversationId: null,
+              stage: "done",
+              stageChangedAt: 100,
+              stageManual: false,
+              closedAt: null,
+              lastSeq: 0,
+              pullRequests: [],
+            },
             conversation,
           ]
         : [conversation],
@@ -148,7 +180,17 @@ test.prop([fc.boolean()])(
   (withLesson) => {
     const input: ConsumedConversationInput = {
       conversations: [
-        { id: "a", kind: "chat", parentConversationId: null, closedAt: 100, lastSeq: 0 },
+        {
+          id: "a",
+          kind: "chat",
+          parentConversationId: null,
+          stage: "done",
+          stageChangedAt: 100,
+          stageManual: false,
+          closedAt: null,
+          lastSeq: 0,
+          pullRequests: [],
+        },
       ],
       scans: [],
       candidates: [

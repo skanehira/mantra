@@ -89,12 +89,13 @@ function checkReady(
       error: { code: "conflict", message: "開発者が始めた会話だけマージできます。" },
       writeError: true,
     };
-  if (conversation.closedAt !== null)
+  if (conversation.ended)
     return {
       ok: false,
       error: {
         code: "conflict",
-        message: "閉じた会話はマージできません。開き直してから操作してください。",
+        message:
+          "完了または取り下げの会話はマージできません。続きを送って応答に戻してから操作してください。",
       },
       writeError: true,
     };
@@ -265,7 +266,7 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
         const approval = store.approval(id);
         if (
           conversation !== null &&
-          conversation.closedAt === null &&
+          !conversation.ended &&
           conversation.stage === "merge_approval" &&
           approval !== null &&
           approval.mergedAt === null
@@ -603,6 +604,7 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
         throw error;
       }
       runtime.partsChanged(id, ["stage"]);
+      runtime.conversationCompleted(id);
       deps.mergeCompleted?.(id);
 
       let closedIssues: number[] = [];
@@ -662,7 +664,7 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
           const approval = store.approval(headId);
           if (
             conversation !== null &&
-            conversation.closedAt === null &&
+            !conversation.ended &&
             conversation.stage === "merge_approval" &&
             approval !== null
           )

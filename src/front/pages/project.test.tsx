@@ -40,7 +40,8 @@ const closed = (id: string, title: string, patch: Partial<InboxCard> = {}): Inbo
     status: "",
     stage: null,
     unread: false,
-    closedAt: 60000,
+    stageLabel: "完了",
+    stageChangedAt: 60000,
     ...patch,
   });
 const projectBoard = (
@@ -54,7 +55,7 @@ function fixture(data: InboxResponse = projectBoard()) {
   const navigate = vi.fn();
   const notify = vi.fn();
   const controller = new BufferController({ navigate, notify });
-  const closeConversation = vi.fn();
+  const withdrawConversation = vi.fn();
   const deleteConversation = vi.fn(async () => {});
   const setStatus = vi.fn(async (_id: string, _status: ConversationStatus) => ({}));
   const startConversation = vi.fn(async (_projectId: string, _worktree: boolean) => ({
@@ -69,7 +70,7 @@ function fixture(data: InboxResponse = projectBoard()) {
             store={f.store}
             id="p"
             controller={controller}
-            rows={{ closeConversation, deleteConversation, setStatus }}
+            rows={{ withdrawConversation, deleteConversation, setStatus }}
             startConversation={startConversation}
             motion={fullMotion}
             schedule={() => () => {}}
@@ -87,7 +88,7 @@ function fixture(data: InboxResponse = projectBoard()) {
     controller,
     navigate,
     notify,
-    closeConversation,
+    withdrawConversation,
     deleteConversation,
     setStatus,
     startConversation,
@@ -241,7 +242,7 @@ describe("プロジェクトのボード", () => {
 
   it("「ほか N 件を表示する」と「会話を始める」のカードの dd は何もしない", async () => {
     const done = Array.from({ length: 10 }, (_, i) => closed(`d${i}`, `項目 ${i + 1}`));
-    const { boardElement, notify, closeConversation } = fixture(
+    const { boardElement, notify, withdrawConversation } = fixture(
       projectBoard({ done }, { done: 11 }),
     );
     await screen.findByText("ほか 1 件を表示する", { exact: true });
@@ -252,13 +253,13 @@ describe("プロジェクトのボード", () => {
     expect({
       confirm: screen.queryByLabelText("操作の確認"),
       notify: notify.mock.calls,
-      closing: closeConversation.mock.calls,
+      withdrawing: withdrawConversation.mock.calls,
       cursor: screen.getByRole("option", { selected: true }).textContent,
-    }).toEqual({ confirm: null, notify: [], closing: [], cursor: "＋ 会話を始める" });
+    }).toEqual({ confirm: null, notify: [], withdrawing: [], cursor: "＋ 会話を始める" });
   });
 
-  it("完了のカラムの閉じた会話のカードの dd は、確認に答えてから削除し、閉じる操作は呼ばない", async () => {
-    const { boardElement, notify, closeConversation, deleteConversation } = fixture(
+  it("完了のカラムの終了した会話のカードの dd は、確認に答えてから削除し、取り下げの操作は呼ばない", async () => {
+    const { boardElement, notify, withdrawConversation, deleteConversation } = fixture(
       projectBoard({ done: [closed("d1", "済んだ件")] }),
     );
     await screen.findByText("済んだ件", { exact: true });
@@ -271,20 +272,18 @@ describe("プロジェクトのボード", () => {
     );
     press(boardElement(), "y");
     await waitFor(() => expect(deleteConversation.mock.calls).toEqual([["d1"]]));
-    expect(closeConversation.mock.calls).toEqual([]);
+    expect(withdrawConversation.mock.calls).toEqual([]);
     expect(notify.mock.calls).toEqual([]);
   });
 
-  it("完了のカラムの閉じていない完了の会話のカードの dd は、確認を出して閉じる", async () => {
-    const done = closed("d1", "済んだ件", {
-      closedAt: null,
-      doneAt: 1000,
-    });
-    const { boardElement, notify, closeConversation } = fixture(projectBoard({ done: [done] }));
-    await screen.findByText("済んだ件", { exact: true });
-    placeCursor("済んだ件");
+  it("終了していない会話のカードの dd は、確認を出して取り下げる", async () => {
+    const { boardElement, notify, withdrawConversation } = fixture(
+      projectBoard({ reply: [work("c1", "途中の件")] }),
+    );
+    await screen.findByText("途中の件", { exact: true });
+    placeCursor("途中の件");
     press(boardElement(), "dd");
-    await waitFor(() => expect(closeConversation.mock.calls).toEqual([["d1", "済んだ件", "p"]]));
+    await waitFor(() => expect(withdrawConversation.mock.calls).toEqual([["c1", "途中の件", "p"]]));
     expect(notify.mock.calls).toEqual([]);
   });
 });

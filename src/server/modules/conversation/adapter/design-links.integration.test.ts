@@ -268,8 +268,7 @@ describe("会話を削除したときの相手への連絡", () => {
     },
     worktree: {
       workspace: () => ({ worktreeId: null, background: false }),
-      removeClosed: async () => null,
-      removeDeleted: async () => null,
+      removeEnded: async () => null,
     },
     git: async () => ({ git: false, remaining: {} }),
     reserve: async (id) => ok({ id, token: "t", complete: async () => {} }),
@@ -279,6 +278,7 @@ describe("会話を削除したときの相手への連絡", () => {
     conversationChanged: (ids) => notified.push(ids),
     scheduleDetach: () => {},
     logWithdrawalFailure: () => {},
+    logWorktreeKept: () => {},
     now: () => 1000,
     serial: (_id, run) => run(),
   });

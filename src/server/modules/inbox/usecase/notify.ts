@@ -49,13 +49,12 @@ export function createNotifications(deps: {
       const row = refreshRow(relations, conversation, deps.inbox);
       const thread = conversation.kind === "thread";
       const parentId = thread ? conversation.parentConversationId : null;
-      if (thread && (parentId === null || conversations.get(parentId)?.closedAt !== null)) continue;
+      if (thread && (parentId === null || conversations.get(parentId)?.ended)) continue;
       const stage = decideConversationStage({
         conversation: {
           kind: conversation.kind,
           stage: conversation.stage,
           stageChangedAt: conversation.stageChangedAt,
-          closedAt: conversation.closedAt,
           stageManual: conversation.stageManual,
         },
         pullRequests: conversation.pullRequests,
@@ -177,7 +176,7 @@ export function createNotifications(deps: {
           nextMarkers[mergeBasis.key] = savedMergeMarker;
         if (
           !startsMergeApprovalNotification({
-            closed: conversation.closedAt !== null,
+            ended: conversation.ended === true,
             stageManual: conversation.stageManual,
             stage,
             hasMerge: conversation.merge != null,

@@ -31,7 +31,8 @@ export function withConversationAdmission<T>(
   callerCancelled: () => boolean,
   run: (parent: Conversation) => Promise<Result<T, DeliveryError>>,
 ): Promise<Result<T, DeliveryError>> {
-  const closedAt = runtime.store.get(id)?.closedAt;
+  const snapshot = runtime.store.get(id);
+  const stageChangedAt = snapshot?.stageChangedAt ?? null;
   const reserving = runtime.releases.has(id);
   return runtime.serial(id, async () => {
     const parent = runtime.store.get(id);
@@ -40,8 +41,8 @@ export function withConversationAdmission<T>(
       return err(
         kind === "stock" ? { code: "not_found", message: "会話が見つかりません。" } : missingParent,
       );
-    if (parent.closedAt !== null && (reserving || parent.closedAt !== closedAt))
-      return err(conflict("元の会話が閉じました。読み直してから操作してください。"));
+    if (parent.ended && (reserving || parent.stageChangedAt !== stageChangedAt))
+      return err(conflict("元の会話が終了しました。読み直してから操作してください。"));
     if (kind === "stock" && reserving)
       return err(conflict("会話の終了処理中です。読み直してから操作してください。"));
     return run(parent);
@@ -114,6 +115,11 @@ export async function start(
       lastActivityAt: null,
       backgroundTasks: 0,
       closedAt: null,
+      stage: null,
+      stageChangedAt: null,
+      stageManual: false,
+      ended: false,
+      completed: false,
       ...(input.inheritedTimeline?.length && { inheritedTimeline: input.inheritedTimeline }),
     };
     let projectRun: ProjectRunReservation | undefined;

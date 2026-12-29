@@ -68,7 +68,7 @@ function terminalTree(
     open: vi.fn(terminals.open ?? (async () => {})),
     end: vi.fn(terminals.end ?? (async () => {})),
   };
-  const stop = registerTreeActions(controller, store, { closeConversation: vi.fn() }, actions);
+  const stop = registerTreeActions(controller, store, { withdrawConversation: vi.fn() }, actions);
   const result = render(
     <Layout
       controller={controller}
@@ -162,7 +162,7 @@ function urgentTree(
   const { store, api } = inboxFixture();
   api.projects.mockImplementation(working.load ?? (async () => urgentData()));
   const navigate = vi.fn();
-  const closeConversation = vi.fn();
+  const withdrawConversation = vi.fn();
   const controller = new BufferController({
     navigate,
     positions: working.positions,
@@ -185,7 +185,7 @@ function urgentTree(
         : undefined,
   });
   controller.actions.declareHelp(conversationActionHelp());
-  const stop = registerTreeActions(controller, store, { closeConversation }, noTerminals);
+  const stop = registerTreeActions(controller, store, { withdrawConversation }, noTerminals);
   const result = render(
     <Layout
       controller={controller}
@@ -202,7 +202,7 @@ function urgentTree(
       main={<p>主</p>}
     />,
   );
-  return { store, api, controller, navigate, closeConversation, stop, result };
+  return { store, api, controller, navigate, withdrawConversation, stop, result };
 }
 
 function textWithoutIcons(element: Element) {
@@ -530,7 +530,7 @@ describe("左のツリー", () => {
     press(view, "dd");
     expect({
       navigate: tree.navigate.mock.calls,
-      closing: tree.closeConversation.mock.calls,
+      closing: tree.withdrawConversation.mock.calls,
       confirmation: tree.controller.snapshot().confirmation?.text ?? null,
     }).toEqual({
       navigate: [["/conversations/c"]],
@@ -758,10 +758,10 @@ it("ツリーで解除した dd は使わず、割り当てた列の途中で対
   const chat = (await screen.findByText("壁打ち")).closest("button")!;
   act(() => chat.focus());
   press(chat, "ddx");
-  expect(tree.closeConversation.mock.calls).toEqual([]);
+  expect(tree.withdrawConversation.mock.calls).toEqual([]);
   act(() => chat.focus());
   press(chat, "xx");
-  expect(tree.closeConversation.mock.calls).toEqual([["c", "壁打ち", "p"]]);
+  expect(tree.withdrawConversation.mock.calls).toEqual([["c", "壁打ち", "p"]]);
   act(() => tree.stop());
 });
 
@@ -2002,7 +2002,7 @@ describe("左のツリーの印 (操作中の分割ウィンドウとほかの�
     const stop = registerTreeActions(
       controller,
       store,
-      { closeConversation: vi.fn() },
+      { withdrawConversation: vi.fn() },
       noTerminals,
     );
     await act(async () => {
@@ -2460,7 +2460,7 @@ it("プロジェクトの行で dd を押すと確認が出て、y でそのプ�
   const stop = registerTreeActions(
     controller,
     store,
-    { closeConversation: vi.fn() },
+    { withdrawConversation: vi.fn() },
     { end: vi.fn() },
     removal,
   );

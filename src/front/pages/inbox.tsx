@@ -13,7 +13,7 @@ import { projectColor } from "../lib/project-color";
 import { Skeleton } from "../shell/loading";
 import { WindowError } from "../shell/ShellBoundary";
 
-export type RowActions = Pick<CardActions, "closeConversation">;
+export type RowActions = Pick<CardActions, "withdrawConversation">;
 export type BoardPageOptions = {
   store: InboxStore;
   controller: BufferController;

@@ -1,5 +1,12 @@
 import type { WorktreeActivity } from "../../../../shared/workspace/worktree-activity";
-import type { ConversationStage } from "../../../../shared/activity/stage";
+import {
+  decideConversationStage,
+  isCompletedStage,
+  isEndedStage,
+  type ConversationStage,
+  type ConversationStageEventStage,
+  type StagePullRequest,
+} from "../../../../shared/activity/stage";
 import type { Result } from "neverthrow";
 import type { WorktreeItem } from "../../../../shared/api/worktree";
 import type {
@@ -30,19 +37,78 @@ export type WorktreeRecord = {
   keepAfterConversation?: boolean;
 };
 export type WorktreeConversation = WorktreeItem["conversations"][number] & {
+  kind: string;
   cwd: string;
   worktreeId: string | null;
   closedAt: number | null;
   parentId: string | null;
   liveBackground: boolean;
   stage: ConversationStage | null;
+  stageChangedAt: number | null;
+  stageManual: boolean;
+  pullRequests: StagePullRequest[];
   approvalMergedAt: number | null;
   mergedPrHeads: string[];
 };
+export function worktreeConversationStage(
+  conversation: Pick<
+    WorktreeConversation,
+    "kind" | "stage" | "stageChangedAt" | "stageManual" | "pullRequests"
+  >,
+): ConversationStageEventStage {
+  return decideConversationStage({
+    conversation: {
+      kind: conversation.kind,
+      stage: conversation.stage,
+      stageChangedAt: conversation.stageChangedAt,
+      stageManual: conversation.stageManual,
+    },
+    pullRequests: conversation.pullRequests,
+  }).stage;
+}
+export function worktreeConversationEnded(
+  conversation: Pick<
+    WorktreeConversation,
+    "kind" | "stage" | "stageChangedAt" | "stageManual" | "pullRequests" | "closedAt" | "parentId"
+  >,
+  byId?: Map<
+    string,
+    Pick<
+      WorktreeConversation,
+      "kind" | "stage" | "stageChangedAt" | "stageManual" | "pullRequests" | "closedAt"
+    >
+  >,
+): boolean {
+  if (conversation.kind === "thread") {
+    if (conversation.closedAt !== null) return true;
+    const parent = conversation.parentId ? byId?.get(conversation.parentId) : undefined;
+    return parent !== undefined && parent.kind === "chat"
+      ? isEndedStage(worktreeConversationStage(parent))
+      : false;
+  }
+  return isEndedStage(worktreeConversationStage(conversation));
+}
+export function worktreeConversationCompleted(
+  conversation: Pick<
+    WorktreeConversation,
+    "kind" | "stage" | "stageChangedAt" | "stageManual" | "pullRequests"
+  >,
+): boolean {
+  return conversation.kind === "chat" && isCompletedStage(worktreeConversationStage(conversation));
+}
 export type ConversationWorkspace = {
   worktreeId: string | null;
   liveBackground: boolean;
 };
+export type EndWorktreeTarget =
+  | { kind: "complete"; conversationId: string; background: boolean }
+  | { kind: "withdraw"; conversationId: string; background: boolean }
+  | {
+      kind: "delete";
+      conversationId: string;
+      worktreeId: string | null;
+      background: boolean;
+    };
 export type CleanupRequest = {
   conversationId: string;
   requestedAt: number;

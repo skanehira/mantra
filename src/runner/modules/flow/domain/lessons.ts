@@ -540,15 +540,22 @@ export interface LessonRepository {
   setRoundPickLimit(value: boolean): void;
 }
 
-export function closedForLessons(row: {
+export function completedForLessons(row: {
   kind: string;
   closedAt: number | null;
+  stageChangedAt: number | null;
+  ownCompleted: number;
   parentKind: string | null;
   parentClosedAt: number | null;
+  parentStageChangedAt: number | null;
+  parentCompleted: number;
 }) {
-  if (row.kind === "chat") return row.closedAt;
+  if (row.kind === "chat") return row.ownCompleted === 1 ? row.stageChangedAt : null;
   if (row.kind === "thread") {
-    if (row.parentKind === "chat") return row.closedAt ?? row.parentClosedAt;
+    if (row.parentKind === "chat") {
+      if (row.closedAt !== null) return row.closedAt;
+      return row.parentCompleted === 1 ? row.parentStageChangedAt : null;
+    }
     return null;
   }
   return null;

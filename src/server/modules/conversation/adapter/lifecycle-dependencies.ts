@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import { deleteConversationImages } from "../../../../shared/images/store";
 import { releaseReservationSchema } from "../../../../shared/ipc";
-import type { ClosedWorktree } from "../../../../shared/lifecycle";
+import type { EndedWorktree } from "../../../../shared/lifecycle";
 import type { Logger } from "../../../../shared/log";
 import { runnerUnavailable, type RunnerLink } from "../../../runner-link";
 import { createGitCli } from "../../../../shared/workspace/git-cli";
@@ -16,6 +16,7 @@ import {
   type LifecycleDependencies,
 } from "../domain/lifecycle";
 import { createLifecycleRepository } from "./lifecycle-repository";
+import { createEndCleanup } from "../usecase/end-cleanup";
 import { createMergeCleanup } from "../../workspace/usecase/merge-cleanup";
 
 const ipcError = z.object({ error: z.object({ message: z.string() }) });
@@ -75,7 +76,15 @@ export function createLifecycleDependencies(options: {
       options.changed(projectId, conversationIds);
     },
   });
-  return {
+  const logWorktree = (conversationId: string, message: string, error?: unknown) =>
+    options.log({
+      level: error === undefined ? "info" : "warn",
+      component: "server.worktree",
+      conversation_id: conversationId,
+      message,
+      ...(error === undefined ? {} : { error }),
+    });
+  const deps: LifecycleDependencies = {
     repository,
     worktree: {
       workspace(conversationId) {
@@ -84,23 +93,19 @@ export function createLifecycleDependencies(options: {
           ? { worktreeId: current.value.worktreeId, background: current.value.liveBackground }
           : { worktreeId: null, background: false };
       },
-      removeClosed: (conversationId, background) =>
-        removeClosedWorktree({ kind: "closed", conversationId, background }, worktrees),
-      removeDeleted: async (conversationId, { worktreeId, background }) =>
-        logKeptBranch(
-          options.log,
-          conversationId,
-          await removeClosedWorktree(
-            { kind: "deleted", conversationId, worktreeId, background },
-            worktrees,
-          ),
-        ),
+      removeEnded: async (target) => {
+        const removed = await removeClosedWorktree(target, worktrees);
+        return target.kind === "delete"
+          ? logKeptBranch(options.log, target.conversationId, removed)
+          : removed;
+      },
     },
     git: options.git ?? createClosingGitCli(createGitCli()),
-    async reserve(id, onlyIdle) {
+    async reserve(id, onlyIdle, workingMessage) {
       const path = `/conversations/${encodeURIComponent(id)}/release`;
       const response = await options.runner.forward("POST", path + "/reserve", {
         only_idle: onlyIdle,
+        ...(workingMessage ? { working_message: workingMessage } : {}),
       });
       const data: unknown = await response.json().catch(() => null);
       if (!response.ok) {
@@ -149,9 +154,20 @@ export function createLifecycleDependencies(options: {
         level: "error",
         component: "server.conversation",
         conversation_id: id,
-        message: "閉じた会話の通知を取り下げられませんでした。",
+        message: "終了した会話の通知を取り下げられませんでした。",
         error,
       }),
+    logWorktreeKept: (conversationId, worktree) => {
+      if (worktree.keptBranch)
+        logWorktree(
+          conversationId,
+          `ブランチ ${worktree.keptBranch.name} は残しました: ${worktree.keptBranch.message}`,
+        );
+      if (worktree.result === "blocked")
+        logWorktree(conversationId, `worktree ${worktree.name} は残しました: ${worktree.message}`);
+      else if (worktree.result === "unknown")
+        logWorktree(conversationId, `worktree ${worktree.name} を消せるか確かめられませんでした`);
+    },
     changed: options.changed,
     conversationChanged: options.conversationChanged,
     scheduleDetach(conversationIds) {
@@ -174,13 +190,11 @@ export function createLifecycleDependencies(options: {
     now: options.now,
     serial,
   };
+  deps.endCleanup = createEndCleanup(deps);
+  return deps;
 }
 
-export function logKeptBranch(
-  log: Logger,
-  conversationId: string,
-  worktree: ClosedWorktree | null,
-) {
+export function logKeptBranch(log: Logger, conversationId: string, worktree: EndedWorktree | null) {
   if (worktree?.keptBranch)
     log({
       level: "info",

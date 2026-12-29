@@ -306,12 +306,13 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     }),
   } satisfies StockApi;
   const lifecycle = {
-    closingSummary: vi.fn<LifecycleApi["closingSummary"]>(async () => ({
+    remaining: vi.fn<LifecycleApi["remaining"]>(async () => ({
       runState: "idle",
       remaining: { stock: { questions: 0, instructions: 0 }, runningThreads: [] },
       git: false,
     })),
-    close: vi.fn<LifecycleApi["close"]>(async () => ({}) as never),
+    complete: vi.fn<LifecycleApi["complete"]>(async () => ({ stageChangedAt: 1, worktree: null })),
+    withdraw: vi.fn<LifecycleApi["withdraw"]>(async () => ({ stageChangedAt: 1, worktree: null })),
   };
   const services: PhoneConversationServices = {
     store: (id) => {

@@ -1,4 +1,9 @@
 import type { RunState } from "../../../shared/events";
+import {
+  conversationStageLabels,
+  isEndedStage,
+  type ConversationStageEventStage,
+} from "../../../shared/activity/stage";
 import { threadStatus } from "../../components/stock/thread-parts";
 import { routeUrl } from "../routes";
 
@@ -12,8 +17,9 @@ const runLabels: Record<RunState, string> = {
   usage_limited: "利用枠切れ",
 };
 
-type ChatRow = {
-  closedAt: number | null;
+type Row = {
+  stage?: ConversationStageEventStage | null;
+  closedAt?: number | null;
   runState: RunState;
 };
 
@@ -25,10 +31,10 @@ export function conversationUrl(id: string, thread?: string): string {
   return routeUrl({ kind: "conversation", id, thread });
 }
 
-export function conversationStatus(
-  row: Pick<ChatRow, "closedAt" | "runState">,
-  kind: "chat" | "thread" = "chat",
-): string {
-  if (kind === "thread") return threadStatus(row).word;
-  return row.closedAt === null ? runLabels[row.runState] : "閉じた";
+export function conversationStatus(row: Row, kind: "chat" | "thread" = "chat"): string {
+  if (kind === "thread")
+    return threadStatus({ closedAt: row.closedAt ?? null, runState: row.runState }).word;
+  return row.stage != null && isEndedStage(row.stage)
+    ? conversationStageLabels[row.stage]
+    : runLabels[row.runState];
 }

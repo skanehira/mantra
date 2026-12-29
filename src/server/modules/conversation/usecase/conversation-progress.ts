@@ -43,7 +43,6 @@ export async function assembleProgress(
       kind: conversation.kind,
       stage: conversation.stage,
       stageChangedAt: conversation.stageChangedAt,
-      closedAt: conversation.closedAt,
       stageManual: conversation.stageManual,
     },
     pullRequests: conversation.pullRequests,

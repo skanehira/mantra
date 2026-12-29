@@ -380,7 +380,17 @@ async function round() {
 function seedConversation(id: string, closedAt: number, text = id) {
   f.db
     .insert(conversations)
-    .values({ id, kind: "chat", projectId: "p", cwd: f.home, title: id, lastSeq: 3, closedAt })
+    .values({
+      id,
+      kind: "chat",
+      projectId: "p",
+      cwd: f.home,
+      title: id,
+      lastSeq: 3,
+      stage: "done",
+      stageChangedAt: closedAt,
+      stageManual: true,
+    })
     .run();
   f.db
     .insert(conversationEvents)

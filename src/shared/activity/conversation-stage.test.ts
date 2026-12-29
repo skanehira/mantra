@@ -14,7 +14,6 @@ const chat = (values: Partial<StageConversation> = {}): StageConversation => ({
   kind: "chat",
   stage: null,
   stageChangedAt: null,
-  closedAt: null,
   stageManual: false,
   ...values,
 });
@@ -100,6 +99,12 @@ describe("会話の工程の決め方の表", () => {
       expected: { stage: "implement", classification: "implement" },
     },
     {
+      name: "取り下げの会話は open の PR があっても取り下げを返す",
+      conversation: chat({ stage: "withdrawn", stageChangedAt: 100 }),
+      pullRequests: [pr({ state: "open" })],
+      expected: { stage: "withdrawn", classification: "done" },
+    },
+    {
       name: "手動で設定した印があり、open の PR があっても保存した工程を返す",
       conversation: chat({ stage: "pending", stageChangedAt: 100, stageManual: true }),
       pullRequests: [pr({ state: "open" })],
@@ -134,6 +139,8 @@ describe("会話の工程の決め方の表", () => {
     ["implement", "implement"],
     ["impl_review", "implement"],
     ["done", "done"],
+    ["design_completed", "done"],
+    ["withdrawn", "done"],
     ["pending", "pending"],
     ["pr", "pr"],
     ["merged", "pr"],
@@ -143,10 +150,10 @@ describe("会話の工程の決め方の表", () => {
 });
 
 describe("工程の知らせを書くかの判定", () => {
-  it("同じ工程で閉じておらず、stage_changed_at より後に merge された PR が無ければ書かない", () => {
+  it("同じ工程で、stage_changed_at より後に merge された PR が無ければ書かない", () => {
     expect(
       shouldWriteReportedStage({
-        current: { stage: "implement", closedAt: null, stageChangedAt: 100, stageManual: false },
+        current: { stage: "implement", stageChangedAt: 100, stageManual: false },
         reported: "implement",
         pullRequests: [],
       }),
@@ -156,7 +163,7 @@ describe("工程の知らせを書くかの判定", () => {
   it("空の工程に reply を知らせても書かない", () => {
     expect(
       shouldWriteReportedStage({
-        current: { stage: null, closedAt: null, stageChangedAt: null, stageManual: false },
+        current: { stage: null, stageChangedAt: null, stageManual: false },
         reported: "reply",
         pullRequests: [],
       }),
@@ -166,18 +173,8 @@ describe("工程の知らせを書くかの判定", () => {
   it("工程が違えば書く", () => {
     expect(
       shouldWriteReportedStage({
-        current: { stage: "implement", closedAt: null, stageChangedAt: 100, stageManual: false },
+        current: { stage: "implement", stageChangedAt: 100, stageManual: false },
         reported: "impl_review",
-        pullRequests: [],
-      }),
-    ).toBe(true);
-  });
-
-  it("閉じていれば同じ工程でも書く", () => {
-    expect(
-      shouldWriteReportedStage({
-        current: { stage: "implement", closedAt: 50, stageChangedAt: 100, stageManual: false },
-        reported: "implement",
         pullRequests: [],
       }),
     ).toBe(true);
@@ -186,7 +183,7 @@ describe("工程の知らせを書くかの判定", () => {
   it("stage_changed_at より後に merge された PR があれば同じ工程でも書く", () => {
     expect(
       shouldWriteReportedStage({
-        current: { stage: "implement", closedAt: null, stageChangedAt: 100, stageManual: false },
+        current: { stage: "implement", stageChangedAt: 100, stageManual: false },
         reported: "implement",
         pullRequests: [pr({ state: "merged", mergedAt: 200 })],
       }),
@@ -196,7 +193,7 @@ describe("工程の知らせを書くかの判定", () => {
   it("merge の時刻が stage_changed_at と同じなら書かない", () => {
     expect(
       shouldWriteReportedStage({
-        current: { stage: "implement", closedAt: null, stageChangedAt: 200, stageManual: false },
+        current: { stage: "implement", stageChangedAt: 200, stageManual: false },
         reported: "implement",
         pullRequests: [pr({ state: "merged", mergedAt: 200 })],
       }),
@@ -206,7 +203,7 @@ describe("工程の知らせを書くかの判定", () => {
   it("完了の工程の会話に別の工程を知らせると書く", () => {
     expect(
       shouldWriteReportedStage({
-        current: { stage: "done", closedAt: null, stageChangedAt: 100, stageManual: false },
+        current: { stage: "done", stageChangedAt: 100, stageManual: false },
         reported: "design",
         pullRequests: [],
       }),
@@ -216,7 +213,7 @@ describe("工程の知らせを書くかの判定", () => {
   it("手動で設定した印が付いていれば、同じ工程でも書く", () => {
     expect(
       shouldWriteReportedStage({
-        current: { stage: "implement", closedAt: null, stageChangedAt: 100, stageManual: true },
+        current: { stage: "implement", stageChangedAt: 100, stageManual: true },
         reported: "implement",
         pullRequests: [],
       }),

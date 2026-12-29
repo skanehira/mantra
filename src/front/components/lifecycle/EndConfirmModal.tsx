@@ -1,24 +1,31 @@
 import type { FeatureModal } from "../../buffer/controller";
-import type { ClosingSummary } from "../../../shared/lifecycle";
-import { isAiWorking } from "../../lib/lifecycle/close-flow";
+import type { RemainingSummary } from "../../../shared/lifecycle";
+import { isAiWorking, type EndOperation } from "../../lib/lifecycle/end-flow";
 import { remainingRows, type RemainingRow } from "../../lib/lifecycle/remaining-rows";
 
 const passed = ["Shift", "Control", "Alt"];
 
-export function createCloseConfirmModal({
+function titleOf(operation: EndOperation): string {
+  return operation === "complete" ? "会話を完了しますか?" : "会話を取り下げますか?";
+}
+
+export function createEndConfirmModal({
+  operation,
   title,
   summary,
   confirm,
   cancel,
 }: {
+  operation: EndOperation;
   title: string;
-  summary: ClosingSummary;
+  summary: RemainingSummary;
   confirm: () => void;
   cancel: () => void;
 }): FeatureModal {
   return {
     content: (
-      <CloseConfirm
+      <EndConfirm
+        operation={operation}
         title={title}
         rows={remainingRows(summary)}
         stops={isAiWorking(summary.runState)}
@@ -34,21 +41,25 @@ export function createCloseConfirmModal({
   };
 }
 
-function CloseConfirm({
+function EndConfirm({
+  operation,
   title,
   rows,
   stops,
   cancel,
 }: {
+  operation: EndOperation;
   title: string;
   rows: RemainingRow[];
   stops: boolean;
   cancel: () => void;
 }) {
+  const heading = titleOf(operation);
+  const action = operation === "complete" ? "完了にする" : "取り下げる";
   return (
     <div
       role="dialog"
-      aria-label="会話を閉じますか?"
+      aria-label={heading}
       tabIndex={-1}
       ref={(element) => {
         if (element && document.activeElement !== element) element.focus();
@@ -60,10 +71,10 @@ function CloseConfirm({
     >
       <div className="absolute top-[20%] left-1/2 flex w-[32rem] max-w-[calc(100%-2rem)] -translate-x-1/2 flex-col gap-3 rounded-lg border border-line bg-surface p-4 shadow-lg">
         <p className="flex items-baseline justify-between text-[13px] font-bold">
-          会話を閉じますか?
+          {heading}
           <span className="text-[12px] font-normal text-muted">
             {[
-              ["y", stops ? "AI を止めて閉じる" : "閉じる"],
+              ["y", stops ? `AI を止めて${action}` : action],
               ["n", "やめる"],
             ].map(([key, label]) => (
               <span key={key} className="ml-4">
@@ -82,7 +93,8 @@ function CloseConfirm({
           ))}
         </div>
         <p className="text-[12px] text-muted">
-          閉じても、会話の内容と未送信のストックは残ります。続きを送ると再開します。
+          {operation === "complete" ? "完了しても" : "取り下げても"}
+          、会話の内容と未送信のストックは残ります。続きを送ると応答に戻ります。
         </p>
       </div>
     </div>

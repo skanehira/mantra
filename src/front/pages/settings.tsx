@@ -467,7 +467,7 @@ export function SettingsPage({
     ...(projectSection ? [aiGroup] : []),
     {
       heading: "改善",
-      description: "閉じた会話から教訓を拾い、ハーネスと規約を直す改善案を作ります。",
+      description: "完了した会話から教訓を拾い、改善案を作ります。",
       rows: [
         {
           label: "改善",

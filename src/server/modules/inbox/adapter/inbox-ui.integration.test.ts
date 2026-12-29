@@ -30,13 +30,13 @@ describe("一覧のHTTP・SQLite・WebSocketの接続", () => {
       ["reply", "working", null, "reply", "working"],
       ["design", "working", null, "design", "working"],
       ["design_review", "idle", null, "urgent", "instruction"],
-      ["design_completed", "working", null, "done", "working"],
+      ["design_completed", "working", null, "done", "done"],
       ["design_completed", "idle", null, "done", "done"],
-      ["design_completed", "waiting_answer", null, "urgent", "decision"],
-      ["design_completed", "waiting_permission", null, "urgent", "decision"],
-      ["design_completed", "failed", "error", "urgent", "decision"],
-      ["design_completed", "usage_limited", "usage_limit", "urgent", "decision"],
-      ["design_completed", "stopped", "restarted", "urgent", "decision"],
+      ["design_completed", "waiting_answer", null, "done", "done"],
+      ["design_completed", "waiting_permission", null, "done", "done"],
+      ["design_completed", "failed", "error", "done", "done"],
+      ["design_completed", "usage_limited", "usage_limit", "done", "done"],
+      ["design_completed", "stopped", "restarted", "done", "done"],
       ["design_completed", "stopped", "user", "done", "done"],
       ["implement", "working", null, "implement", "working"],
       ["impl_review", "idle", null, "urgent", "instruction"],
@@ -75,22 +75,22 @@ describe("一覧のHTTP・SQLite・WebSocketの接続", () => {
     });
     const completionTimes = async () =>
       (await api.inbox({ project: "p", closed: false })).columns.flatMap(({ cards }) =>
-        cards.map(({ designCompletedAt, doneAt }) => ({ designCompletedAt, doneAt })),
+        cards.map(({ stageLabel, stageChangedAt }) => ({ stageLabel, stageChangedAt })),
       );
-    expect(await completionTimes()).toEqual([{ designCompletedAt: null, doneAt: null }]);
+    expect(await completionTimes()).toEqual([{ stageLabel: null, stageChangedAt: null }]);
     f.db
       .update(conversations)
       .set({ stage: "design_completed", stageChangedAt: 400 })
       .where(eq(conversations.id, "c"))
       .run();
-    expect(await completionTimes()).toEqual([{ designCompletedAt: 400, doneAt: null }]);
+    expect(await completionTimes()).toEqual([{ stageLabel: "設計完了", stageChangedAt: 400 }]);
     f.db
       .update(conversations)
       .set({ stage: "done", stageChangedAt: 500 })
       .where(eq(conversations.id, "c"))
       .run();
     expect(await placement()).toEqual({ tree: undefined, board: [["done", "done"]] });
-    expect(await completionTimes()).toEqual([{ designCompletedAt: null, doneAt: 500 }]);
+    expect(await completionTimes()).toEqual([{ stageLabel: "完了", stageChangedAt: 500 }]);
   });
 
   it("設計完了の前に始めたツリーの取得が応答しなくても、変更通知で完了と件数を取り直す", async () => {

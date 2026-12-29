@@ -11,16 +11,16 @@
 
 **流れ**:
 
-1. 会話を始めるときに worktree を作って始める。会話を閉じるか、実装のマージが済むと、使い終えた worktree を条件に従って消す
+1. 会話を始めるときに worktree を作って始める。会話を完了にするか取り下げるか削除するか、実装のマージが済むと、使い終えた worktree を条件に従って消す
 2. Space g で作業場所のターミナルを開き、コマンドを実行して出力を見る。プロジェクトの画面ではプロジェクトのディレクトリで、プロジェクトを開いていない画面 (一覧、設定、ヘルプなど) では、ホームのディレクトリで開く。ターミナルの画面は、白いアプリの中で暗い配色で出る
 3. Ctrl+] で Normal モードに移り、色の付いた出力のまま Vim と同じキーで読む。箇所を選んで質問か指示をストックできる。i で入力に戻る
 4. 別の画面へ移っても、左のツリーでプロジェクトを展開すると動いているターミナルが並ぶ。ホームのディレクトリのものは「ホーム」の下に並ぶ。ターミナルにフォーカスを置き、Enter で戻るか dd で終える
 
 **主な決まり**:
 
-- 開発者が作った worktree は、使う会話がすべて閉じるか、実装のマージが済むと、変更が残っていなければ消える。消えた worktree の会話に続きを送ると、同じ場所に既定ブランチの最新から作り直す (BR-059、BR-032、BR-128)
-- 未コミットの変更か未 push のコミットがある worktree は消さず、閉じたあとに何が残っているかを伝える。消すときはアプリが作ったブランチを、変更が既定ブランチに入っていればローカルとリモート (origin) から消す。条件を満たさないブランチは残す
-- 実装のマージが済むと、その会話の worktree とブランチを、閉じるのと同じ条件で自動で消す。会話は完了の工程のまま残り、設計完了の工程で開いている設計の会話があっても消す。片付ける前に開発者が入力を送ったときは消さない
+- 開発者が作った worktree は、使う会話がすべて終了するか削除されるか、マージが済むと、変更が残っていなければ消える。消えた worktree の会話に続きを送ると同じ場所に作り直す (BR-059、BR-032、BR-128)
+- 未コミットの変更か未 push のコミットがある worktree は消さず、開発者が終了したときに残りを伝える。完了と削除では、アプリが作ったブランチを変更が既定ブランチに入っていればローカルとリモート (origin) から消す。取り下げではブランチを残す。設計完了でも同じ条件を当て、実装の会話が引き継いでいるあいだは残す
+- 実装のマージが済むと、その会話の worktree とブランチを、完了にしたときと同じ条件で自動で消す。会話は完了の工程のまま残り、設計完了の工程で開いている設計の会話があっても消す。片付ける前に開発者が入力を送ったときは消さない
 - ターミナルは、会話が動いているディレクトリか、プロジェクトのディレクトリで開く。会話もプロジェクトも決まらない画面では、ホームのディレクトリで開く (BR-060)
 - 分割ウィンドウでターミナルを開ける。同じ作業ディレクトリのターミナルが既に別の分割ウィンドウにあれば、新しい分割を作らず、その分割ウィンドウに移る。操作中の分割ウィンドウにあれば何もしない (BR-160)
 - ターミナルの入力中は、キーを中のプログラムへ送る。Ctrl+] (割り当てを変えられる) で Normal モードに戻り、Ctrl+[ は Esc としてプログラムへ送る (BR-061、BR-062)
@@ -41,13 +41,13 @@
 
 | 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
 | --- | --- | --- | --- | --- | --- |
-| 同時実行・二重実行 | `concurrency.md`「いつ選ぶか」「よくある手段と考慮すべきこと」「検証の手順」 | マージが済んだときの片付けが、会話を閉じる操作・開発者の入力・worktree の作り直しと重なっても、続けて作業する会話の worktree を消さず、依頼を失わない | 排他のロック (worktree 単位の共有排他)、状態を 1 か所で決める (`conversation_merge_approvals.cleanup_requested_at`)、冪等な操作と再試行 (削除の途中経過の記録と起動時の処理)、TLA+ のモデル検査 | ロックの取る順と循環、取れないときの待ち、状態を写さないこと、途中で落ちたときの後始末、マージが済む・入力が届く・片付ける・作り直す・閉じる・起動し直すの順序の入れ替わり | 条件: `docs/design/verification/merge-cleanup/MergeCleanup.tla` を TLC で検査する。状態は worktree の有無 (`present` / `removed`)、工程 (`none` / `done` / `reply`)、依頼 (`none` / `pending` / `handled`)、排他を持つ処理 (`free` / `cleanup` / `restore` / `close`)、検査の通過、入力が片付けの前に届いたか、AI に届けたか、閉じたかとする。手順: `docs/design/verification/merge-cleanup/README.md` のコマンドで `full.cfg` と、守りたい仕組みを 1 つずつ外した `afterreply.cfg` (工程が完了でなくても消す)・`nolock.cfg` (入力を排他を取らずに記録する)・`deliver.cfg` (worktree が無くても AI に届ける)・`norequest.cfg` (依頼が無くても片付ける) を流す。合格の基準: `full.cfg` で `InputKeepsWorktree`・`DeliveredHasWorktree`・`RemovedOnlyAfterMerge` と `NoDeadlock` が成り立ち、`afterreply.cfg` と `nolock.cfg` で `InputKeepsWorktree`、`deliver.cfg` で `DeliveredHasWorktree`、`norequest.cfg` で `RemovedOnlyAfterMerge` が成り立たない。あわせて `CI=1 vp test --run src/shared/workspace/worktree-safety.test.ts src/shared/workspace/worktree-branch.test.ts src/server/modules/workspace/usecase/merge-cleanup.test.ts src/server/modules/conversation/adapter/lifecycle-worktree.test.ts src/front/lib/lifecycle/closing-worktree.test.ts src/runner/modules/conversation/adapter/merge-approval.integration.test.ts src/runner/modules/conversation/adapter/pr-merge.integration.test.ts` を流し、片付けと閉じる操作・開発者の入力・作り直しが重なったときの結果と、起動したときとつなぎ直したときに依頼が残っていれば処理することを確かめる。`unknown` のあと 30 秒で試し直すことは、偽物の時計で確かめる |
+| 同時実行・二重実行 | `concurrency.md`「いつ選ぶか」「よくある手段と考慮すべきこと」「検証の手順」 | マージが済んだときの片付けが、完了・取り下げの操作・開発者の入力・worktree の作り直しと重なっても、続けて作業する会話の worktree を消さず、依頼を失わない | 排他のロック (worktree 単位の共有排他)、状態を 1 か所で決める (`conversation_merge_approvals.cleanup_requested_at`)、冪等な操作と再試行 (削除の途中経過の記録と起動時の処理)、TLA+ のモデル検査 | ロックの取る順と循環、取れないときの待ち、状態を写さないこと、途中で落ちたときの後始末、マージが済む・入力が届く・片付ける・作り直す・完了・取り下げ・起動し直すの順序の入れ替わり | 条件: `docs/design/verification/merge-cleanup/MergeCleanup.tla` を TLC で検査する。状態は worktree の有無 (`present` / `removed`)、工程 (`none` / `done` / `reply`)、依頼 (`none` / `pending` / `handled`)、排他を持つ処理 (`free` / `cleanup` / `restore` / `close`)、検査の通過、入力が片付けの前に届いたか、AI に届けたか、終了したかとする。手順: `docs/design/verification/merge-cleanup/README.md` のコマンドで `full.cfg` と、守りたい仕組みを 1 つずつ外した `afterreply.cfg` (工程が完了でなくても消す)・`nolock.cfg` (入力を排他を取らずに記録する)・`deliver.cfg` (worktree が無くても AI に届ける)・`norequest.cfg` (依頼が無くても片付ける) を流す。合格の基準: `full.cfg` で `InputKeepsWorktree`・`DeliveredHasWorktree`・`RemovedOnlyAfterMerge` と `NoDeadlock` が成り立ち、`afterreply.cfg` と `nolock.cfg` で `InputKeepsWorktree`、`deliver.cfg` で `DeliveredHasWorktree`、`norequest.cfg` で `RemovedOnlyAfterMerge` が成り立たない。あわせて `CI=1 vp test --run src/shared/workspace/worktree-safety.test.ts src/shared/workspace/worktree-branch.test.ts src/server/modules/workspace/usecase/merge-cleanup.test.ts src/server/modules/conversation/adapter/lifecycle-worktree.test.ts src/front/lib/lifecycle/ending-worktree.test.ts src/runner/modules/conversation/adapter/merge-approval.integration.test.ts src/runner/modules/conversation/adapter/pr-merge.integration.test.ts` を流し、片付けと完了・取り下げの操作・開発者の入力・作り直しが重なったときの結果と、起動したときとつなぎ直したときに依頼が残っていれば処理することを確かめる。`unknown` のあと 30 秒で試し直すことは、偽物の時計で確かめる |
 | 外部依存・障害 | 未整備 (一般の手順で書く) | リモートのブランチを消すときに origin に届かなくても、worktree とローカルブランチの削除を取り消さず、残した理由を残す | リモートの先端を `git ls-remote` で確かめ、`git push --force-with-lease` で先端が変わっていないときだけ消す。失敗は残す側に倒す | 失敗の理由を残す、先端が変わったときに消さない、消せなかったときにローカルも残す、origin が無いプロジェクトではローカルだけ消す | 条件: 一時ディレクトリの本物の bare リポジトリを origin にした `src/server/modules/workspace/adapter/git-cli.test.ts` と、git の Port の偽物を使う `src/shared/workspace/worktree-branch.test.ts` を流す。手順: リモートのブランチが手元と同じ先端のとき、リモートの先端が違うとき、origin が無いとき、origin に届かないときを確かめる。合格の基準: 同じ先端のときだけリモートのブランチと手元の追跡ブランチが消え、違うときと届かないときはローカルにもリモートにも残って理由を返す。origin が無いときはローカルだけ消す |
 
 当てはまらないと確認した特性:
 - 性能 (1 回の片付けで扱うのは 1 つの worktree と 1 本のブランチで、件数の多いデータを扱わない)
 - セキュリティ (認証・権限・外部からの入力の扱いを変えない。git の操作はこれまでと同じ利用者の権限で行う)
-- アクセシビリティ (画面の構造・操作・入力欄は変えない。閉じたあとに出すメッセージの理由の文だけを変え、画面の単体テストで確かめる)
+- アクセシビリティ (画面の構造・操作・入力欄は変えない。終了したあとに出すメッセージの理由の文だけを変え、画面の単体テストで確かめる)
 - データ量・境界 (依頼の行はマージが済んだ会話ごとに 1 行で、上限を設ける必要が無い)
 
 ## 入出力と振る舞い
@@ -104,13 +104,13 @@
 
 - 2 と 3 で比べる既定ブランチは、手元の `refs/heads/<既定ブランチ>` と `refs/remotes/origin/<既定ブランチ>` とする。どちらかに入っていれば、入ったとみなす
 - 比べる前に fetch はしない。取得していない変更は入っていないとみなすので、消さない側に倒れる
-- 1 で除く merge 済みの PR は、その worktree を作業ディレクトリにしている会話 (`conversations.worktree_id` がその worktree。閉じた会話を含む) に結びついた PR のうち、`state` が `merged` のものである。それぞれの `head_commit` (`features/conversation-stage.md`「PR の確認」) から辿れるコミットは、未 push と数えない
-- 1 で除くマージ承認済みのコミットは、その worktree を作業ディレクトリにしている会話 (閉じた会話を含む) の `conversation_merge_approvals` の行のうち、`merged_at` があるものの `commit` である。`commit` から辿れるコミットは、未 push と数えない。手元の既定ブランチで squash merge した後に既定ブランチが同じ行を変えると、3 の merge が衝突し、入ったと分からなくなるためである (`features/merge-approval.md`)
+- 1 で除く merge 済みの PR は、その worktree を作業ディレクトリにしている会話 (`conversations.worktree_id` がその worktree。終了した会話を含む) に結びついた PR のうち、`state` が `merged` のものである。それぞれの `head_commit` (`features/conversation-stage.md`「PR の確認」) から辿れるコミットは、未 push と数えない
+- 1 で除くマージ承認済みのコミットは、その worktree を作業ディレクトリにしている会話 (終了した会話を含む) の `conversation_merge_approvals` の行のうち、`merged_at` があるものの `commit` である。`commit` から辿れるコミットは、未 push と数えない。手元の既定ブランチで squash merge した後に既定ブランチが同じ行を変えると、3 の merge が衝突し、入ったと分からなくなるためである (`features/merge-approval.md`)
 - `head_commit` が空の PR と、`head_commit` のコミットが手元のリポジトリに無い PR は、除く材料に使わない
 - 3 の merge は、利用者の merge driver・属性・merge の設定を使わずに行う (DESIGN.md「既知の制約」の `git merge-tree`)。衝突したら、入っていないとみなす
 
 決定: 変更が既定ブランチに入ったコミットは、ハッシュが違っても未 push と数えない
-理由: rebase してからの push と squash の merge は、同じ変更を別のコミットとして既定ブランチに入れる。ハッシュだけで数えると、作業を終えた worktree を、会話を閉じたときの片付けで消せない
+理由: rebase してからの push と squash の merge は、同じ変更を別のコミットとして既定ブランチに入れる。ハッシュだけで数えると、作業を終えた worktree を、会話を完了にしたときの片付けで消せない
 採らなかった案: 消すときに強制の指定を使う (本当に入っていない変更も消える)
 
 決定: 会話に結びついた merge 済みの PR の先頭のコミットに含まれるコミットは、未 push と数えない
@@ -126,13 +126,13 @@
 - worktree のフォルダを消したら、`worktrees.removed_at` の記入と会話の移動を同じトランザクションで行う。その worktree を作業ディレクトリにしていた会話は、プロジェクトのディレクトリへ移し、`worktree_id` を空にする。消した worktree の `origin` が `user` なら、同じ更新で会話の `removed_worktree_id` に消した worktree の id を入れる (「消した worktree を作り直す」)。トランザクションは、組み立て時に渡す Unit of Work をユースケースが呼び出す
 - 画面のサーバーは、削除の途中経過を `.git/mantra-worktree-removals/<worktree の id>.json` に置く。フォルダが無くても Git の管理ディレクトリの識別情報を保存する。物理削除が済んだ記録は、DB 更新の成否にかかわらず保存する。フォルダを消した後の DB 更新に失敗しても、この記録を読んで同じ削除要求を再試行できる
 - 再試行では、既に消えた Git の記録を処理済みとして扱う。同じパスに作り直された別の worktree やフォルダがあれば触らずに拒否する。全て終わったら途中経過の記録を消す
-- フォルダが外で消されて git の記録だけが残る worktree は、一覧の `missing` を真にする。会話を閉じたときの削除では、git の記録だけを片付ける (`git worktree prune`)
+- フォルダが外で消されて git の記録だけが残る worktree は、一覧の `missing` を真にする。完了・取り下げ・削除のときの削除では、git の記録だけを片付ける (`git worktree prune`)
 
 #### ブランチを消す
 
-worktree を消したら、続けてその worktree のブランチを消す。消すのは、アプリが作ったブランチ (`worktrees.branch_created` が真) で、変更が既定ブランチに入っているときだけである。ローカルとリモート (origin) の両方から消す。
+worktree を消したら、続けてその worktree のブランチを消す。消すのは、アプリが作ったブランチ (`worktrees.branch_created` が真) で、変更が既定ブランチに入っているときだけである。ローカルとリモート (origin) の両方から消す。取り下げ (`withdrawn`) のときは、アプリが作ったブランチも含めて消さない。
 
-この手順は、画面のサーバーの削除が使う。画面のサーバーの削除は、会話を閉じるか削除したときの削除と、マージが済んだときの片付けである。
+この手順は、画面のサーバーの削除が使う。画面のサーバーの削除は、会話を完了にしたときと削除したときの削除と、マージが済んだときの片付けである (取り下げたときはブランチを消さない)。
 
 次の順に確かめ、当てはまったところで止める。
 
@@ -158,7 +158,7 @@ worktree を消したら、続けてその worktree のブランチを消す。�
 - ブランチを消すのは、worktree のフォルダを消し、DB を更新し、HEAD と参照のロックを外したあとである。消せなくても、worktree の削除は取り消さない
 - 削除の途中経過の記録には、ブランチの段を入れない。ブランチを消す前にプロセスが止まると、ブランチは残る
 - 残したブランチを、アプリは後から消し直さない。開発者が git で消す
-- 残したことは、応答の `keptBranch` で返す (`features/conversation-lifecycle.md`「POST /api/conversations/:id/close」)
+- 会話を取り下げたときは、この表で確かめずにブランチを残す。アプリが作ったブランチも残し、応答の `keptBranch` の理由は「取り下げではブランチを残します」とする。アプリが作ったブランチが無ければ `null` にする。完了にしたときに残したことは、応答の `keptBranch` で返す (`features/conversation-lifecycle.md`「POST /api/conversations/:id/complete」「POST /api/conversations/:id/withdraw」)
 - 会話を削除したときと、マージが済んだときの片付けでは、応答の先が無いので、残したことを画面に出さず、画面のサーバーのログに残す
 
 決定: worktree を消したら、アプリが作ったブランチも、変更が既定ブランチに入っているときだけローカルとリモートから消す
@@ -167,7 +167,7 @@ worktree を消したら、続けてその worktree のブランチを消す。�
 
 ### マージが済んだときの片付け
 
-マージ承認のローカルマージか、PR を出して CI がパスしたときのマージが済むと、その会話の worktree とブランチを、閉じるのと同じ条件で消す。会話は完了の工程のまま残る。
+マージ承認のローカルマージか、PR を出して CI がパスしたときのマージが済むと、その会話の worktree とブランチを、完了にしたときと同じ条件で消す。会話は完了の工程のまま残る。
 
 片付けの依頼と処理:
 
@@ -180,10 +180,10 @@ worktree を消したら、続けてその worktree のブランチを消す。�
 
 | 順 | 当てはまるもの | 結果 |
 | --- | --- | --- |
-| 1 | 会話が削除されている、閉じている、工程が完了でない、会話の `worktree_id` が承認の行の `worktree_id` と違う、または承認の行に `merged_at` が無い | 何もしない (依頼を空にする) |
+| 1 | 会話が削除されている、取り下げている、工程が完了でない、会話の `worktree_id` が承認の行の `worktree_id` と違う、または承認の行に `merged_at` が無い | 何もしない (依頼を空にする) |
 | 2 | 承認の行の `worktree_id` の worktree の記録に `removed_at` が入っている | 何もしない (依頼を空にする) |
-| 3 | 閉じていないほかの会話が、その worktree を作業ディレクトリにしている。設計完了の工程の会話と、そのスレッドは数えない | `shared` (依頼を空にする) |
-| 4 | その worktree を作業ディレクトリにしている閉じていない会話に、生きている裏のタスクがある | `blocked` (依頼を空にする) |
+| 3 | 終了していないほかの会話が、その worktree を作業ディレクトリにしている。設計完了の工程の会話と、そのスレッドは数えない | `shared` (依頼を空にする) |
+| 4 | その worktree を作業ディレクトリにしている終了していない会話に、生きている裏のタスクがある | `blocked` (依頼を空にする) |
 | 5 | 「消す」の表の 1〜5 のどれか | `blocked` (依頼を空にする) |
 | 6 | 排他を取れない、確かめているあいだに worktree の HEAD かブランチが変わった、git が失敗した | `unknown` (依頼を残す) |
 | 7 | どれにも当たらない | 消す (`removed`)。「消す」と「ブランチを消す」の手順に従う。依頼を空にする |
@@ -192,16 +192,16 @@ worktree を消したら、続けてその worktree のブランチを消す。�
 - 排他は、その worktree の id で取る。取れなければ 100 ms ごとに取り直し、5 秒で打ち切る。取れなければ `unknown` として依頼を残す
 - 1 の確認は、知らせを受けたときと、排他を取ったあとの 2 回行う。開発者が入力を送ると、工程が完了でなくなり、依頼も同じトランザクションで空になる。そのときは片付けない
 - `unknown` の依頼は残し、30 秒後に試し直す。起動したときと、ランナーとつなぎ直したときにも試す。知らせを受け取れなかったときや、ランナーが記録のあと知らせを出す前に止まったときも、つなぎ直したときか起動したときに処理する
-- 会話が閉じているときは、閉じる操作の片付けの結果を後から覆さないため、何もしない (依頼を空にする)
-- CLI の履歴から会話を引き継いで保護を付けた worktree (`keep_after_conversation`) は残す (`features/conversation-resume.md`「CLI の会話を開く」)
+- 会話が取り下げているときは、終了の操作の片付けの結果を後から覆さないため、何もしない (依頼を空にする)
+- CLI の履歴から会話を引き継いで保護を付けた worktree (`keep_after_conversation`) は、会話を完了・取り下げ・削除したときも残す (`features/conversation-resume.md`「CLI の会話を開く」)
 - 消すと、worktree を作業ディレクトリにしていた会話はプロジェクトのディレクトリへ移る (「消す」)。画面のサーバーは、移した会話に `conversation_parts` (`workspace`) を配り、`inbox` の `changed` を送る
 - 消せなかったときは、画面に新しいメッセージを出さず、画面のサーバーのログに結果と理由を残す
 - 起動したときに処理するのは、`cleanup_requested_at` が入っている行である。すでにマージが済んだ会話の worktree とブランチを、アプリは後から消し直さない (依頼の行が無いため処理しない)
 - 画面のサーバーが途中で止まったときは、依頼の行が残るので、起動後に処理する。worktree の削除の途中で止まったときは、削除の途中経過の記録から再試行する
 
-決定: マージが済んだら、閉じるのを待たずに worktree とブランチを消す
+決定: マージが済んだら、完了にするのを待たずに worktree とブランチを消す
 理由: マージが済んだ会話の worktree とブランチを溜めないためである。マージが済めば、変更は既定ブランチに入っている
-採らなかった案: 会話を閉じたときだけ消す (閉じない会話の worktree が残る)。完了の知らせや、外部でマージされた PR でも消す (マージの操作の結果と、AI の知らせだけで完了になった会話を区別しない)
+採らなかった案: 会話を完了にしたときだけ消す (完了しない会話の worktree が残る)。完了の知らせや、外部でマージされた PR でも消す (マージの操作の結果と、AI の知らせだけで完了になった会話を区別しない)
 
 ### 消した worktree を作り直す
 
@@ -228,7 +228,7 @@ worktree が消えた会話に開発者が何かを送ると、ランナーは�
 6. 作れなければ (パスにほかのフォルダがある、git が失敗した)、プロジェクトのディレクトリのまま指示を届ける。`removed_worktree_id` は残し、次に届けるときに作り直しを試す。失敗の理由はランナーのログに残す
 
 - 作り直しは、送信を受け付ける前に行う。受付の期限 (`features/runtime.md`「画面のサーバーからランナーへの操作」の 10 秒) を過ぎると、送信は 503 になる。できた worktree は残り、次に送ったときに 1 で使う
-- 作り直した worktree は、開発者が作った worktree と同じに扱う。会話を閉じると、同じ条件で消える (`features/conversation-lifecycle.md`「閉じた会話の worktree を消す」)
+- 作り直した worktree は、開発者が作った worktree と同じに扱う。会話を完了にするか取り下げるか削除すると、同じ条件で消える (`features/conversation-lifecycle.md`「終了した会話の worktree を消す」)
 
 決定: 消した worktree と同じパスに作り直す
 理由: Claude Code は会話の記録を、会話を始めた作業ディレクトリごとのフォルダ (`~/.claude/projects/<パスの / と . を - にした名前>/`) に置く。worktree で始めた会話なら、同じパスで続ければ、記録のフォルダと作業ディレクトリが食い違わない。プロジェクトのディレクトリで続けると、AI の変更が開発者の作業ツリーに混ざる
@@ -400,7 +400,7 @@ worktree が消えた会話に開発者が何かを送ると、ランナーは�
 - `origin` は `main` / `user` とする
 - `branch` は、HEAD がブランチを指していなければ `null` とする
 - `uncommittedSample` は、未コミットの変更のパスを先頭から 5 件まで返す
-- `conversations` は、閉じていない会話のうち、作業ディレクトリがその worktree のものを並べる
+- `conversations` は、終了していない会話のうち、作業ディレクトリがその worktree のものを並べる
 - プロジェクトが無いか解除されていれば 404 `not_found`
 
 ### POST `/api/terminals`
@@ -474,9 +474,9 @@ HTTP と同じ接続範囲を適用する。オリジンの照合に通らなけ
 | worktree を消したあとにブランチを消す。応答に `keptBranch` を入れる | ユースケース | `src/server/modules/workspace/usecase/remove-worktree.ts` | 足す |
 | マージが済んだときの片付け (依頼の行を読み、承認の行の `worktree_id` の worktree を対象にし、会話と承認の状態を確かめ、worktree を消し、依頼の列を空にする) → conversation_merge_approvals, worktrees, conversations | ユースケース | `src/server/modules/workspace/usecase/merge-cleanup.ts` | 作る |
 | マージが済んだときの片付けの判定と処理のテスト (排他を待つ、依頼を残す `unknown`、起動時とつなぎ直しの処理を含む) | テスト | `src/server/modules/workspace/usecase/merge-cleanup.test.ts` | 作る |
-| マージが済んだときの片付けを、閉じる操作と同じく会話ごとの直列処理で呼ぶ。知らせ `merge_completed` を受けたとき、ランナーとつなぎ直したとき、起動したときに呼ぶ。処理の終わりに、移した会話へ `conversation_parts` (`workspace`) を配り、`inbox` の `changed` を送る | 組み立て | `src/server/runtime.ts`、`src/server/modules/conversation/adapter/lifecycle-dependencies.ts` | 足す |
+| マージが済んだときの片付けを、完了・取り下げの操作と同じく会話ごとの直列処理で呼ぶ。知らせ `merge_completed` を受けたとき、ランナーとつなぎ直したとき、起動したときに呼ぶ。処理の終わりに、移した会話へ `conversation_parts` (`workspace`) を配り、`inbox` の `changed` を送る | 組み立て | `src/server/runtime.ts`、`src/server/modules/conversation/adapter/lifecycle-dependencies.ts` | 足す |
 | 片付けの依頼の行を読む口 (`cleanup_requested_at` が入っている会話の id) と、処理が終わった会話の列を空にする口を足す。一覧の会話に工程と承認の `merged_at` を足す → conversation_merge_approvals, conversations | ドメイン (Port)、インフラ (Repository) | `src/server/modules/workspace/domain/worktree-ports.ts`、`src/server/modules/workspace/adapter/worktree-repository.ts` | 足す |
-| worktree の削除に、マージが済んだときの片付けの指定を足す。会話が閉じているか、工程が完了でないか、承認に `merged_at` が無いときは何もしない。設計完了の工程の会話とそのスレッドは共有に数えず、移した会話の id を結果に入れる | ユースケース | `src/server/modules/workspace/usecase/remove-worktree.ts`、`src/server/modules/workspace/usecase/remove-closed-worktree.ts` | 足す |
+| worktree の削除に、マージが済んだときの片付けの指定を足す。会話が取り下げているか、工程が完了でないか、承認に `merged_at` が無いときは何もしない。設計完了の工程の会話とそのスレッドは共有に数えず、移した会話の id を結果に入れる | ユースケース | `src/server/modules/workspace/usecase/remove-worktree.ts`、`src/server/modules/workspace/usecase/remove-closed-worktree.ts` | 足す |
 | 片付けの依頼の列 (`conversation_merge_approvals.cleanup_requested_at`) と、ランナーがマージの記録と同じトランザクションで列に入れること、知らせ `merge_completed` を出すこと → conversation_merge_approvals | インフラ、共有、ユースケース | `src/shared/db/schema.ts`、`src/shared/ipc.ts`、`src/runner/modules/conversation/adapter/merge-approval-store.ts`、`src/runner/modules/conversation/adapter/pr-merge-store.ts`、`src/runner/modules/conversation/usecase/merge-approval.ts`、`src/runner/modules/conversation/usecase/pr-merge.ts` | 足す |
 | 片付けの依頼の列を足す移行 | インフラ | `src/shared/db/migrations/0060_merge_cleanup.sql` | 作る |
 | git の Port に、origin があるかを読む口、リモートのブランチの先端を読む口 (`git ls-remote --heads origin`)、先端を条件にリモートのブランチを消す口 (`git push --force-with-lease` の `--delete`)、既定ブランチに入っていないコミットを数える口 (「ブランチを消す」の 4) を足す | ドメイン (Port)、インフラ | `src/server/modules/workspace/domain/worktree-ports.ts`、`src/shared/workspace/git-cli.ts`、`src/test/fake-git.ts` | 足す |
@@ -533,27 +533,27 @@ HTTP と同じ接続範囲を適用する。オリジンの照合に通らなけ
 
 1. **空・最小データ**: 動いているターミナルが無いプロジェクトでは、ツリーにターミナルの行を出さない。ホームのディレクトリのターミナルが動いていなければ、`ホーム` の見出しも出さない。出力が空のターミナルで Normal モードへ移ると、カーソルはプロンプトの行に置かれ、`j`・`G` で動ける先はその行だけになる
 2. **上限・境界値**: 名前は 1〜60 字。ターミナルは同時に 20 個まで。スクロールバックは 10,000 行で、超えた古い行は Normal モードでも読めない。入力のフレームは 64 KiB まで。端末の大きさは 2〜500 列、1〜200 行
-3. **エラー時に利用者へ見えるもの**: worktree の名前を確保できないときは、理由をエラーのメッセージに出す (`features/conversation.md`)。裏の作成に失敗したときは、会話に失敗の理由を出す (`features/worktree-preparation.md`)。消せないときは、閉じたあとのメッセージで理由を伝える (`features/conversation-lifecycle.md`)。マージが済んだときの片付けで消せなかったときと、ブランチを残したときは、画面に出さず画面のサーバーのログに残す。片付けが worktree の排他を持っているあいだに開発者が入力を送ると、送信は「worktree を削除しています。完了してから、もう一度操作してください」で断られる。片付けが終わったあとに送り直すと、worktree を作り直して届ける (BR-128)。ターミナルにつながらないときは、端末の表示の下の案内の行に「ターミナルにつながりません」と「再読み込み」を出す (「ターミナルの画面」)。擬似端末は画面のサーバーと同じ OS ユーザーで動き、開発者と同じ権限を持つ。接続には「API」の接続範囲とオリジンの条件を適用する
-4. **並行操作・二重実行**: 同じ名前の worktree を 2 つの端末から同時に作ると、git か `worktrees (project_id, path)` の一意の制約が後の方を断り、`conflict` を返す。同じ作業ディレクトリのターミナルを 2 か所から同時に開くと、プロジェクトの中で作業ディレクトリごとに 1 つの処理だけが作り、もう一方は同じターミナルを受け取る。ツリーの `dd` の確認のあいだにシェルが終わったときと、2 つのタブから同じターミナルを続けて終えたときは、どちらも 204 になり、終了したメッセージを出す (「DELETE `/api/terminals/:id`」)。同じ worktree が消えた元の会話とスレッドに同時に送ると、後の側は消した worktree の id の排他を 100 ms ごとに取り直し、先の側が作った worktree を使う。5 秒で取れなければ、プロジェクトのディレクトリで届けて印を残す。作り直しの途中で画面のサーバーが同じパスの worktree を消そうとしても、記録を足す前なら消す対象が無い。足したあとはランナーが新しい記録の排他を持つので、画面のサーバーの削除は排他を取れずに断られる。作り直しが記録を足したあと、add の前に止まったときは、次の作り直しが記録を消した扱いにしてから作り直す (「消した worktree を作り直す」の 1)。マージが済んだときの片付けと、会話を閉じる操作・開発者の入力・worktree の作り直しは、worktree 単位の共有排他で 1 つずつ進む。片付けは排他を 100 ms ごとに取り直し、5 秒で打ち切る。開発者の入力は排他を取って記録し、完了の会話では同じトランザクションで依頼を空にして工程を応答に戻す。入力が先に記録されていれば、片付けは工程が完了でないのと依頼が無いことで何もしない。片付けが排他を持っているあいだに入力を送ると、送信は「worktree を削除しています。完了してから、もう一度操作してください」で断られる。片付けが終わったあとに送り直すと、worktree を作り直してから AI に届ける (「マージが済んだときの片付け」)。
+3. **エラー時に利用者へ見えるもの**: worktree の名前を確保できないときは、理由をエラーのメッセージに出す (`features/conversation.md`)。裏の作成に失敗したときは、会話に失敗の理由を出す (`features/worktree-preparation.md`)。消せないときは、終了したあとのメッセージで理由を伝える (`features/conversation-lifecycle.md`)。マージが済んだときの片付けで消せなかったときと、ブランチを残したときは、画面に出さず画面のサーバーのログに残す。片付けが worktree の排他を持っているあいだに開発者が入力を送ると、送信は「worktree を削除しています。完了してから、もう一度操作してください」で断られる。片付けが終わったあとに送り直すと、worktree を作り直して届ける (BR-128)。ターミナルにつながらないときは、端末の表示の下の案内の行に「ターミナルにつながりません」と「再読み込み」を出す (「ターミナルの画面」)。擬似端末は画面のサーバーと同じ OS ユーザーで動き、開発者と同じ権限を持つ。接続には「API」の接続範囲とオリジンの条件を適用する
+4. **並行操作・二重実行**: 同じ名前の worktree を 2 つの端末から同時に作ると、git か `worktrees (project_id, path)` の一意の制約が後の方を断り、`conflict` を返す。同じ作業ディレクトリのターミナルを 2 か所から同時に開くと、プロジェクトの中で作業ディレクトリごとに 1 つの処理だけが作り、もう一方は同じターミナルを受け取る。ツリーの `dd` の確認のあいだにシェルが終わったときと、2 つのタブから同じターミナルを続けて終えたときは、どちらも 204 になり、終了したメッセージを出す (「DELETE `/api/terminals/:id`」)。同じ worktree が消えた元の会話とスレッドに同時に送ると、後の側は消した worktree の id の排他を 100 ms ごとに取り直し、先の側が作った worktree を使う。5 秒で取れなければ、プロジェクトのディレクトリで届けて印を残す。作り直しの途中で画面のサーバーが同じパスの worktree を消そうとしても、記録を足す前なら消す対象が無い。足したあとはランナーが新しい記録の排他を持つので、画面のサーバーの削除は排他を取れずに断られる。作り直しが記録を足したあと、add の前に止まったときは、次の作り直しが記録を消した扱いにしてから作り直す (「消した worktree を作り直す」の 1)。マージが済んだときの片付けと、完了・取り下げの操作・開発者の入力・worktree の作り直しは、worktree 単位の共有排他で 1 つずつ進む。片付けは排他を 100 ms ごとに取り直し、5 秒で打ち切る。開発者の入力は排他を取って記録し、完了の会話では同じトランザクションで依頼を空にして工程を応答に戻す。入力が先に記録されていれば、片付けは工程が完了でないのと依頼が無いことで何もしない。片付けが排他を持っているあいだに入力を送ると、送信は「worktree を削除しています。完了してから、もう一度操作してください」で断られる。片付けが終わったあとに送り直すと、worktree を作り直してから AI に届ける (「マージが済んだときの片付け」)。
 5. **再表示時の整合**: ツリーのターミナルの行は、画面のサーバーがターミナルを開いた・終わったときに出す `inbox` の `changed` で読み直す (「ターミナルの持ち方」)
 6. **表示の寿命**: 「[終了しました]」の案内の行は、同じ場所で新しいシェルを開くまで残す
 7. **送る前のデータ**: ターミナルに打った文字は、中のプログラムが持つ
-8. **状態の移り変わり**: worktree は 作った → (消す) → 消した の 2 つだけを持つ。消した worktree と同じパスに作り直すと、新しい記録の worktree になる (「消した worktree を作り直す」)。アプリが作ったブランチは、worktree を消すときに、変更が既定ブランチに入っていればローカルとリモートから消え、入っていなければ残る (「ブランチを消す」)。ターミナルは 動いている → 終わった の 2 つを持つ。終わるきっかけは、シェルの終了、ツリーの `dd`、worktree の削除 (会話を閉じたときの削除とマージが済んだときの片付けを含む)、画面のサーバーの終了である。終わったターミナルは、同じ場所で新しいシェルを開くまで最後の出力を残す。開発者が作った worktree は、使う会話を閉じたときとマージが済んだときに消えることがある (BR-059)
-9. **自動で進むこと**: アプリが開発者の worktree を自動で消すのは、会話を閉じたとき、削除したとき、マージが済んだときである。閉じたときと削除したときは `features/conversation-lifecycle.md`「閉じた会話の worktree を消す」、マージが済んだときは本書「マージが済んだときの片付け」に従う。ブランチの削除と worktree の作り直しも自動で進む。作り直せなければ、次に届けるときに試し直す (「ブランチを消す」「消した worktree を作り直す」)。終わったシェルを自動で開き直さない。git の記録だけが残った worktree の片付け (`git worktree prune`) は、会話を閉じたときの削除で行う。すでにマージが済んだ会話の worktree とブランチは、アプリが後から消し直さない
+8. **状態の移り変わり**: worktree は 作った → (消す) → 消した の 2 つだけを持つ。消した worktree と同じパスに作り直すと、新しい記録の worktree になる (「消した worktree を作り直す」)。アプリが作ったブランチは、worktree を消すときに、変更が既定ブランチに入っていればローカルとリモートから消え、入っていなければ残る (「ブランチを消す」)。ターミナルは 動いている → 終わった の 2 つを持つ。終わるきっかけは、シェルの終了、ツリーの `dd`、worktree の削除 (会話を完了・取り下げ・削除したときの削除とマージが済んだときの片付けを含む)、画面のサーバーの終了である。終わったターミナルは、同じ場所で新しいシェルを開くまで最後の出力を残す。開発者が作った worktree は、使う会話を完了・取り下げ・削除したときとマージが済んだときに消えることがある (BR-059)
+9. **自動で進むこと**: アプリが開発者の worktree を自動で消すのは、会話を完了・取り下げにしたとき、削除したとき、マージが済んだときである。終了したときと削除したときは `features/conversation-lifecycle.md`「終了した会話の worktree を消す」、マージが済んだときは本書「マージが済んだときの片付け」に従う。ブランチの削除と worktree の作り直しも自動で進む。作り直せなければ、次に届けるときに試し直す (「ブランチを消す」「消した worktree を作り直す」)。終わったシェルを自動で開き直さない。git の記録だけが残った worktree の片付け (`git worktree prune`) は、終了したときの削除で行う。すでにマージが済んだ会話の worktree とブランチは、アプリが後から消し直さない
 10. **端末と画面をまたぐこと**: worktree の記録は、どの端末でも同じである。ターミナルは画面のサーバーに 1 つあり、どの端末からつないでも同じ出力と入力を共有する。ツリーに出すターミナルは、表示先とそのタブでの開閉や絞り込みで決まる。大きさは最後に送った画面のものになる。開いていたターミナルの id とモードは、ブラウザのタブごとに持つ。タブに記録が無いときは `GET /api/terminals/:id` で情報を読んでからつなぐ。会話の作業場所はサーバーに置き、どの端末でも同じにする
 11. **並びと数え方**: ツリーのターミナルの行は、プロジェクトごとと `ホーム` の見出しの下で、新しいシェルを開いた順に並べる。worktree の一覧の API は main を先頭に、`git worktree list` の出力順で返す。未コミットの変更は `git status --porcelain` の 1 行を 1 件と数える。未 push のコミットは「消す」の節の 1〜4 で数える。ブランチを消すかの未マージのコミットは「ブランチを消す」の 4 で数える
-12. **既存への波及**: ブランチを消す条件を、未 push のコミットが無いことから、既定ブランチに入っていないコミットが無いことに変え、消す先にリモートのブランチを足す。変える文言は、残したブランチの理由の文「未 push のコミットがあるため残しました」を「マージされていない変更があるため残しました」にする。この文を比べるテストと `docs/design/features/conversation-lifecycle.md` の `keptBranch` の例も合わせる。対象のテストは `src/shared/workspace/worktree-safety.test.ts`、`src/shared/workspace/worktree-branch.test.ts`、`src/server/modules/conversation/adapter/lifecycle-worktree.test.ts`、`src/front/lib/lifecycle/closing-worktree.test.ts` である。既定ブランチに入っていない変更を残したブランチは、ローカルにもリモートにも残すようになる。すでにマージが済んだ会話の worktree とブランチは、アプリが後から消し直さない。新しい列は空を許す。新しい画面のサーバーは起動時に移行 `0060_merge_cleanup.sql` を当てる。古いランナーは新しい列を書かないので、そのままでも動く。古い画面のサーバーは新しい列を読まないので、先にランナーだけを新しくしても動く。データの移行は要らない。ターミナルの画面を開くとき、タブの記録が無ければ `GET /api/terminals/:id` で読む。記録があるときの動きは変えない。`src/front/lib/worktree-workspace.tsx` の `loadScreen` で、記録が無いタブが GET を呼んで記録を作る単体テストを足し、その偽の fetch に `GET /api/terminals/:id` を足す。既存の `src/front/pages/terminal/terminal-page.test.tsx` の `loadScreen` のテストは記録を保存してから呼ぶため、GET を呼ばない。画面のサーバーだけを先に新しくしても、ランナーとデータベースは変わらない。データの移行は要らない
+12. **既存への波及**: ブランチを消す条件を、未 push のコミットが無いことから、既定ブランチに入っていないコミットが無いことに変え、消す先にリモートのブランチを足す。変える文言は、残したブランチの理由の文「未 push のコミットがあるため残しました」を「マージされていない変更があるため残しました」にする。この文を比べるテストと `docs/design/features/conversation-lifecycle.md` の `keptBranch` の例も合わせる。対象のテストは `src/shared/workspace/worktree-safety.test.ts`、`src/shared/workspace/worktree-branch.test.ts`、`src/server/modules/conversation/adapter/lifecycle-worktree.test.ts`、`src/front/lib/lifecycle/ending-worktree.test.ts` である。既定ブランチに入っていない変更を残したブランチは、ローカルにもリモートにも残すようになる。すでにマージが済んだ会話の worktree とブランチは、アプリが後から消し直さない。新しい列は空を許す。新しい画面のサーバーは起動時に移行 `0060_merge_cleanup.sql` を当てる。古いランナーは新しい列を書かないので、そのままでも動く。古い画面のサーバーは新しい列を読まないので、先にランナーだけを新しくしても動く。データの移行は要らない。ターミナルの画面を開くとき、タブの記録が無ければ `GET /api/terminals/:id` で読む。記録があるときの動きは変えない。`src/front/lib/worktree-workspace.tsx` の `loadScreen` で、記録が無いタブが GET を呼んで記録を作る単体テストを足し、その偽の fetch に `GET /api/terminals/:id` を足す。既存の `src/front/pages/terminal/terminal-page.test.tsx` の `loadScreen` のテストは記録を保存してから呼ぶため、GET を呼ばない。画面のサーバーだけを先に新しくしても、ランナーとデータベースは変わらない。データの移行は要らない
 
 ## テスト方針
 
 | 受け入れ基準 (docs/design/USECASES.md) | レベル |
 | --- | --- |
-| （US-065）会話を閉じると、未コミットの変更と未 push のコミットが無く、変更が既定ブランチに入っている worktree は、worktree とアプリが作ったブランチがローカルとリモートから消え、アプリが作っていないブランチは残る | 結合 |
-| （US-065）worktree の中で別のブランチに切り替え、アプリが作ったブランチに既定ブランチに入っていない変更を残して会話を閉じると、worktree は消え、そのブランチはローカルにもリモートにも残り、残した理由が表示される | 結合 |
-| （US-065）アプリが作ったブランチのリモートの先端が手元のブランチと違うときは、会話を閉じてもそのブランチはローカルにもリモートにも残り、残した理由が表示される | 結合 |
-| （US-065）origin が無いプロジェクトで、変更が既定ブランチに入っている worktree の会話を閉じると、worktree とアプリが作ったローカルのブランチが消える | 結合 |
-| （US-065）未コミットの変更か未 push のコミットがある worktree の会話を閉じると、あることが表示され、worktree は消されない | 結合 |
-| （US-065）コミットが rebase や squash の merge で別のコミットとして既定ブランチに入った worktree は、未 push のコミットがあるとされずに会話を閉じると消える | 結合 |
+| （US-065）会話を完了にすると、未コミットの変更と未 push のコミットが無く、変更が既定ブランチに入っている worktree は、worktree とアプリが作ったブランチがローカルとリモートから消え、アプリが作っていないブランチは残る | 結合 |
+| （US-065）worktree の中で別のブランチに切り替え、アプリが作ったブランチに既定ブランチに入っていない変更を残して会話を完了にすると、worktree は消え、そのブランチはローカルにもリモートにも残り、残した理由が表示される | 結合 |
+| （US-065）アプリが作ったブランチのリモートの先端が手元のブランチと違うときは、会話を完了にしてもそのブランチはローカルにもリモートにも残り、残した理由が表示される | 結合 |
+| （US-065）origin が無いプロジェクトで、変更が既定ブランチに入っている worktree の会話を完了にすると、worktree とアプリが作ったローカルのブランチが消える | 結合 |
+| （US-065）未コミットの変更か未 push のコミットがある worktree の会話を完了にすると、あることが表示され、worktree は消されない | 結合 |
+| （US-065）コミットが rebase や squash の merge で別のコミットとして既定ブランチに入った worktree は、未 push のコミットがあるとされずに会話を完了にすると消える | 結合 |
 | （US-068）プロジェクトの画面で Space g を押すと、プロジェクトのディレクトリでターミナルが開く | E2E |
 | （US-068）worktree でターミナルを開いてコマンドを実行すると、出力が表示される | 結合 |
 | （US-065）会話を始めるときに worktree の名前を確保できないと、失敗した理由が表示される | 結合 |
@@ -569,7 +569,7 @@ HTTP と同じ接続範囲を適用する。オリジンの照合に通らなけ
 | （US-068）ターミナルの画面は、見出しから案内の行まで暗い地に明るい文字で表示され、ほかの画面は明るいまま表示される | なし (分岐の無い色の指定で、壊れる確率が低い。壊れても画面を開けばすぐ分かり、ほかの画面やデータに波及しない) |
 
 - 結合: 画面のサーバーを、本物の SQLite と、git の Port の偽物 (リモートのブランチを状態に持つ。`features/runtime.md`「git の偽物」) で動かす。worktree の一覧は API から確かめる。会話を始めるときの worktree の作成は裏で行うので、予約と作成の進み具合を API から確かめる (`features/worktree-preparation.md`)。消せない場合は、未コミットのファイルを持つものと未 push のコミットを持つもの (どちらも偽物の状態で作る) の 2 つで、応答の理由と `details` を比べる
-- 結合 (削除): 会話を閉じたときの削除で、worktree の削除後に、アプリが作ったブランチがローカルとリモートから消え、アプリが作っていないブランチ (`branch_created` が偽) が残ることを確かめる。リモートのブランチは、origin があり、リモートの先端が手元のブランチの先端と同じときだけ消える。既定ブランチに入っていない変更が残るブランチと、リモートの先端が違うブランチは、ローカルにもリモートにも残る。origin が無いときはローカルのブランチだけが消える。ブランチを残したときは、閉じる API の応答の `keptBranch` の `name` と `message` を完全一致で比べる。配信の `inbox` は購読を偽物にして、消せたときだけ `changed` が `project_ids` 付きで出ることを確かめる。別のブランチや detached HEAD に切り替えていた場合は、現在の HEAD の安全性で判定する。保存してあるブランチの未 push、ロック、ほかの worktree での利用は、worktree の削除を妨げない
+- 結合 (削除): 会話を完了にしたときの削除で、worktree の削除後に、アプリが作ったブランチがローカルとリモートから消え、アプリが作っていないブランチ (`branch_created` が偽) が残ることを確かめる。会話を取り下げたときは、worktree は消え、アプリが作ったブランチも残り、応答の `keptBranch` に `{ name, message: "取り下げではブランチを残します" }` が入ることを確かめる。リモートのブランチは、origin があり、リモートの先端が手元のブランチの先端と同じときだけ消える。既定ブランチに入っていない変更が残るブランチと、リモートの先端が違うブランチは、ローカルにもリモートにも残る。origin が無いときはローカルのブランチだけが消える。ブランチを残したときは、完了・取り下げの API の応答の `keptBranch` の `name` と `message` を完全一致で比べる。配信の `inbox` は購読を偽物にして、消せたときだけ `changed` が `project_ids` 付きで出ることを確かめる。別のブランチや detached HEAD に切り替えていた場合は、現在の HEAD の安全性で判定する。保存してあるブランチの未 push、ロック、ほかの worktree での利用は、worktree の削除を妨げない
 - 結合 (作り直し): ランナーを本物の SQLite と git の Port の偽物で動かす。元の会話とスレッドに同じ worktree の印を付け、両方に続けて送ると、worktree が 1 つだけでき、両方がそこへ戻ることを確かめる。記録だけがあってフォルダも Git の登録も無い状態から送ると、古い記録に `removed_at` が入り、新しい記録で作り直すことを確かめる。リモートにだけ同じ名前のブランチがあるときは、`-2` の付いたブランチで作ることを確かめる。印のある会話からスレッドを始めると、元の会話の worktree が作り直され、スレッドの作業ディレクトリがそのパスになることも確かめる
 - 結合 (未 push の数え方): git の Port の実物 (`src/shared/workspace/git-cli.ts`) を、本物の git で作った一時のリポジトリで確かめる。HEAD のコミットを rebase して既定ブランチに入れた場合と、2 つのコミットを squash して入れた場合は、未 push の数が 0 になる。2 つのコミットを squash した後に既定ブランチが同じ行を変えた場合は 2 になる。この場合は、利用者の設定に既定ブランチの側を残す merge driver (`merge.<名前>.driver` の設定と `merge=<名前>` の属性) を置いて確かめる。入れていない場合は、入れていないコミットの数になる。2 つのコミットを squash して merge し、リモートのブランチを消し、既定ブランチが同じ行を変えた場合も、merge 済みの PR の `head_commit` に HEAD を渡せば 0 になる。この確かめに `merge=union` の属性は使わない。両方の行を残すので merge の結果が既定ブランチと同じにならず、利用者の設定を読む誤りがあっても 0 にならないためである。この呼び出しは E2E が通らないので、`features/runtime.md`「本物の git で確かめる呼び出し」の表に足す。リモートのブランチの先端を読む `ls-remote --heads`、先端を条件にリモートのブランチを消す `push --force-with-lease` の `--delete`、既定ブランチに入っていないコミットを数える `rev-list` も、本物の git で確かめ、同じ表に足す。リモートのブランチを消すと手元の追跡ブランチも消えることも確かめる
 - 結合 (ターミナル): シェルの中のプロセスを止めることを確かめないテストは、擬似端末と、ターミナルのジョブを止める処理を偽物にする (`features/runtime.md`「外界を使うテスト」)。`/ws/terminals/:id` に `pwd` を送ると、偽物の擬似端末がその入力を受け、テストが流した出力が出力のフレームに出ることを確かめる。画面を閉じる行は、WebSocket を切ったあとに偽物の擬似端末から出力を流し、つなぎ直した `snapshot` にその出力があることを確かめる。GET `/api/terminals/:id` は、動いているターミナルと終了して出力が残るターミナルで情報を返し、無い ID で 404、オリジンが違うとき 401 になることを確かめる。worktree の削除や片付けでシェルとジョブが終わるテストは、本物の `node-pty` と `ps` を使う。worktree のパスと環境でシェルが開き、`pwd` の出力が届くことは、本物の `node-pty` で 1 件だけ確かめる

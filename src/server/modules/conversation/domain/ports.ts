@@ -11,7 +11,10 @@ import type {
   RelatedConversation,
 } from "../../../../shared/conversation/api";
 import type { StoredEvent } from "../../../../shared/events";
-import type { ConversationStatus } from "../../../../shared/activity/stage";
+import type {
+  ConversationStageEventStage,
+  ConversationStatus,
+} from "../../../../shared/activity/stage";
 import type { MergeStatus } from "../../../../shared/conversation/merge-status";
 import type { PrMergeStatus } from "../../../../shared/conversation/pr-merge-status";
 import type { QueueItem, MessageDependencies } from "./message-port";
@@ -84,10 +87,9 @@ export interface ConversationRepository extends MessageRetractionReads {
   discardSecretAnswers(id: string, questionSeq: number): void;
   discardSecretAnswersBefore(id: string, agentRevision: number): void;
   reconcileSecretAnswers(id?: string): void;
-  reopen(id: string): { reopened: string[]; stageCleared: string[]; queueChanged?: string[] };
   pullRequestState(id: string): { state: string | null; mergedAt: number | null }[];
   stageEvents(id: string): { stage: string; at: number }[];
-  currentStage(id: string): string | null;
+  currentStage(id: string): ConversationStageEventStage | null;
   mergeStatus(id: string): MergeStatus | null;
   prMergeStatus(id: string): PrMergeStatus | null;
   relatedConversations(id: string): RelatedConversation[];
@@ -99,7 +101,6 @@ export interface ConversationRepository extends MessageRetractionReads {
     stage: string | null;
     stageChangedAt: number | null;
     stageManual: boolean;
-    closedAt: number | null;
   } | null;
   saveConversationStatus(id: string, status: ConversationStatus, at: number): void;
   deleteUnmergedMergeApproval(id: string): void;

@@ -25,6 +25,7 @@ export type PullRequestConversation = {
   projectRemoved: boolean;
   projectDefaultBranch: string;
   kind: string;
+  parentConversationId: string | null;
   cwd: string;
   worktreeId: string | null;
   stage: ConversationStage | null;
@@ -102,6 +103,7 @@ export type PullRequestStore = {
     fetchedAt: number;
   }): void;
   saveConversationStage(id: string, stage: ConversationStage, at: number): void;
+  clearThreadClosedAt(id: string): boolean;
   clearCleanupRequest(conversationId: string): void;
   developerInputAfter(conversationId: string, seq: number): boolean;
   prMergeRow(conversationId: string): PrMergeInputRow | null;

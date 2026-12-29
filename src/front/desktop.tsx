@@ -36,7 +36,7 @@ import { createResumeApi } from "./lib/conversation/resume-api";
 import { createConversationApi } from "./lib/conversation/api";
 import { createLifecycleApi } from "./lib/lifecycle/api";
 import { conversationUrl } from "./lib/lifecycle/rows";
-import { createCloseRunner } from "./lib/lifecycle/workspace";
+import { createEndRunner } from "./lib/lifecycle/workspace";
 import { createProgressApi } from "./lib/conversation/work-monitor";
 import { reducedMotionPreference } from "./components/working-line";
 import { createConversationWorkspace } from "./lib/conversation/workspace";
@@ -166,7 +166,7 @@ export function mountDesktop(): () => void {
   const stopWatchingChunks = buildCheck.watchChunks(window);
   let workspaceId: string | undefined;
   let previousMessages: MessageHistory | undefined;
-  const closing = createCloseRunner();
+  const ending = createEndRunner();
   const settings = createSettingsStore(createSettingsApi(restoreConnection.request), (error) =>
     active?.reportSettingsError(error),
   );
@@ -177,7 +177,7 @@ export function mountDesktop(): () => void {
     formatTime,
     monitor,
     buildCheck,
-    closing,
+    ending,
     settings,
     recent,
   };
@@ -205,7 +205,7 @@ export function mountDesktop(): () => void {
     storage: window.sessionStorage,
     suspend: () => active?.suspend(host),
     hold: () => active?.hold(),
-    verified: closing.resume,
+    verified: ending.resume,
     reportMoveFailure: (message) => active?.props.controller?.notify(message, "error"),
     display(next, temporary) {
       const keepWorkspace = next ? workspaceId === next.space.id : temporary;
@@ -216,7 +216,7 @@ export function mountDesktop(): () => void {
       const inputs = next?.sameScreen ? active?.takeInputs() : undefined;
       active?.stop();
       active = undefined;
-      closing.retain(keepWorkspace ? next?.space.projectIds : [], !!next?.sameScreen);
+      ending.retain(keepWorkspace ? next?.space.projectIds : [], !!next?.sameScreen);
       document.title = "mantra";
       if (next) {
         waitingFeed.stop();
@@ -327,7 +327,7 @@ function startDesktop(
     formatTime,
     monitor,
     buildCheck,
-    closing,
+    ending,
     settings,
     recent,
   }: {
@@ -336,7 +336,7 @@ function startDesktop(
     formatTime: (at: number) => string;
     monitor: ReturnType<typeof createRestoreMonitor>;
     buildCheck: ReturnType<typeof createBuildCheck>;
-    closing: ReturnType<typeof createCloseRunner>;
+    ending: ReturnType<typeof createEndRunner>;
     settings: ReturnType<typeof createSettingsStore>;
     recent: RecentLog;
   },
@@ -514,7 +514,7 @@ function startDesktop(
         shownProject(inbox, route) ??
         worktrees?.screenProject(route) ??
         settingsProject(inbox.projects, route),
-      lifecycle: { api: createLifecycleApi(request), closing },
+      lifecycle: { api: createLifecycleApi(request), ending },
       resumeApi: createResumeApi(request),
       notifications: center,
       settingsChanged: settings.refreshInBackground,
@@ -542,7 +542,7 @@ function startDesktop(
     },
   );
   const rowActions = {
-    closeConversation: conversations.closeConversation,
+    withdrawConversation: conversations.withdrawConversation,
     deleteConversation: conversations.deleteConversation,
     setStatus: (id: string, status: Parameters<typeof conversationApi.setStatus>[1]) =>
       conversationApi.setStatus(id, status),
@@ -1008,7 +1008,7 @@ function startDesktop(
   let settingsId: string | undefined;
   let settingsProjectId: string | undefined;
   function hold() {
-    closing.suspend();
+    ending.suspend();
     const keys = controller.holdKeys();
     const releaseSaves = saves.hold();
     return () => {

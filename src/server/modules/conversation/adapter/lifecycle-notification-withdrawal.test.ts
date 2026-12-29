@@ -20,7 +20,7 @@ import type { DismissNotification } from "../../inbox/domain/push-port";
 import { createWorkspaceAgent } from "../../workspace/adapter/worktree-conversation-test-support";
 import { directoriesIn, testEnvironment } from "../../../../test/directories";
 
-it("会話の閉鎖と削除は、対象の未取り下げ通知だけを端末から取り下げる", async () => {
+it("会話の終了と削除は、対象の未取り下げ通知だけを端末から取り下げる", async () => {
   const home = createTempHome();
   const cwd = join(home, "project");
   mkdirSync(cwd);
@@ -94,9 +94,9 @@ it("会話の閉鎖と削除は、対象の未取り下げ通知だけを端末�
         incomingWith("127.0.0.1", 1),
       );
 
-    const first = await request("POST", "/close");
+    const first = await request("POST", "/withdraw");
     expect(first.status).toBe(200);
-    const result = (await first.json()) as { closedAt: number };
+    const result = (await first.json()) as { stageChangedAt: number };
     expect(notices.all()).toEqual([
       { id: "chat-old", dismissed_at: null },
       { id: "chat-old-2", dismissed_at: null },
@@ -105,7 +105,7 @@ it("会話の閉鎖と削除は、対象の未取り下げ通知だけを端末�
     ]);
 
     getWsHub().inbox(["chat"], ["p"]);
-    const retry = await request("POST", "/close");
+    const retry = await request("POST", "/withdraw");
     expect(retry.status).toBe(200);
     expect(await retry.json()).toEqual(result);
     expect(notices.all()).toEqual([
@@ -119,8 +119,8 @@ it("会話の閉鎖と削除は、対象の未取り下げ通知だけを端末�
       { type: "dismiss", tag: "conversation:thread", ids: ["thread-old"] },
     ]);
 
-    addNotice.run("thread-new", "thread", result.closedAt + 1, null);
-    expect((await request("POST", "/close")).status).toBe(200);
+    addNotice.run("thread-new", "thread", result.stageChangedAt + 1, null);
+    expect((await request("POST", "/withdraw")).status).toBe(200);
     expect(notices.all()).toContainEqual({ id: "thread-new", dismissed_at: null });
     expect(messages).toHaveLength(2);
 

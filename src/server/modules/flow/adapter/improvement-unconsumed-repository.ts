@@ -9,11 +9,43 @@ import {
 } from "../../../../shared/lessons/consumed-conversations";
 
 export function readUnconsumedConversationCount(sqlite: Database.Database): number {
-  const conversations = sqlite
+  const rows = sqlite
     .prepare(
-      "SELECT id, kind, parent_conversation_id AS parentConversationId, closed_at AS closedAt, last_seq AS lastSeq FROM conversations",
+      `SELECT id, kind, parent_conversation_id AS parentConversationId,
+              stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual,
+              closed_at AS closedAt, last_seq AS lastSeq
+       FROM conversations`,
     )
-    .all() as CleanupConversation[];
+    .all() as (Omit<CleanupConversation, "stageManual" | "pullRequests"> & {
+    stageManual: number;
+  })[];
+  const pullRequestsByConversation = new Map<
+    string,
+    { state: string | null; mergedAt: number | null }[]
+  >();
+  for (const row of sqlite
+    .prepare(
+      "SELECT conversation_id AS conversationId, state, merged_at AS mergedAt FROM conversation_pull_requests",
+    )
+    .all() as { conversationId: string; state: string | null; mergedAt: number | null }[]) {
+    const list = pullRequestsByConversation.get(row.conversationId) ?? [];
+    list.push({ state: row.state, mergedAt: row.mergedAt });
+    pullRequestsByConversation.set(row.conversationId, list);
+  }
+  const conversations: CleanupConversation[] = rows.map((row) => ({
+    ...row,
+    stageManual: row.stageManual === 1,
+    pullRequests: (pullRequestsByConversation.get(row.id) ?? []).map((pr) => ({
+      number: 0,
+      state: pr.state,
+      isDraft: false,
+      reviewDecision: "",
+      reviewRequested: false,
+      checks: null,
+      mergedAt: pr.mergedAt,
+      fetchError: "",
+    })),
+  }));
   const scans = sqlite
     .prepare(
       "SELECT conversation_id AS conversationId, through_seq AS throughSeq FROM lesson_scans",

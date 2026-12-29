@@ -5,6 +5,7 @@ import { ImeEditor } from "../../ime/ImeEditor";
 import { imeToggleKey, type ImeBinding } from "../../ime/input-ime";
 import type { ConversationApi } from "../../lib/conversation/types";
 import type { LifecycleApi, SearchResult } from "../../lib/lifecycle/api";
+import { isEndedStage } from "../../../shared/activity/stage";
 import {
   SearchPicker,
   searchEmptyMessage,
@@ -123,7 +124,7 @@ type SearchCandidate = {
 
 function scheduleMark(row: SearchResult) {
   const count = row.scheduleTaskCount ?? 0;
-  if (row.kind !== "chat" || row.closedAt !== null || count <= 0) return null;
+  if (row.kind !== "chat" || isEndedStage(row.stage) || count <= 0) return null;
   return (
     <span
       role="img"

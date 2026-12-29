@@ -1,4 +1,4 @@
-export function parseClosingCount(output: string): number {
+export function parseRemainingCount(output: string): number {
   const value = output.trim();
   const count = Number(value);
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(count))
@@ -6,6 +6,6 @@ export function parseClosingCount(output: string): number {
   return count;
 }
 
-export function limitClosingItems<T>(items: T[], limit: number) {
+export function limitRemainingItems<T>(items: T[], limit: number) {
   return { items: items.slice(0, limit), more: Math.max(items.length - limit, 0) };
 }

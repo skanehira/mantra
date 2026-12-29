@@ -491,7 +491,8 @@ export async function startRunnerApp(options: {
       harnessInstructions(current),
     );
     runtime.subscribe((signal) => {
-      if (signal.type === "conversationClosed") lessons.conversationClosed(signal.conversationId);
+      if (signal.type === "conversationCompleted")
+        lessons.conversationCompleted(signal.conversationId);
       if (
         signal.type === "turnEnded" ||
         signal.type === "stopped" ||
@@ -734,6 +735,7 @@ export async function startRunnerApp(options: {
       },
       now: () => clock.now(),
       changed: (id) => runtime.partsChanged(id, ["pull_requests"]),
+      completed: (id) => runtime.conversationCompleted(id),
       log: (message, error) =>
         log({ level: "warn", component: "runner.pull_request", message, error }),
     });
@@ -790,8 +792,17 @@ export async function startRunnerApp(options: {
     });
     runtime.subscribe((signal) => {
       if (signal.type !== "inputRecorded" || signal.eventType === "resumed") return;
-      const result = pullRequests.developerInputRecorded(signal.conversationId);
+      const result = pullRequests.developerInputRecorded(
+        signal.conversationId,
+        signal.origin === undefined ? {} : { origin: signal.origin },
+      );
       if (result.stageChanged) runtime.partsChanged(signal.conversationId, ["stage", "merge"]);
+      if (result.parentChangedId) runtime.partsChanged(result.parentChangedId, ["stage", "merge"]);
+      if (result.threadReopened) {
+        runtime.partsChanged(signal.conversationId, ["threads"]);
+        const parentId = runtime.store.get(signal.conversationId)?.parentConversationId;
+        if (parentId) runtime.partsChanged(parentId, ["stock", "threads"]);
+      }
       if (result.queueChanged) mergeApproval.notifyQueueChanged(signal.conversationId);
       if (result.prMergeContinued) {
         runtime.partsChanged(signal.conversationId, ["merge"]);

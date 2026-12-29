@@ -8,7 +8,7 @@ type Storage = Pick<OpenedDatabase["db"], "select" | "insert" | "update" | "dele
 type QuestionResult = StockSendResponse["questions"][number];
 type InstructionReceipt = {
   instructions: StockSendResponse["instructions"];
-  closedAt: number | null;
+  ended: boolean;
 };
 type Selection = Required<Pick<StockSendInput, "kinds" | "stockIds" | "expectedAgentRevision">>;
 type Operation = Selection & { attemptId: string; expiresAt: number };
@@ -134,8 +134,8 @@ export function stockSendReceipt(db: Storage, attemptId: string, conversationId:
       const saved = plan();
       return saved?.conversationId === conversationId && saved.cancelled;
     },
-    instructions(instructions: StockSendResponse["instructions"], closedAt: number | null) {
-      record("instructions", { kind: "instructions", accepted: { instructions, closedAt } });
+    instructions(instructions: StockSendResponse["instructions"], ended: boolean) {
+      record("instructions", { kind: "instructions", accepted: { instructions, ended } });
     },
     question(accepted: QuestionResult) {
       record("question:" + accepted.stockId, { kind: "question", accepted });
@@ -173,7 +173,7 @@ export function stockSendReceipt(db: Storage, attemptId: string, conversationId:
       const results = readOutcomes();
       let instructions: InstructionReceipt = {
         instructions: { count: 0, delivery: null },
-        closedAt: null,
+        ended: false,
       };
       const questions = new Map<string, QuestionResult>();
       let complete: StockSendResponse | undefined;
@@ -184,7 +184,7 @@ export function stockSendReceipt(db: Storage, attemptId: string, conversationId:
           questions.set(result.accepted.stockId, result.accepted);
         else complete = result.accepted;
       }
-      if (complete) return { closedAt: instructions.closedAt, response: complete };
+      if (complete) return { ended: instructions.ended, response: complete };
       if (!cancel && !savedPlan.cancelled) return null;
       if (
         instructions.instructions.count === 0 &&
@@ -197,7 +197,7 @@ export function stockSendReceipt(db: Storage, attemptId: string, conversationId:
         .where(eq(settings.key, questionKey))
         .get()?.value as { questionIds: string[] };
       return {
-        closedAt: instructions.closedAt,
+        ended: instructions.ended,
         response: {
           instructions: instructions.instructions,
           questions: savedQuestions.questionIds.map(

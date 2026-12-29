@@ -132,7 +132,7 @@ it.each([
 
 it("マージ承認待ちの通知は、出さない条件を 1 つでも満たせば出さず、どれも満たさなければ出す", () => {
   const state = (mask: number) => ({
-    closed: (mask & 1) !== 0,
+    ended: (mask & 1) !== 0,
     stageManual: (mask & 2) !== 0,
     stage: (mask & 4) !== 0 ? ("implement" as const) : ("merge_approval" as const),
     hasMerge: (mask & 8) !== 0,
@@ -150,7 +150,7 @@ test.prop([fc.constantFrom(...conversationStageEventStages)])(
   (stage) => {
     expect(
       startsMergeApprovalNotification({
-        closed: false,
+        ended: false,
         stageManual: false,
         stage,
         hasMerge: false,

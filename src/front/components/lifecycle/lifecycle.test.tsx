@@ -10,7 +10,7 @@ import { createConversationApi } from "../../lib/conversation/api";
 import type { ConversationEnvironment } from "../../lib/conversation/session";
 import type { Event, Snapshot } from "../../lib/conversation/types";
 import { createConversationWorkspace } from "../../lib/conversation/workspace";
-import type { ClosingSummary } from "../../../shared/lifecycle";
+import type { RemainingSummary } from "../../../shared/lifecycle";
 import { createLifecycleApi } from "../../lib/lifecycle/api";
 import type { RealtimeSocket } from "../../lib/realtime";
 import { createStockApi } from "../../lib/stock/api";
@@ -66,7 +66,8 @@ function conversation(id: string): Snapshot {
       lastSeq: thread || id !== "closed" ? 1 : 0,
       lastReadSeq: 0,
       lastPosition: null,
-      closedAt: id === "closed" ? 90_000 : null,
+      closedAt: null,
+      ended: id === "closed",
     },
     draft: null,
     queue: [],
@@ -76,7 +77,7 @@ function conversation(id: string): Snapshot {
   };
 }
 
-const emptySummary: ClosingSummary = {
+const emptySummary: RemainingSummary = {
   runState: "idle",
   remaining: {
     uncommitted: { ok: true, items: [], more: 0 },
@@ -86,11 +87,11 @@ const emptySummary: ClosingSummary = {
   },
   git: true,
 };
-const leftover: ClosingSummary = {
+const leftover: RemainingSummary = {
   ...emptySummary,
   remaining: { ...emptySummary.remaining, stock: { questions: 0, instructions: 1 } },
 };
-const footer = "閉じても、会話の内容と未送信のストックは残ります。続きを送ると再開します。";
+const footer = "取り下げても、会話の内容と未送信のストックは残ります。続きを送ると応答に戻ります。";
 type Request = { method: string; path: string; body: unknown };
 const thread = (id: string, title: string, closedAt: number | null, lastActivityAt: number) => ({
   id,
@@ -107,7 +108,7 @@ const results = [
     projectId: "p1",
     title: "在庫の設計",
     runState: "idle",
-    closedAt: null,
+    stage: "reply",
     lastActivityAt: 80_000,
   },
   {
@@ -142,7 +143,7 @@ function mount(
     requests.push(request);
     const custom = await respond?.(request);
     if (custom) return custom;
-    if (request.path.endsWith("/closing-summary")) return Response.json(emptySummary);
+    if (request.path.endsWith("/remaining")) return Response.json(emptySummary);
     if (request.path === "/api/projects")
       return Response.json({
         projects: [
@@ -157,7 +158,7 @@ function mount(
             id: "closed",
             title: "閉じた相談",
             runState: "idle",
-            closedAt: 75_000,
+            stage: "done",
             lastActivityAt: 75_000,
             threads: [
               thread("t2", "後の子スレッド", 77_000, 77_000),
@@ -173,7 +174,7 @@ function mount(
             id: "c2",
             title: "新しい相談",
             runState: "waiting_answer",
-            closedAt: null,
+            stage: "reply",
             lastActivityAt: 90_000,
             threads: [],
           },
@@ -182,8 +183,10 @@ function mount(
     if (request.path.startsWith("/api/search?"))
       return Response.json({ results, truncated: false });
     if (request.method === "DELETE") return Response.json({ deleted: ["closed", "t1", "t2"] });
-    if (request.path.endsWith("/close"))
-      return Response.json({ closedAt: 100_000, worktree: null });
+    if (request.path.endsWith("/withdraw"))
+      return Response.json({ stageChangedAt: 100_000, worktree: null });
+    if (request.path.endsWith("/complete"))
+      return Response.json({ stageChangedAt: 100_000, worktree: null });
     if (request.path.endsWith("/messages"))
       return Response.json({ result: "delivered", queueItem: null }, { status: 202 });
     if (request.path.includes("/events?")) {
@@ -278,14 +281,17 @@ function choose(region: string, text: string) {
   });
   return view;
 }
-const dialog = () => screen.queryByRole("dialog", { name: "会話を閉じますか?" });
+const dialog = () => screen.queryByRole("dialog", { name: "会話を取り下げますか?" });
 function press(value: string) {
   act(() => {
     fireEvent.keyDown(dialog()!, { key: value });
   });
 }
 const closeRequests = (requests: Request[]) =>
-  requests.filter(({ method, path }) => method === "POST" && path.endsWith("/close"));
+  requests.filter(
+    ({ method, path }) =>
+      method === "POST" && (path.endsWith("/withdraw") || path.endsWith("/complete")),
+  );
 async function find(region: string, text: string) {
   await screen.findByRole("region", { name: region });
   await waitFor(() => expect(editor(region).state.doc.toString()).toContain(text));
@@ -293,7 +299,7 @@ async function find(region: string, text: string) {
 
 it("（US-076）残りのある会話のモーダルで n を押すと、閉じずに会話へ戻り、指示を書ける", async () => {
   const app = mount("/conversations/c1", (request) =>
-    request.path.endsWith("/closing-summary") ? Response.json(leftover) : undefined,
+    request.path.endsWith("/remaining") ? Response.json(leftover) : undefined,
   );
   try {
     await screen.findByRole("region", { name: mainTitle });
@@ -310,9 +316,9 @@ it("（US-076）残りのある会話のモーダルで n を押すと、閉じ�
   }
 });
 
-it("（US-076）AI が作業中で確かめられなかった項目がある会話では、残りだけを並べたモーダルが出て、y で止める指定を付けて閉じ、一覧へ移る", async () => {
+it("（US-076）AI が作業中で確かめられなかった項目がある会話では、残りだけを並べたモーダルが出て、y で止める指定を付けて取り下げ、一覧へ移る", async () => {
   const app = mount("/conversations/c1", (request) =>
-    request.path.endsWith("/closing-summary")
+    request.path.endsWith("/remaining")
       ? Response.json({
           ...emptySummary,
           runState: "working",
@@ -328,16 +334,16 @@ it("（US-076）AI が作業中で確かめられなかった項目がある会�
     key(editor(mainTitle), " ", "z");
     await waitFor(() => expect(dialog()).not.toBeNull());
     expect(dialog()!.textContent).toBe(
-      "会話を閉じますか?y AI を止めて閉じるn やめる" +
+      "会話を取り下げますか?y AI を止めて取り下げるn やめる" +
         "在庫の設計 に、残っているものがあります。" +
-        "AI の作業作業中です。閉じると止めます" +
+        "AI の作業作業中です。完了にするか取り下げると止めます" +
         "未コミットの変更確かめられませんでした (10 秒で取得を打ち切りました)" +
         footer,
     );
     press("y");
     await screen.findByRole("region", { name: "一覧" });
     expect(app.requests.filter((r) => r.method === "POST")).toEqual([
-      { method: "POST", path: "/api/conversations/c1/close", body: { stopIfWorking: true } },
+      { method: "POST", path: "/api/conversations/c1/withdraw", body: { stopIfWorking: true } },
     ]);
     expect(dialog()).toBeNull();
   } finally {
@@ -345,36 +351,102 @@ it("（US-076）AI が作業中で確かめられなかった項目がある会�
   }
 });
 
-it("（US-076）残りの無い会話は確認を出さずに閉じ、閉じているあいだにもう一度閉じる操作をしても送らず、閉じたら一覧へ移って worktree を消したことを出す", async () => {
+it("（US-076）残りの無い会話で :done を実行すると、確認を出さずに完了にし、会話の画面のままメッセージを出す", async () => {
+  const app = mount("/conversations/c1");
+  try {
+    await screen.findByRole("region", { name: mainTitle });
+    await act(async () => app.controller.command("done"));
+    await waitFor(() =>
+      expect(app.requests.filter((request) => request.method === "POST")).toEqual([
+        {
+          method: "POST",
+          path: "/api/conversations/c1/complete",
+          body: { stopIfWorking: false },
+        },
+      ]),
+    );
+    expect(dialog()).toBeNull();
+    expect(location.pathname).toBe("/conversations/c1");
+    await waitFor(() =>
+      expect(screen.getByLabelText("メッセージ")).toHaveTextContent(
+        "在庫の設計 を完了にしました。一覧の完了のカラムから開けます",
+      ),
+    );
+  } finally {
+    app.close();
+  }
+});
+
+it("（US-076）AI が作業中の会話で :done を実行すると、残りを並べたモーダルが出て、y で AI を止めてから完了にする", async () => {
+  const app = mount("/conversations/c1", (request) =>
+    request.path.endsWith("/remaining")
+      ? Response.json({ ...emptySummary, runState: "working" })
+      : undefined,
+  );
+  const confirm = () => screen.queryByRole("dialog", { name: "会話を完了しますか?" });
+  try {
+    await screen.findByRole("region", { name: mainTitle });
+    await act(async () => app.controller.command("done"));
+    await waitFor(() => expect(confirm()).not.toBeNull());
+    expect(confirm()!.textContent).toBe(
+      "会話を完了しますか?y AI を止めて完了にするn やめる" +
+        "在庫の設計 に、残っているものがあります。" +
+        "AI の作業作業中です。完了にするか取り下げると止めます" +
+        "完了しても、会話の内容と未送信のストックは残ります。続きを送ると応答に戻ります。",
+    );
+    act(() => {
+      fireEvent.keyDown(confirm()!, { key: "y" });
+    });
+    await waitFor(() =>
+      expect(app.requests.filter((request) => request.method === "POST")).toEqual([
+        {
+          method: "POST",
+          path: "/api/conversations/c1/complete",
+          body: { stopIfWorking: true },
+        },
+      ]),
+    );
+    expect(confirm()).toBeNull();
+  } finally {
+    app.close();
+  }
+});
+
+it("（US-076）残りの無い会話は確認を出さずに取り下げ、取り下げているあいだにもう一度取り下げる操作をしても送らず、取り下げたら一覧へ移って worktree を消したことを出す", async () => {
   let finish: (response: Response) => void = () => {};
   const closing = new Promise<Response>((resolve) => {
     finish = resolve;
   });
   const app = mount("/conversations/c1", (request) =>
-    request.path.endsWith("/close") ? closing : undefined,
+    request.path.endsWith("/withdraw") ? closing : undefined,
   );
   try {
     await screen.findByRole("region", { name: mainTitle });
     key(editor(mainTitle), " ", "z");
     await waitFor(() => expect(closeRequests(app.requests)).toHaveLength(1));
     expect(dialog()).toBeNull();
-    expect(screen.getByLabelText("メッセージ")).toHaveTextContent("会話を閉じています");
+    expect(screen.getByLabelText("メッセージ")).toHaveTextContent("会話を取り下げています");
     key(editor(mainTitle), " ", "z");
     await act(async () => {});
     expect(closeRequests(app.requests)).toEqual([
-      { method: "POST", path: "/api/conversations/c1/close", body: { stopIfWorking: false } },
+      { method: "POST", path: "/api/conversations/c1/withdraw", body: { stopIfWorking: false } },
     ]);
     await act(async () =>
       finish(
         Response.json({
-          closedAt: 100_000,
-          worktree: { name: "chat-20261206-2229", result: "removed", message: null },
+          stageChangedAt: 100_000,
+          worktree: {
+            name: "chat-20261206-2229",
+            result: "removed",
+            message: null,
+            keptBranch: null,
+          },
         }),
       ),
     );
     await waitFor(() =>
       expect(screen.getByLabelText("メッセージ")).toHaveTextContent(
-        "在庫の設計 を閉じ、worktree chat-20261206-2229 を消しました。一覧から開き直せます",
+        "在庫の設計 を取り下げ、worktree chat-20261206-2229 を消しました。一覧の完了のカラムから開けます",
       ),
     );
     expect(location.pathname).toBe("/");
@@ -471,12 +543,17 @@ it("SQLite の検索応答で閉じた会話・終えたスレッドを表示し
   }
 });
 
-it("閉じる要求が 409 になると、状態が変わったことを出して会話に残り、残りを確かめ直さない", async () => {
+it("取り下げの要求が 409 になると、状態が変わったことを出して会話に残り、残りを確かめ直さない", async () => {
   const app = mount("/conversations/c1", (request) => {
-    if (request.path.endsWith("/closing-summary")) return Response.json(leftover);
-    if (request.path.endsWith("/close"))
+    if (request.path.endsWith("/remaining")) return Response.json(leftover);
+    if (request.path.endsWith("/withdraw"))
       return Response.json(
-        { error: { code: "conflict", message: "AI が作業中です。止めて閉じるか、やめてください" } },
+        {
+          error: {
+            code: "conflict",
+            message: "AI が作業中です。止めて取り下げるか、やめてください",
+          },
+        },
         { status: 409 },
       );
   });
@@ -487,11 +564,11 @@ it("閉じる要求が 409 になると、状態が変わったことを出し�
     press("y");
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toBe(
-        "! 会話の状態が変わったので、閉じませんでした。もう一度閉じる操作をすると、残りを確かめ直します",
+        "! 会話の状態が変わったので、完了にも取り下げもしませんでした。もう一度操作すると、残りを確かめ直します",
       ),
     );
     expect({
-      summaries: app.requests.filter(({ path }) => path.endsWith("/closing-summary")).length,
+      summaries: app.requests.filter(({ path }) => path.endsWith("/remaining")).length,
       path: location.pathname,
     }).toEqual({ summaries: 1, path: "/conversations/c1" });
   } finally {
@@ -499,15 +576,15 @@ it("閉じる要求が 409 になると、状態が変わったことを出し�
   }
 });
 
-it(":close で Git の管理外の会話を閉じる操作をすると、ストックの残りだけを並べ、閉じる要求が 503 なら会話に残ってエラーを出す", async () => {
+it(":withdraw で Git の管理外の会話を取り下げる操作をすると、ストックの残りだけを並べ、取り下げの要求が 503 なら会話に残ってエラーを出す", async () => {
   const app = mount("/conversations/c1", (request) => {
-    if (request.path.endsWith("/closing-summary"))
+    if (request.path.endsWith("/remaining"))
       return Response.json({
         runState: "idle",
         git: false,
         remaining: { stock: { questions: 2, instructions: 1 }, runningThreads: [] },
       });
-    if (request.path.endsWith("/close"))
+    if (request.path.endsWith("/withdraw"))
       return Response.json(
         { error: { code: "runner_unavailable", message: "ランナーにつながりません" } },
         { status: 503 },
@@ -515,10 +592,10 @@ it(":close で Git の管理外の会話を閉じる操作をすると、スト�
   });
   try {
     await screen.findByRole("region", { name: mainTitle });
-    await act(async () => app.controller.command("close"));
+    await act(async () => app.controller.command("withdraw"));
     await waitFor(() => expect(dialog()).not.toBeNull());
     expect(dialog()!.textContent).toBe(
-      "会話を閉じますか?y 閉じるn やめる" +
+      "会話を取り下げますか?y 取り下げるn やめる" +
         "在庫の設計 に、残っているものがあります。" +
         "未送信のストック質問 2 件、指示 1 件" +
         footer,
@@ -549,7 +626,7 @@ it.each<{ label: string; open: (controller: BufferController) => void }>([
       resolveSummary = resolve;
     });
     const app = mount("/conversations/c1", (request) =>
-      request.path.endsWith("/closing-summary") ? summary : undefined,
+      request.path.endsWith("/remaining") ? summary : undefined,
     );
     try {
       await screen.findByRole("region", { name: mainTitle });
@@ -562,7 +639,10 @@ it.each<{ label: string; open: (controller: BufferController) => void }>([
         closes: closeRequests(app.requests),
       }).toEqual({
         dialog: null,
-        message: { message: "残っているものがあるので、閉じませんでした", kind: "info" },
+        message: {
+          message: "残っているものがあるので、完了にも取り下げもしませんでした",
+          kind: "info",
+        },
         closes: [],
       });
     } finally {
@@ -577,7 +657,7 @@ it("残りを確かめているあいだに別の画面へ移ると、確かめ�
     resolveSummary = resolve;
   });
   const app = mount("/conversations/c1", (request) =>
-    request.path.endsWith("/closing-summary") ? summary : undefined,
+    request.path.endsWith("/remaining") ? summary : undefined,
   );
   try {
     await screen.findByRole("region", { name: mainTitle });
@@ -595,16 +675,14 @@ it("残りを確かめているあいだに別の画面へ移ると、確かめ�
   }
 });
 
-it("閉じた会話を開いても読み取りだけで、入力欄から送ったときに再開を知らせる", async () => {
+it("終了した会話を開いても読み取りだけで、工程は変わらず、送ったあとに再開のメッセージは出さない", async () => {
   const app = mount("/conversations/closed", (request) => {
     if (request.path.endsWith("/draft")) return Response.json({ draft: null, applied: true });
-    if (request.path.endsWith("/closing-summary")) return Response.json(leftover);
+    if (request.path.endsWith("/remaining")) return Response.json(leftover);
   });
   try {
     await screen.findByRole("region", { name: mainTitle });
-    expect(await screen.findByRole("status", { name: "メッセージ" })).toHaveTextContent(
-      /^閉じた会話です。続きを書いて送ると再開します$/,
-    );
+    expect(screen.queryByRole("status", { name: "メッセージ" })?.textContent ?? "").toBe("");
     expect(app.requests.map(({ method }) => method).every((method) => method === "GET")).toBe(true);
     const prompt = EditorView.findFromDOM(screen.getByRole("textbox", { name: "指示" }))!;
     expect(prompt.contentDOM).toHaveFocus();
@@ -618,13 +696,13 @@ it("閉じた会話を開いても読み取りだけで、入力欄から送っ�
     act(() => input.dispatch({ changes: { from: 0, insert: "続きをお願いします" } }));
     key(input, "Escape", "Enter");
     await waitFor(() =>
-      expect(screen.getByRole("status", { name: "メッセージ" })).toHaveTextContent(
-        /^会話を再開し、一覧に戻しました$/,
-      ),
+      expect(app.requests.find(({ path }) => path.endsWith("/messages"))?.body).toMatchObject({
+        text: "続きをお願いします",
+      }),
     );
-    expect(app.requests.find(({ path }) => path.endsWith("/messages"))?.body).toMatchObject({
-      text: "続きをお願いします",
-    });
+    expect(screen.queryByRole("status", { name: "メッセージ" })?.textContent ?? "").not.toMatch(
+      /再開|戻しました/,
+    );
   } finally {
     app.close();
   }
@@ -1077,7 +1155,7 @@ it("残りを確かめているあいだに Esc を押すと、確かめをや�
     resolveSummary = resolve;
   });
   const app = mount("/conversations/c1", (request) =>
-    request.path.endsWith("/closing-summary") ? summary : undefined,
+    request.path.endsWith("/remaining") ? summary : undefined,
   );
   try {
     await screen.findByRole("region", { name: mainTitle });
@@ -1164,13 +1242,13 @@ it("ワークスペースを切り替えて会話の画面を外したら、残�
     finish = resolve;
   });
   const app = mount("/conversations/c1", ({ path }) =>
-    path.endsWith("/closing-summary") ? summary : undefined,
+    path.endsWith("/remaining") ? summary : undefined,
   );
   try {
     await screen.findByRole("region", { name: mainTitle });
     key(editor(mainTitle), " ", "z", "j");
-    expect(app.requests.filter(({ path }) => path.endsWith("/closing-summary"))).toEqual([
-      { method: "GET", path: "/api/conversations/c1/closing-summary", body: null },
+    expect(app.requests.filter(({ path }) => path.endsWith("/remaining"))).toEqual([
+      { method: "GET", path: "/api/conversations/c1/remaining", body: null },
     ]);
   } finally {
     app.close();
@@ -1185,20 +1263,20 @@ it("閉じる要求を送ってから画面を外したら、閉じた応答で�
     finish = resolve;
   });
   const app = mount("/conversations/c1", ({ path }) =>
-    path.endsWith("/close") ? closing : undefined,
+    path.endsWith("/withdraw") ? closing : undefined,
   );
   try {
     await screen.findByRole("region", { name: mainTitle });
     key(editor(mainTitle), " ", "z");
     await waitFor(() =>
       expect(closeRequests(app.requests)).toEqual([
-        { method: "POST", path: "/api/conversations/c1/close", body: { stopIfWorking: false } },
+        { method: "POST", path: "/api/conversations/c1/withdraw", body: { stopIfWorking: false } },
       ]),
     );
   } finally {
     app.close();
   }
-  await act(async () => finish(Response.json({ closedAt: 10, worktree: null })));
+  await act(async () => finish(Response.json({ stageChangedAt: 10, worktree: null })));
   expect([app.controller.options.url, app.controller.snapshot().notice]).toEqual([
     "/conversations/c1",
     null,

@@ -25,9 +25,10 @@ import { decompressEventContent } from "../../../../shared/conversation/event-st
 import { readLessons } from "../../../../shared/lessons/lesson-read-repository";
 import type { HarnessSource } from "../../../../shared/lessons/harness-source";
 import { activeStates } from "../../conversation/usecase/runtime";
-import { closedForLessons, type LessonRepository } from "../domain/lessons";
+import { completedForLessons, type LessonRepository } from "../domain/lessons";
+import { chatCompletedSql } from "../../../../shared/activity/stage-sql";
 
-type ConversationRow = Parameters<typeof closedForLessons>[0] & {
+type ConversationRow = Parameters<typeof completedForLessons>[0] & {
   id: string;
   projectId: string;
   projectName: string;
@@ -35,8 +36,12 @@ type ConversationRow = Parameters<typeof closedForLessons>[0] & {
   runState: typeof conversations.$inferSelect.runState;
   throughSeq: number;
 };
-const unreadSelect = `SELECT c.id, c.kind, c.title, c.run_state AS runState, c.closed_at AS closedAt, c.project_id AS projectId, p.name AS projectName,
-  parent.kind AS parentKind, parent.closed_at AS parentClosedAt, coalesce(s.through_seq,0) AS throughSeq
+const completedColumns = `c.closed_at AS closedAt, c.stage_changed_at AS stageChangedAt,
+  ${chatCompletedSql("c")} AS ownCompleted,
+  parent.kind AS parentKind, parent.closed_at AS parentClosedAt,
+  parent.stage_changed_at AS parentStageChangedAt, ${chatCompletedSql("parent")} AS parentCompleted`;
+const unreadSelect = `SELECT c.id, c.kind, c.title, c.run_state AS runState, ${completedColumns}, c.project_id AS projectId, p.name AS projectName,
+  coalesce(s.through_seq,0) AS throughSeq
   FROM conversations c
   JOIN projects p ON p.id=c.project_id AND p.removed_at IS NULL
   LEFT JOIN conversations parent ON parent.id=c.parent_conversation_id
@@ -143,7 +148,7 @@ export function createLessonRepository(
         .prepare<[], ConversationRow>(unreadSql)
         .all()
         .flatMap((row) => {
-          const at = closedForLessons(row);
+          const at = completedForLessons(row);
           return at === null ? [] : [{ id: row.id, at }];
         })
         .sort((a, b) => a.at - b.at)
@@ -152,8 +157,8 @@ export function createLessonRepository(
     retryWaiting() {
       const rows = sqlite
         .prepare<[], ConversationRow & { lastFailedAt: number }>(
-          `SELECT c.id, c.kind, c.title, c.run_state AS runState, c.closed_at AS closedAt, c.project_id AS projectId, p.name AS projectName,
-             parent.kind AS parentKind, parent.closed_at AS parentClosedAt, coalesce(s.through_seq,0) AS throughSeq,
+          `SELECT c.id, c.kind, c.title, c.run_state AS runState, ${completedColumns}, c.project_id AS projectId, p.name AS projectName,
+             coalesce(s.through_seq,0) AS throughSeq,
              f.last_failed_at AS lastFailedAt
            FROM conversations c
            JOIN lesson_failures f ON f.conversation_id=c.id
@@ -163,14 +168,14 @@ export function createLessonRepository(
            WHERE f.gave_up_at IS NULL AND c.last_seq<=f.last_seq`,
         )
         .all()
-        .filter((row) => closedForLessons(row) !== null)
+        .filter((row) => completedForLessons(row) !== null)
         .sort((a, b) => a.lastFailedAt - b.lastFailedAt || a.id.localeCompare(b.id));
       return rows.map((row) => row.id);
     },
     read(id) {
       return withReadSnapshot(sqlite, () => {
         const row = sqlite.prepare<[string], ConversationRow>(readSql + " AND c.id=?").get(id);
-        if (!row || closedForLessons(row) === null) return null;
+        if (!row || completedForLessons(row) === null) return null;
         if (activeStates.includes(row.runState) || turnRunning(id)) return "active" as const;
         const e = conversationEvents;
         const retained = and(

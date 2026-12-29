@@ -23,6 +23,7 @@ import {
   type ConversationStage,
   type StagePullRequest,
 } from "../../../../shared/activity/stage";
+import { chatCompletedSql, conversationEndedSql } from "../../../../shared/activity/stage-sql";
 import {
   applyWorkTimeEvent,
   workTimeOf,
@@ -110,18 +111,30 @@ import type {
 const acceptedInputPrefix = "runner-accepted-input:";
 const firstUserMessage =
   "NOT EXISTS (SELECT 1 FROM conversation_events u WHERE u.conversation_id=? AND u.type='user_message' AND u.seq<? AND NOT EXISTS (SELECT 1 FROM conversation_events r WHERE r.conversation_id=u.conversation_id AND r.type='retracted' AND json_extract(r.payload, '$.seq')=u.seq))";
-const selectConversation = `SELECT id, project_id AS projectId, kind, parent_conversation_id AS parentConversationId, COALESCE(title, '') AS title, agent,api_provider AS apiProvider,model_override AS modelOverride,session_cwd AS sessionCwd, session_id AS sessionId, codex_import_tools AS codexImportTools, previous_import_cwd AS previousImportCwd, cwd, worktree_id AS worktreeId, removed_worktree_id AS removedWorktreeId, run_state AS runState, stop_reason AS stopReason, resets_at AS resetsAt, last_seq AS lastSeq, last_activity_at AS lastActivityAt, background_tasks AS backgroundTasks, closed_at AS closedAt FROM conversations`;
-type ConversationRow = Omit<Conversation, "codexImportTools" | "previousImportCwd"> & {
+const selectConversation = `SELECT id, project_id AS projectId, kind, parent_conversation_id AS parentConversationId, COALESCE(title, '') AS title, agent,api_provider AS apiProvider,model_override AS modelOverride,session_cwd AS sessionCwd, session_id AS sessionId, codex_import_tools AS codexImportTools, previous_import_cwd AS previousImportCwd, cwd, worktree_id AS worktreeId, removed_worktree_id AS removedWorktreeId, run_state AS runState, stop_reason AS stopReason, resets_at AS resetsAt, last_seq AS lastSeq, last_activity_at AS lastActivityAt, background_tasks AS backgroundTasks, closed_at AS closedAt, stage AS stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual, ${conversationEndedSql("conversations")} AS ended, ${chatCompletedSql("conversations")} AS completed FROM conversations`;
+type ConversationRow = Omit<
+  Conversation,
+  "codexImportTools" | "previousImportCwd" | "stageManual" | "ended" | "completed"
+> & {
   codexImportTools: number;
   previousImportCwd: string | null;
+  stageManual: number;
+  ended: number;
+  completed: number;
 };
 function readConversation({
   codexImportTools,
   previousImportCwd,
+  stageManual,
+  ended,
+  completed,
   ...conversation
 }: ConversationRow): Conversation {
   return {
     ...conversation,
+    stageManual: stageManual === 1,
+    ended: ended === 1,
+    completed: completed === 1,
     ...(codexImportTools && { codexImportTools: true }),
     ...(previousImportCwd && { previousImportCwd }),
   };
@@ -1083,7 +1096,7 @@ export class SqliteConversationStore implements ConversationStore {
       this.sqlite
         .prepare(
           `INSERT INTO timeline_reports (conversation_id, through_seq, created_at, text, recap)
-       SELECT id, ?, ?, ?, ? FROM conversations WHERE id=? AND closed_at IS NULL
+       SELECT id, ?, ?, ?, ? FROM conversations WHERE id=? AND NOT ${conversationEndedSql("conversations")}
          AND run_state NOT IN ('stopped', 'failed', 'usage_limited')
        ON CONFLICT DO NOTHING`,
         )
@@ -1235,7 +1248,7 @@ export class SqliteConversationStore implements ConversationStore {
         `SELECT c.id AS id, COALESCE(c.title, '') AS title, c.kind AS kind,
                 c.stage AS stage, c.stage_changed_at AS stageChangedAt,
                 c.stage_manual AS stageManual, c.closed_at AS closedAt,
-                c.run_state AS runState
+                c.run_state AS runState, ${conversationEndedSql("c")} AS ended
          FROM conversation_creations cc
          JOIN conversations c ON c.id = cc.target_id
          JOIN conversations s ON s.id = cc.source_id
@@ -1252,6 +1265,7 @@ export class SqliteConversationStore implements ConversationStore {
       stageManual: number;
       closedAt: number | null;
       runState: string;
+      ended: number;
     }[];
     return rows.map((row) => {
       const pullRequests: StagePullRequest[] = (
@@ -1275,7 +1289,6 @@ export class SqliteConversationStore implements ConversationStore {
           kind: row.kind,
           stage: row.stage,
           stageChangedAt: row.stageChangedAt,
-          closedAt: row.closedAt,
           stageManual: row.stageManual === 1,
         },
         pullRequests,
@@ -1285,7 +1298,7 @@ export class SqliteConversationStore implements ConversationStore {
         title: row.title,
         stage: decided.stage,
         runState: row.runState,
-        closed: row.closedAt !== null,
+        ended: row.ended === 1,
       };
     });
   }

@@ -269,19 +269,24 @@ async function fixture(options: { worktreeId?: () => string } = {}) {
       {},
     );
   const close = (id: string) =>
-    request<{ error?: { code: string; message: string } }>("POST", `/conversations/${id}/close`, {
-      stopIfWorking: false,
-    });
+    request<{ error?: { code: string; message: string } }>(
+      "POST",
+      `/conversations/${id}/withdraw`,
+      { stopIfWorking: false },
+    );
+  const complete = (id: string) =>
+    request<{ error?: { code: string; message: string } }>(
+      "POST",
+      `/conversations/${id}/complete`,
+      { stopIfWorking: false },
+    );
   const remove = (id: string) =>
     request<{ deleted?: string[]; error?: { code: string; message: string } }>(
       "DELETE",
       `/conversations/${id}`,
     );
   const closingSummary = (id: string) =>
-    request<{ error?: { code: string; message: string } }>(
-      "GET",
-      `/conversations/${id}/closing-summary`,
-    );
+    request<{ error?: { code: string; message: string } }>("GET", `/conversations/${id}/remaining`);
   const waitDelivered = async (count = 1) => {
     await expect.poll(() => sdk.delivered.length, { timeout: 5_000 }).toBe(count);
   };
@@ -307,6 +312,7 @@ async function fixture(options: { worktreeId?: () => string } = {}) {
     stockSend,
     retry,
     close,
+    complete,
     remove,
     closingSummary,
     waitDelivered,
@@ -423,7 +429,7 @@ it("作成の応答は完了を待たずに返り、作成中に送った指示�
   expect(f.sdk.opened).toMatchObject([{ cwd: conversation.cwd, resume: false }]);
 });
 
-it("作成中は、閉じる・削除・閉じる前の確かめ・届く前の指示を送る操作・ストックの質問・ファイルとスキルとターミナルを 409 で断る", async () => {
+it("作成中は、取り下げ・完了・削除・取り下げ前の確かめ・届く前の指示を送る操作・ストックの質問・ファイルとスキルとターミナルを 409 で断る", async () => {
   const f = await fixture();
   const held = holdAdd(f.fake);
   const response = await f.start({ kind: "new_worktree", name: "refuse" });
@@ -437,16 +443,28 @@ it("作成中は、閉じる・削除・閉じる前の確かめ・届く前の�
     body: {
       error: {
         code: "conflict",
-        message: "worktree を作成中です。作成が終わってから閉じてください。",
+        message: "worktree を作成中です。作成が終わってから取り下げてください",
       },
     },
+  });
+  expect(await f.complete(id)).toEqual({
+    status: 409,
+    body: {
+      error: {
+        code: "conflict",
+        message: "worktree を作成中です。作成が終わってから完了にしてください",
+      },
+    },
+  });
+  expect(f.serverDb.sqlite.prepare("SELECT stage FROM conversations WHERE id=?").get(id)).toEqual({
+    stage: null,
   });
   expect(await f.closingSummary(id)).toEqual({
     status: 409,
     body: {
       error: {
         code: "conflict",
-        message: "worktree を作成中です。作成が終わってから閉じてください。",
+        message: "worktree を作成中です。作成が終わってから完了か取り下げをしてください。",
       },
     },
   });

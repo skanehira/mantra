@@ -24,8 +24,7 @@ export function recover(runtime: ConversationRuntime): void {
     if (tasks.length) runtime.record(c.id, commandEndedEvents(tasks));
     runtime.forgetBackgroundTasks(c.id);
     if (c.runState === "usage_limited") {
-      const parent = c.parentConversationId ? runtime.store.get(c.parentConversationId) : null;
-      if (parent?.closedAt == null) runtime.scheduleUsageResume(c.id);
+      if (!c.ended) runtime.scheduleUsageResume(c.id);
     }
   }
 }

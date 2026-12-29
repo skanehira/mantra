@@ -55,7 +55,7 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
     const conversation = sqlite
       .prepare(
         `SELECT kind, stage, stage_changed_at AS stageChangedAt,
-                stage_manual AS stageManual, closed_at AS closedAt
+                stage_manual AS stageManual
          FROM conversations WHERE id = ?`,
       )
       .get(conversationId) as
@@ -64,7 +64,6 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
           stage: ConversationStage | null;
           stageChangedAt: number | null;
           stageManual: number;
-          closedAt: number | null;
         }
       | undefined;
     if (!conversation) return;
@@ -90,7 +89,12 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
       )
       .all(conversationId) as { stage: ConversationStageEventStage; at: number }[];
     const decided = decideConversationStage({
-      conversation: { ...conversation, stageManual: conversation.stageManual === 1 },
+      conversation: {
+        kind: conversation.kind,
+        stage: conversation.stage,
+        stageChangedAt: conversation.stageChangedAt,
+        stageManual: conversation.stageManual === 1,
+      },
       pullRequests,
     });
     const last = events.at(-1)?.stage ?? null;

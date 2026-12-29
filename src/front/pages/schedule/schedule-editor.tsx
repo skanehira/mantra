@@ -371,7 +371,7 @@ export function ScheduleEditor({
         if (!conversationId) return "まだ会話を作っていません";
         const available =
           savedTask.target.conversationExists &&
-          !savedTask.target.conversationClosed &&
+          !savedTask.target.conversationEnded &&
           !savedTask.target.projectRemoved;
         const title = savedTask.target.conversationTitle ?? "会話が見つかりません";
         return (

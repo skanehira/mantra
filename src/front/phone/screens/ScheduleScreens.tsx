@@ -539,8 +539,8 @@ export function ScheduleDetailScreen({
         ? "配達先のプロジェクトの登録が解除されています。"
         : task.target.conversationId !== null && !task.target.conversationExists
           ? "配達先の会話が見つかりません。"
-          : task.target.conversationId !== null && task.target.conversationClosed
-            ? "配達先の会話が閉じています。"
+          : task.target.conversationId !== null && task.target.conversationEnded
+            ? "配達先の会話が終了しています。"
             : null;
   const timing = storedTimingSchema.parse(task.timing) as StoredTiming;
   const resumeReason =

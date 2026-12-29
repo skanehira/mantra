@@ -214,7 +214,7 @@ describe("PR の確認の結合テスト", () => {
     f.watch.reportConversationStage({ conversationId: "d", stage: "reply" });
     expect(await f.card("reply", "d")).toMatchObject({ sign: "working" });
     f.watch.reportConversationStage({ conversationId: "d", stage: "done" });
-    expect(await f.card("done", "d")).toMatchObject({ sign: "working" });
+    expect(await f.card("done", "d")).toMatchObject({ sign: "done" });
     expect(f.events("d")).toEqual([
       { seq: 1, stage: "design", trigger: "report", at: 1000 },
       { seq: 2, stage: "design_review", trigger: "report", at: 1000 },
@@ -355,11 +355,17 @@ describe("PR の確認の結合テスト", () => {
       number: 12,
     });
     await f.watch.idle();
-    f.database.sqlite.prepare("UPDATE conversations SET closed_at = 500 WHERE id = 'c'").run();
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage = 'done', stage_changed_at = 500, stage_manual = 1 WHERE id = 'c'",
+      )
+      .run();
     expect(await f.card("done", "c")).toMatchObject({
       sign: "done",
-      closedAt: 500,
+      stageLabel: "完了",
+      stageChangedAt: 500,
       pullRequests: "PR #12 · merge 待ち",
+      status: "PR を残して完了にした会話",
     });
   });
 
@@ -408,8 +414,6 @@ describe("PR の確認の結合テスト", () => {
       reason: "turn_ended",
       stage: null,
       pullRequests: "PR #12 · merge 済み",
-      doneAt: null,
-      closedAt: null,
     });
     expect(f.events("c")).toEqual([
       { seq: 1, stage: "pr", trigger: "pull_request", at: 1000 },
@@ -455,10 +459,9 @@ describe("PR の確認の結合テスト", () => {
     await merged.watch.poll();
     expect(await f.card("done", "c")).toMatchObject({
       sign: "done",
-      doneAt: 1000,
-      closedAt: null,
-      pullRequests: null,
-      designCompletedAt: null,
+      stageLabel: "完了",
+      stageChangedAt: 1000,
+      pullRequests: "PR #12 · merge 済み",
     });
     expect(f.events("c")).toEqual([
       { seq: 1, stage: "pr", trigger: "pull_request", at: 1000 },
@@ -600,9 +603,9 @@ describe("PR の確認の結合テスト", () => {
     f.watch.reportConversationStage({ conversationId: "c", stage: "done" });
     expect(await f.card("done", "c")).toMatchObject({
       sign: "done",
-      doneAt: 121_000,
-      closedAt: null,
-      pullRequests: null,
+      stageLabel: "完了",
+      stageChangedAt: 121_000,
+      pullRequests: "PR #12 · merge 済み",
     });
   });
 });

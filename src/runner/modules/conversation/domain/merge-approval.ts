@@ -42,6 +42,7 @@ export type MergeApprovalConversation = {
   runState: string;
   backgroundAlive: boolean;
   closedAt: number | null;
+  ended: boolean;
   stage: ConversationStage | null;
   stageChangedAt: number | null;
   stageManual: boolean;

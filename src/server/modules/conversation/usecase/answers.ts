@@ -4,7 +4,7 @@ import type { PendingAnswers, SendConversationAnswers } from "../../../../shared
 import type { Answers } from "../../../../shared/events";
 import type { ConversationDependencies, ConversationError } from "../domain/ports";
 import { missingConversation } from "../domain/ports";
-import { reopen } from "./reopen";
+import { isEndedStage } from "../../../../shared/activity/stage";
 const conflict: ConversationError = {
   code: "conflict",
   message: "回答する質問が変わりました。読み直してください。",
@@ -78,6 +78,10 @@ export async function sendAnswers(
       code: "unanswered_questions",
       message: "答えていない質問があります。確認してから送ってください。",
     });
+  const conversation = deps.repository.conversation(id);
+  const targetId = conversation?.kind === "thread" ? conversation.parentConversationId : id;
+  const retryTarget =
+    targetId && isEndedStage(deps.repository.currentStage(targetId)) ? targetId : null;
   const path = `/conversations/${encodeURIComponent(id)}/answers`;
   const input = {
     request_id: question.payload.request_id,
@@ -94,6 +98,6 @@ export async function sendAnswers(
   if (result.value.status >= 400) return ok(result.value);
   deps.repository.discardSecretAnswers(id, question.seq);
   const body = result.value.body as { result: string };
-  reopen(id, deps);
+  if (retryTarget) deps.scheduleRetry?.(retryTarget);
   return ok({ status: 202, body: { result: body.result } });
 }

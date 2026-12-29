@@ -1,25 +1,25 @@
 import { err, ok, type Result } from "neverthrow";
-import type { ClosingSummary } from "../../../../shared/lifecycle";
+import type { RemainingSummary } from "../../../../shared/lifecycle";
 import {
-  closingConflict,
   isWorking,
   lifecycleMissing,
+  remainingChatConflict,
   type LifecycleDependencies,
   type LifecycleError,
 } from "../domain/lifecycle";
 import { worktreePreparationBlockedMessage } from "../../../../shared/workspace/worktree-preparation";
 
-export async function getClosingSummary(
+export async function getRemaining(
   id: string,
   deps: LifecycleDependencies,
-): Promise<Result<ClosingSummary, LifecycleError>> {
-  const source = deps.repository.summary(id);
+): Promise<Result<RemainingSummary, LifecycleError>> {
+  const source = deps.repository.remainingSource(id);
   if (!source) return err(lifecycleMissing);
-  if (source.conversation.kind !== "chat") return err(closingConflict);
+  if (source.conversation.kind !== "chat") return err(remainingChatConflict);
   if (deps.repository.preparationState(id) === "preparing")
     return err({
       code: "conflict",
-      message: worktreePreparationBlockedMessage("preparing", "close"),
+      message: worktreePreparationBlockedMessage("preparing", "remaining"),
     });
   const runningThreads = deps.repository
     .threads(id)

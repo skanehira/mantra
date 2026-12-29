@@ -126,12 +126,12 @@ export type RuntimeSignal = { conversationId: string } & (
   | { type: "turnEnded"; startSeq: number; endSeq: number; subtype: string }
   | { type: "runStateChanged"; previous: RunState; current: RunState }
   | { type: "stopped"; reason: string; previousRunState?: RunState; detail?: string }
-  | { type: "inputRecorded"; seq: number; eventType: string }
+  | { type: "inputRecorded"; seq: number; eventType: string; origin?: string }
   | { type: "backgroundTasksChanged"; previous: number; current: number }
   | { type: "delta"; text: string }
   | { type: "outputTokens"; tokens: number; decode: DecodeState }
   | { type: "parts"; parts: ConversationPart[] }
-  | { type: "conversationClosed" }
+  | { type: "conversationCompleted" }
 );
 type ConversationPart =
   | "queue"
@@ -232,7 +232,7 @@ export class InputRefused extends Error {
     this.refusal = refusal;
   }
 }
-type Reopening = { closedAt: number; until: number };
+type Reopening = { stage: string | null; stageChangedAt: number | null; until: number };
 type BackgroundEntry = {
   state: BackgroundTasks;
   cancelTimer: (() => void) | null;
@@ -381,7 +381,7 @@ export class ConversationRuntime {
     this.runOptions = new RunOptions(options.store, this.tools);
     this.timers = new UsageLimitTimer(options.clock);
     this.releases = new ReleaseReservations(this, (conversationId) =>
-      this.signal({ type: "conversationClosed", conversationId }),
+      this.conversationCompleted(conversationId),
     );
     this.subagentUsage = new SubagentUsageRecorder({
       store: options.store,
@@ -550,6 +550,7 @@ export class ConversationRuntime {
           conversationId: id,
           seq: event.seq,
           eventType: event.type,
+          ...(event.type === "user_message" && { origin: event.payload.origin }),
         });
     }
     if (recorded.some((event) => countsFromEvent(event.type))) {
@@ -794,6 +795,16 @@ export class ConversationRuntime {
   partsChanged(id: string, parts: ConversationPart[]): void {
     this.signal({ type: "parts", conversationId: id, parts });
   }
+  conversationCompleted(id: string): void {
+    for (const thread of this.store.list()) {
+      if (thread.kind !== "thread" || thread.parentConversationId !== id) continue;
+      if (!activeStates.includes(thread.runState)) continue;
+      void this.stop(thread.id).catch((error: unknown) =>
+        this.log(thread.id, "スレッドの AI を止められませんでした。", error),
+      );
+    }
+    this.signal({ type: "conversationCompleted", conversationId: id });
+  }
   sendApplicationMessage(
     id: string,
     input: {
@@ -815,9 +826,15 @@ export class ConversationRuntime {
     const source = this.store.get(sourceId);
     const target = this.store.get(input.targetId);
     if (!source || !target || source.projectId !== target.projectId) return;
-    if (source.closedAt !== null) return;
+    if (source.ended) return;
     const stage = deps.decidedStage(sourceId);
-    if (stage === "done" || stage === "pending") return;
+    if (
+      stage === "done" ||
+      stage === "design_completed" ||
+      stage === "withdrawn" ||
+      stage === "pending"
+    )
+      return;
     if (
       source.runState === "waiting_answer" ||
       source.runState === "waiting_permission" ||
@@ -833,7 +850,7 @@ export class ConversationRuntime {
     if (source.runState === "working" || (source.runState === "idle" && aliveBackground)) {
       this.store.transaction(() => {
         const current = this.store.get(sourceId);
-        if (!current || current.closedAt !== null) return;
+        if (!current || current.ended) return;
         const last = this.store.queue(sourceId).at(-1)?.position ?? 0;
         this.store.enqueue({
           id: this.options.id(),
@@ -1268,7 +1285,7 @@ export class ConversationRuntime {
         };
         let execution: Execution | undefined;
         let openingError: { cause: unknown } | undefined;
-        let resumeClosedAt: number | null = null;
+        let resumeReopen: { stage: string | null; stageChangedAt: number | null } | null = null;
         let records: StoredEvent[];
         try {
           records = this.record(
@@ -1281,8 +1298,12 @@ export class ConversationRuntime {
             () => {
               if (newConversation) createConversation(this.store, newConversation);
               acceptance?.before?.();
-              if (options.reopensAfterAcceptance)
-                resumeClosedAt = this.store.get(id)?.closedAt ?? null;
+              if (options.reopensAfterAcceptance) {
+                const before = this.store.get(id);
+                resumeReopen = before?.ended
+                  ? { stage: before.stage, stageChangedAt: before.stageChangedAt }
+                  : null;
+              }
               try {
                 execution =
                   newConversation || acceptance?.workspace
@@ -1370,17 +1391,16 @@ export class ConversationRuntime {
           activeExecution.acceptedInputId = deferred?.id;
           activeExecution.inputOrigin = input.origin;
           activeExecution.responseStarted = false;
-          activeExecution.reopening =
-            resumeClosedAt === null
-              ? null
-              : {
-                  closedAt: resumeClosedAt,
-                  until:
-                    record.createdAt +
-                    (options.reopensAfterAcceptance === "stock"
-                      ? RUNNER_IPC_TIMEOUT_MS + STOCK_SEND_SETTLEMENT_TIMEOUT_MS
-                      : reopenWaitMs),
-                };
+          activeExecution.reopening = resumeReopen
+            ? {
+                ...resumeReopen,
+                until:
+                  record.createdAt +
+                  (options.reopensAfterAcceptance === "stock"
+                    ? RUNNER_IPC_TIMEOUT_MS + STOCK_SEND_SETTLEMENT_TIMEOUT_MS
+                    : reopenWaitMs),
+              }
+            : null;
           activeExecution.ended = new Promise((resolve) => {
             activeExecution.end = resolve;
           });
@@ -1531,7 +1551,8 @@ export class ConversationRuntime {
             const running = this.executions.get(id);
             return (
               !this.closing &&
-              current?.closedAt === null &&
+              current != null &&
+              !current.ended &&
               activeStates.includes(current.runState) &&
               execution.startSeq === startSeq &&
               turnHasEnded(execution) &&
@@ -1574,7 +1595,7 @@ export class ConversationRuntime {
           if (
             worktreeId !== execution.worktreeId ||
             conversation?.cwd !== execution.cwd ||
-            conversation.closedAt !== null
+            conversation.ended
           )
             throw new ConversationWorkspaceChanged();
           if (interrupt) {
@@ -1651,8 +1672,7 @@ export class ConversationRuntime {
     };
     const restored = await this.retryConversationWrite(() => {
       const current = this.store.get(id);
-      if (this.closing || !current || current.closedAt !== null || this.executions.has(id))
-        return null;
+      if (this.closing || !current || current.ended || this.executions.has(id)) return null;
       let restored = false;
       this.record(id, current.runState === "failed" ? [] : [stopped], () => {
         restored = this.store.recoverAccepted(instructionId);
@@ -2073,7 +2093,7 @@ export class ConversationRuntime {
             this.executions.get(id) === execution &&
             execution.startSeq === finishedSeq &&
             current?.runState === "idle" &&
-            (current.closedAt === null || this.reopenWait(current, reopening) > 0) &&
+            (!current.ended || this.reopenWait(current, reopening) > 0) &&
             this.store.queue(id).length
           ) {
             const result = await this.deliver(
@@ -2539,7 +2559,7 @@ export class ConversationRuntime {
   permission = permission.bind(this);
   release = release.bind(this);
   private reopenWait(c: Conversation, reopening: Reopening | null): number {
-    return reopening && c.closedAt === reopening.closedAt
+    return reopening && c.stage === reopening.stage && c.stageChangedAt === reopening.stageChangedAt
       ? Math.max(0, reopening.until - this.options.clock.now())
       : 0;
   }
@@ -2547,7 +2567,7 @@ export class ConversationRuntime {
     const c = this.store.get(id);
     if (!c || c.runState !== "usage_limited" || this.store.isUsageTimerRetired(id, c.lastSeq))
       return;
-    if (c.closedAt !== null && this.reopenWait(c, reopening ?? null) === 0) return;
+    if (c.ended && this.reopenWait(c, reopening ?? null) === 0) return;
     const stopSeq = reopening?.stopSeq ?? this.store.latestStopSeq(id);
     const sameStop = () => this.store.latestStopSeq(id) === stopSeq;
     this.timers.schedule(

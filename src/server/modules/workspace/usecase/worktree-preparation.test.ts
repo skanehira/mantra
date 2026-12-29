@@ -71,7 +71,17 @@ function fixture(
   let current = overrides.preparation === undefined ? preparation() : overrides.preparation;
   const conversation =
     overrides.conversation === undefined
-      ? { id: "c1", projectId: "p1", closedAt: null, cwd: record.path, worktreeId: "w1" }
+      ? {
+          id: "c1",
+          projectId: "p1",
+          kind: "chat",
+          stage: null,
+          stageChangedAt: null,
+          stageManual: false,
+          cwd: record.path,
+          worktreeId: "w1",
+          pullRequests: [],
+        }
       : overrides.conversation;
   const proj = overrides.project === undefined ? project : overrides.project;
   const worktreeRecord = overrides.record ?? record;
@@ -484,15 +494,25 @@ describe("失敗した worktree の作り直し", () => {
     });
   });
 
-  it("閉じた会話では 409 の理由を返す", async () => {
+  it("終了した会話では 409 の理由を返す", async () => {
     const f = fixture({
       preparation: preparation({ state: "failed", error: "fatal: x" }),
-      conversation: { id: "c1", projectId: "p1", closedAt: 1, cwd: record.path, worktreeId: "w1" },
+      conversation: {
+        id: "c1",
+        projectId: "p1",
+        kind: "chat",
+        stage: "withdrawn",
+        stageChangedAt: 1,
+        stageManual: true,
+        cwd: record.path,
+        worktreeId: "w1",
+        pullRequests: [],
+      },
     });
     const result = await retryWorktreePreparation("c1", f.deps);
     expect(result._unsafeUnwrapErr()).toEqual({
       code: "conflict",
-      message: "閉じた会話では worktree を作り直せません。",
+      message: "終了した会話では worktree を作り直せません。",
     });
   });
 

@@ -48,9 +48,7 @@ function listedConversations(
   include: (entry: PlacedCard) => boolean,
 ): InboxConversation[] {
   const listed = new Set(cards.filter(include).map(({ conversationId }) => conversationId));
-  return project.conversations.filter(
-    (c) => c.kind === "chat" && c.closedAt === null && listed.has(c.id),
-  );
+  return project.conversations.filter((c) => c.kind === "chat" && !c.ended && listed.has(c.id));
 }
 
 export function treeConversationSign(column: ColumnName, sign: CardSign): TreeConversationSign {
@@ -88,8 +86,7 @@ export async function buildInbox(
     card.progress = read.progress;
     card.tree = { task: read.task, startedAt: read.startedAt };
   }
-  const completionTime = (card: InboxCard): number | null =>
-    card.closedAt ?? card.designCompletedAt ?? card.doneAt;
+  const completionTime = (card: InboxCard): number | null => card.stageChangedAt;
   const conversationSeq = new Map(
     snapshot.projects.flatMap((project) =>
       project.conversations.map((conversation) => [conversation.id, conversation.lastSeq] as const),

@@ -467,17 +467,6 @@ export class ConversationStore {
         this.reply = "";
         this.replyBreaks = [];
       }
-      const data = this.state.data;
-      if (
-        data &&
-        event.type === "auto_closed" &&
-        event.seq > data.conversation.lastSeq &&
-        data.conversation.closedAt === null
-      )
-        this.state.data = {
-          ...data,
-          conversation: { ...data.conversation, closedAt: event.createdAt },
-        };
     }
     if (this.hooks.event) this.hooks.event(event, owner, archived);
     else this.emit();

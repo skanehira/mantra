@@ -9,7 +9,7 @@ import {
 const idle: ConversationFacts = {
   runState: "idle",
   stopReason: null,
-  closedAt: null,
+  ended: false,
   unansweredQuestions: 0,
   backgroundAlive: false,
   backgroundTasks: 0,
@@ -139,15 +139,15 @@ describe("一覧のセクション", () => {
   ])("（US-078）番を終えた開発者の会話で、$state ときの行", ({ facts, expected }) => {
     expect(conversationSection({ ...idle, ...facts }, false)).toEqual(expected);
   });
-  it("閉じた会話はスレッドが判断待ちでも載せず、開いた会話はスレッドを優先する", () => {
+  it("終了した会話はスレッドが判断待ちでも載せず、終了していない会話はスレッドを優先する", () => {
     expect([
-      conversationSection({ ...idle, closedAt: 1 }, true),
+      conversationSection({ ...idle, ended: true }, true),
       conversationSection({ ...idle, runState: "working" }, true),
     ]).toEqual([null, row("decision", "thread")]);
   });
-  it("閉じたスレッドと idle の文章の質問はスレッドの判断待ちに含めない", () => {
+  it("終了したスレッドと idle の文章の質問はスレッドの判断待ちに含めない", () => {
     expect([
-      threadNeedsDecision({ ...idle, runState: "waiting_answer", closedAt: 1 }),
+      threadNeedsDecision({ ...idle, runState: "waiting_answer", ended: true }),
       threadNeedsDecision({ ...idle, unansweredQuestions: 1 }),
       threadNeedsDecision({ ...idle, runState: "stopped", stopReason: "user" }),
       ...(["waiting_answer", "waiting_permission", "failed", "usage_limited"] as const).map(

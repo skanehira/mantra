@@ -12,7 +12,7 @@ function queueCommandStopped(runtime: ConversationRuntime, id: string): boolean 
   let queued = false;
   runtime.store.transaction(() => {
     const current = runtime.store.get(id);
-    if (!current || current.closedAt !== null || current.runState !== "working") return;
+    if (!current || current.ended || current.runState !== "working") return;
     const last = runtime.store.queue(id).at(-1)?.position ?? 0;
     runtime.store.enqueue({
       id: runtime.options.id(),
@@ -34,15 +34,21 @@ export async function notifyCommandStopped(
   id: string,
 ): Promise<void> {
   const conversation = runtime.store.get(id);
-  if (!conversation || conversation.closedAt !== null) return;
+  if (!conversation || conversation.ended) return;
   const deps = runtime.options.commandStopped;
   const stage = deps?.decidedStage(id) ?? "reply";
-  if (stage === "done" || stage === "pending") return;
+  if (
+    stage === "done" ||
+    stage === "design_completed" ||
+    stage === "withdrawn" ||
+    stage === "pending"
+  )
+    return;
   if (conversation.runState === "working") {
     if (queueCommandStopped(runtime, id)) return;
   }
   const current = runtime.store.get(id);
-  if (!current || current.closedAt !== null || current.runState !== "idle") return;
+  if (!current || current.ended || current.runState !== "idle") return;
   if (deps?.pendingQuestion(id)) return;
   const sent = await runtime.sendApplicationMessage(id, {
     text: commandStoppedText,

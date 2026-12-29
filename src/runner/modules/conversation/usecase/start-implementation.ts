@@ -221,7 +221,7 @@ async function completeSerialized(
     return fail(
       "終了した実行からは設計の完了を知らせられません。開いている会話の実行から呼んでください。",
     );
-  if (source.closedAt !== null) return fail("閉じた会話では設計の完了を知らせられません。");
+  if (source.stage === "withdrawn") return fail("取り下げの会話では設計の完了を知らせられません。");
   if (!isWorking(deps, source)) return fail("作業中の会話から設計の完了を知らせてください。");
   const project = store.project(source.projectId);
   if (!project || project.removed)
@@ -363,7 +363,7 @@ function completeDesignOnly(
       const current = runtime.store.get(source.id);
       if (
         !current ||
-        current.closedAt !== null ||
+        current.stage === "withdrawn" ||
         !isWorking(deps, current) ||
         current.projectId !== source.projectId
       )
@@ -393,7 +393,10 @@ function completeDesignOnly(
       });
       return true;
     });
-    if (finished) runtime.partsChanged(source.id, ["stage"]);
+    if (finished) {
+      runtime.partsChanged(source.id, ["stage"]);
+      runtime.conversationCompleted(source.id);
+    }
     return successOutcome({ result: "design_only" });
   } catch (error) {
     if (error instanceof FinalizeRefused) return fail(error.message);
@@ -569,7 +572,7 @@ async function startRootImplementation(
             const current = runtime.store.get(source.id);
             if (
               !current ||
-              current.closedAt !== null ||
+              current.stage === "withdrawn" ||
               current.runState !== "working" ||
               current.projectId !== source.projectId ||
               turnChangedAfter(runtime.store.events(source.id), startSeq)
@@ -617,6 +620,7 @@ async function startRootImplementation(
     );
     if (result.isOk()) {
       runtime.partsChanged(source.id, ["stage"]);
+      runtime.conversationCompleted(source.id);
       const target = runtime.store.get(result.value.conversationId);
       if (!target) return fail("実装の会話を確認できませんでした。");
       return implementSuccess("started", target);
@@ -626,6 +630,7 @@ async function startRootImplementation(
       after?.completedAt != null && after.targetId ? runtime.store.get(after.targetId) : null;
     if (after?.completedAt != null && target && committedTarget) {
       runtime.partsChanged(source.id, ["stage"]);
+      runtime.conversationCompleted(source.id);
       return implementSuccess("started", target);
     }
     return fail(result.error.message);
@@ -635,6 +640,7 @@ async function startRootImplementation(
       after?.completedAt != null && after.targetId ? runtime.store.get(after.targetId) : null;
     if (after?.completedAt != null && target) {
       runtime.partsChanged(source.id, ["stage"]);
+      runtime.conversationCompleted(source.id);
       return implementSuccess("started", target);
     }
     return fail(error instanceof FinalizeRefused ? error.message : errorText(error));
@@ -685,7 +691,7 @@ async function startInheritedImplementation(
             const current = runtime.store.get(source.id);
             if (
               !current ||
-              current.closedAt !== null ||
+              current.stage === "withdrawn" ||
               !isWorking(deps, current) ||
               current.projectId !== source.projectId ||
               turnChangedAfter(runtime.store.events(source.id), startSeq)
@@ -743,6 +749,7 @@ async function startInheritedImplementation(
     );
     if (result.isOk()) {
       runtime.partsChanged(source.id, ["stage"]);
+      runtime.conversationCompleted(source.id);
       const target = runtime.store.get(result.value.conversationId);
       if (!target) return fail("実装の会話を確認できませんでした。");
       return implementSuccess("started", target);
@@ -752,6 +759,7 @@ async function startInheritedImplementation(
       after?.completedAt != null && after.targetId ? runtime.store.get(after.targetId) : null;
     if (after?.completedAt != null && target && committedTarget) {
       runtime.partsChanged(source.id, ["stage"]);
+      runtime.conversationCompleted(source.id);
       return implementSuccess("started", target);
     }
     return fail(result.error.message);
@@ -761,6 +769,7 @@ async function startInheritedImplementation(
       after?.completedAt != null && after.targetId ? runtime.store.get(after.targetId) : null;
     if (after?.completedAt != null && target) {
       runtime.partsChanged(source.id, ["stage"]);
+      runtime.conversationCompleted(source.id);
       return implementSuccess("started", target);
     }
     return fail(error instanceof FinalizeRefused ? error.message : errorText(error));
@@ -818,7 +827,7 @@ async function launchImplementation(
             const current = runtime.store.get(source.id);
             if (
               !current ||
-              current.closedAt !== null ||
+              current.stage === "withdrawn" ||
               !isWorking(deps, current) ||
               current.projectId !== source.projectId ||
               turnChangedAfter(runtime.store.events(source.id), startSeq)
@@ -883,6 +892,7 @@ async function launchImplementation(
     if (result.isOk()) {
       releasePreparedLock(deps, prepared.path, prepared.creation);
       runtime.partsChanged(source.id, ["stage"]);
+      runtime.conversationCompleted(source.id);
       const target = runtime.store.get(result.value.conversationId);
       if (!target) return fail("実装の会話を確認できませんでした。");
       return implementSuccess("started", target);
@@ -893,6 +903,7 @@ async function launchImplementation(
     if (after?.completedAt != null && target && committedTarget) {
       releasePreparedLock(deps, prepared.path, prepared.creation);
       runtime.partsChanged(source.id, ["stage"]);
+      runtime.conversationCompleted(source.id);
       return implementSuccess("started", target);
     }
     const left = await cleanupPrepared(deps, project, prepared, abandon);
@@ -904,6 +915,7 @@ async function launchImplementation(
     if (after?.completedAt != null && target) {
       releasePreparedLock(deps, prepared.path, prepared.creation);
       runtime.partsChanged(source.id, ["stage"]);
+      runtime.conversationCompleted(source.id);
       return implementSuccess("started", target);
     }
     const left = await cleanupPrepared(deps, project, prepared, abandon);

@@ -15,7 +15,7 @@ type ResumeChecks = {
 
 function resumable(c: Conversation | null, by: ResumeSource): c is Conversation {
   if (c === null) return false;
-  if (by === "usage_limit") return c.runState === "usage_limited" && c.closedAt === null;
+  if (by === "usage_limit") return c.runState === "usage_limited" && !c.ended;
   return (
     c.runState === "failed" ||
     c.runState === "usage_limited" ||

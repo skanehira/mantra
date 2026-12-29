@@ -686,8 +686,8 @@ export function createConversationWorkspace(
     projectForConversation,
     subscribeChanges,
     subscribeInboxDuringCheck: realtime.subscribeInboxDuringCheck.bind(realtime),
-    closeConversation: (id: string, title: string, projectId: string) =>
-      lifecycle?.closeFromRow(id, title, projectId),
+    withdrawConversation: (id: string, title: string, projectId: string) =>
+      lifecycle?.withdrawFromRow(id, title, projectId),
     deleteConversation: async (id: string) => {
       await lifecycle?.deleteConversation(id);
     },

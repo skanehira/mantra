@@ -1,4 +1,5 @@
 import { err, ok, type Result } from "neverthrow";
+import { decideConversationStage, isEndedStage } from "../../../../shared/activity/stage";
 import type { WorktreeActivityLease } from "../../../../shared/workspace/worktree-activity";
 import { worktreeInterruptedMessage } from "../../../../shared/workspace/worktree-preparation";
 import type {
@@ -209,8 +210,19 @@ export async function retryWorktreePreparation(
     return err({ code: "conflict", message: "worktree を作成中です。" });
   if (preparation.state === "ready")
     return err({ code: "conflict", message: "worktree は作成済みです。" });
-  if (current.closedAt !== null)
-    return err({ code: "conflict", message: "閉じた会話では worktree を作り直せません。" });
+  const ended = isEndedStage(
+    decideConversationStage({
+      conversation: {
+        kind: current.kind,
+        stage: current.stage,
+        stageChangedAt: current.stageChangedAt,
+        stageManual: current.stageManual,
+      },
+      pullRequests: current.pullRequests,
+    }).stage,
+  );
+  if (ended)
+    return err({ code: "conflict", message: "終了した会話では worktree を作り直せません。" });
   const project = deps.repository.project(current.projectId);
   if (project.isErr()) return err({ code: "internal", message: project.error.message });
   if (!project.value || project.value.removedAt !== null)

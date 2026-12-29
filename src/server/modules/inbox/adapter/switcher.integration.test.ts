@@ -18,7 +18,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
   const read = async () =>
     switcherResponseSchema.parse(await (await f.request("/api/switcher")).json());
 
-  it("（US-090）一覧のセクションに入らない完了や設計完了の会話は候補に出ず、マージ承認の工程で承認を待つ会話は候補に出る", async () => {
+  it("（US-090）終了した会話は候補に出ず、マージ承認の工程で承認を待つ会話は候補に出る", async () => {
     f.conversation("done", { stage: "done", stageChangedAt: 30, runState: "idle" });
     f.conversation("design-done", {
       stage: "design_completed",
@@ -42,7 +42,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
     f.conversation("done-working", { stage: "done", stageChangedAt: 30, runState: "working" });
     f.conversation("working", { stage: "implement", stageChangedAt: 30, runState: "working" });
     const body = await read();
-    expect(ids(body.conversations).sort()).toEqual(["done-working", "merge", "pr-wait", "working"]);
+    expect(ids(body.conversations).sort()).toEqual(["merge", "pr-wait", "working"]);
     expect(body.conversations.find(({ id }) => id === "merge")).toEqual({
       id: "merge",
       projectId: "p",
@@ -67,10 +67,10 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
       agent: "claude",
       scheduleTaskCount: 0,
     });
-    expect(body.projects.find(({ id }) => id === "p")?.conversationCount).toBe(4);
+    expect(body.projects.find(({ id }) => id === "p")?.conversationCount).toBe(3);
   });
 
-  it("（US-090）閉じた会話と解除したプロジェクトの会話は候補に出ず、スレッドも候補にしない", async () => {
+  it("（US-090）終了した会話と解除したプロジェクトの会話は候補に出ず、スレッドも候補にしない", async () => {
     f.db.insert(workspaces).values({ id: "w3", name: "空", createdAt: 2 }).run();
     f.db
       .insert(projects)
@@ -84,7 +84,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
       })
       .run();
     f.conversation("open");
-    f.conversation("closed", { closedAt: 30 });
+    f.conversation("closed", { stage: "done", stageChangedAt: 30, stageManual: true });
     f.conversation("thread", { kind: "thread", parentConversationId: "open" });
     f.conversation("gone-chat", { projectId: "gone", cwd: "/gone" });
     const body = await read();

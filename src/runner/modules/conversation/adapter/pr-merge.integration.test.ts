@@ -534,6 +534,45 @@ describe("PR を出して CI がパスしたらマージする結合テスト", 
     });
   });
 
+  it("（US-076）PR の自動マージで会話が完了になると、作業中のスレッドを止めて完了の合図を出す", async () => {
+    const f = await setup({
+      agentRules: [{ match: "^作業中$", steps: [{ text: "作業中" }, { hold: true }] }],
+    });
+    f.conversation("c");
+    f.approval("c", [12]);
+    const thread = (
+      await f.runner.runtime.start({
+        projectId: "p",
+        kind: "thread",
+        parentConversationId: "c",
+        cwd: f.worktreePath,
+        worktreeId: "wt1",
+        title: "スレッド",
+      })
+    )._unsafeUnwrap().conversationId;
+    expect(
+      (
+        await f.runner.runtime.send(thread, {
+          text: "作業中",
+          images: [],
+          origin: "developer",
+        })
+      ).isOk(),
+    ).toBe(true);
+    await expect.poll(() => f.runner.runtime.store.get(thread)?.runState).toBe("working");
+    const completed: string[] = [];
+    f.runner.runtime.subscribe((signal) => {
+      if (signal.type === "conversationCompleted") completed.push(signal.conversationId);
+    });
+    const started = await f.runner.prMerge.startOrResume("c");
+    expect(started._unsafeUnwrap()).toEqual({ result: "started" });
+    await expect
+      .poll(() => f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get())
+      .toEqual({ stage: "done" });
+    expect(completed).toEqual(["c"]);
+    await expect.poll(() => f.runner.runtime.store.get(thread)?.runState).toBe("stopped");
+  });
+
   it("（US-093）会話の AI に PR を作るよう頼み、PR が作られて URL が知らせられると、PR が結びつき、会話の工程が PR になる", async () => {
     const f = await setup();
     f.setMarker("running");
@@ -1271,17 +1310,26 @@ describe("PR を出して CI がパスしたらマージする結合テスト", 
     expect(f.messages("c")).toEqual([]);
   });
 
-  it("（US-093）閉じた会話・登録を解除したプロジェクト・進んでいる PR の自動マージ・PR がある会話・作業場所が変わった会話では PRマージを始めず 409 で断る", async () => {
+  it("（US-093）終了した会話・登録を解除したプロジェクト・進んでいる PR の自動マージ・PR がある会話・作業場所が変わった会話では PRマージを始めず 409 で断る", async () => {
     const f = await setup();
     f.conversation("c");
     f.approval("c", [12]);
-    f.database.sqlite.prepare("UPDATE conversations SET closed_at = 50 WHERE id = 'c'").run();
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage = 'withdrawn', stage_changed_at = 50, stage_manual = 1 WHERE id = 'c'",
+      )
+      .run();
     expect((await f.runner.prMerge.startOrResume("c"))._unsafeUnwrapErr()).toEqual({
       code: "conflict",
-      message: "閉じた会話はマージできません。開き直してから操作してください。",
+      message:
+        "完了または取り下げの会話はマージできません。続きを送って応答に戻してから操作してください。",
     });
     expect(f.row("c")).toBeUndefined();
-    f.database.sqlite.prepare("UPDATE conversations SET closed_at = NULL WHERE id = 'c'").run();
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage = 'merge_approval', stage_changed_at = 100, stage_manual = 0 WHERE id = 'c'",
+      )
+      .run();
     f.database.sqlite.prepare("UPDATE projects SET removed_at = 50 WHERE id = 'p'").run();
     expect((await f.runner.prMerge.startOrResume("c"))._unsafeUnwrapErr()).toEqual({
       code: "conflict",

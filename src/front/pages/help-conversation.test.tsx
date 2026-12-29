@@ -335,22 +335,24 @@ describe("設定の通常操作", () => {
     const rows = () => textInBuffer(f.main).split("\n");
     expect(rows()).toEqual(
       expect.arrayContaining([
-        "Space z  会話を締めくくる  conversation.close  会話",
+        "Space z  会話を取り下げる  conversation.withdraw  会話",
+        "—  会話を完了にする  conversation.done  会話",
         "Space f  会話を検索  search.open  どこでも",
-        ":close  会話を締めくくる  —  会話",
+        ":withdraw  会話を取り下げる  —  会話",
+        ":done  会話を完了にする  —  会話",
         ":find  会話を検索  —  共通",
       ]),
     );
-    await f.command(":map <Space>Z conversation.close");
+    await f.command(":map <Space>Z conversation.withdraw");
     await f.command(":map <Space>F search.open");
     expect(f.entries()).toEqual([
-      { keys: "<Space>Z", context: "normal", to: { action: "conversation.close" } },
+      { keys: "<Space>Z", context: "normal", to: { action: "conversation.withdraw" } },
       { keys: "<Space>F", context: "normal", to: { action: "search.open" } },
     ]);
     await waitFor(() =>
       expect(rows()).toEqual(
         expect.arrayContaining([
-          "Space z、Space Z  会話を締めくくる  conversation.close  会話",
+          "Space z、Space Z  会話を取り下げる  conversation.withdraw  会話",
           "Space f、Space F  会話を検索  search.open  どこでも",
         ]),
       ),

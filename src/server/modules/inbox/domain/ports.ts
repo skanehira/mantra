@@ -24,6 +24,7 @@ export type InboxConversation = {
   lastReadSeq: number;
   lastActivityAt: number | null;
   closedAt: number | null;
+  ended?: boolean;
   stage: ConversationStage | null;
   stageChangedAt: number | null;
   stageManual: boolean;

@@ -26,6 +26,10 @@ const inputArrived = {
   text: "完了を確かめているあいだに開発者から新しい入力が届いたので、完了を記録しませんでした。その入力に応えてください。",
   isError: true,
 };
+const withdrawn = {
+  text: "取り下げの会話なので工程を記録しませんでした。開発者が続きを送ると応答に戻ります。",
+  isError: true,
+};
 const mergeInputArrived = {
   text: "マージ承認を確かめているあいだに開発者から新しい入力が届いたので、マージ承認を記録しませんでした。その入力に応えてください。",
   isError: true,
@@ -60,7 +64,7 @@ const mergeWithPullRequests = {
 };
 
 function uncommittedDoneMessage(paths: readonly string[]): string {
-  return `作業場所に未コミットの変更が ${paths.length} 件あるので、完了を記録しませんでした (例: ${paths.slice(0, 3).join("、")})。変更をコミットして依頼どおりに反映してから、もう一度 done を知らせてください。自分の作業でない変更は、コミットせずに扱いを開発者に確かめてください。開発者が変更を残したまま終えると決めたときは、done を知らせず、会話を閉じるよう開発者に伝えてください。`;
+  return `作業場所に未コミットの変更が ${paths.length} 件あるので、完了を記録しませんでした (例: ${paths.slice(0, 3).join("、")})。変更をコミットして依頼どおりに反映してから、もう一度 done を知らせてください。自分の作業でない変更は、コミットせずに扱いを開発者に確かめてください。開発者が変更を残したまま終えると決めたときは、done を知らせず、取り下げるよう開発者に伝えてください。`;
 }
 function uncommittedMergeMessage(paths: readonly string[]): string {
   return `作業場所に未コミットの変更が ${paths.length} 件あるので、マージ承認を記録しませんでした (例: ${paths.slice(0, 3).join("、")})。変更をコミットしてから、もう一度 merge_approval を知らせてください。`;
@@ -118,6 +122,7 @@ export function registerStageTool(
     }
     const result = deps.report(conversationId, "done", conversation?.lastSeq);
     if (result === "input_arrived") return inputArrived;
+    if (result === "withdrawn") return withdrawn;
     if (result === "recorded") {
       deps.changed(conversationId, ["stage", "merge"]);
       deps.queueChanged(conversationId);
@@ -208,7 +213,9 @@ export function registerStageTool(
           return acceptMergeApproval(context.conversationId, parsed.data.issues, autoMerge);
         }
         if (stage === "done") return acceptDone(context.conversationId);
-        if (deps.report(context.conversationId, stage) === "recorded") {
+        const reported = deps.report(context.conversationId, stage);
+        if (reported === "withdrawn") return withdrawn;
+        if (reported === "recorded") {
           deps.changed(context.conversationId, ["stage", "merge"]);
           deps.queueChanged(context.conversationId);
         }

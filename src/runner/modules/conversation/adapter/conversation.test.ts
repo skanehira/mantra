@@ -851,7 +851,15 @@ it.each([
   await f.until(id, () => f.store.get(id)?.runState === "idle");
   expect(f.signals.filter((s) => s.type !== "event")).toEqual([
     ...(["developer", "stock", "queued", "interrupt", "answer_text"].includes(origin)
-      ? [{ type: "inputRecorded", conversationId: id, seq: 1, eventType: "user_message" }]
+      ? [
+          {
+            type: "inputRecorded",
+            conversationId: id,
+            seq: 1,
+            eventType: "user_message",
+            origin,
+          },
+        ]
       : []),
     { type: "runStateChanged", conversationId: id, previous: "idle", current: "working" },
     { type: "runStateChanged", conversationId: id, previous: "working", current: "idle" },
@@ -882,7 +890,13 @@ it("停止・再開・回答の合図を完全な値で出し、割り込みで�
   expect(
     f.signals.filter((s) => ["stopped", "inputRecorded", "turnEnded"].includes(s.type)),
   ).toEqual([
-    { type: "inputRecorded", conversationId: id, seq: 1, eventType: "user_message" },
+    {
+      type: "inputRecorded",
+      conversationId: id,
+      seq: 1,
+      eventType: "user_message",
+      origin: "developer",
+    },
     {
       type: "turnEnded",
       conversationId: id,
@@ -890,7 +904,13 @@ it("停止・再開・回答の合図を完全な値で出し、割り込みで�
       endSeq: 2,
       subtype: "error_during_execution",
     },
-    { type: "inputRecorded", conversationId: id, seq: 3, eventType: "user_message" },
+    {
+      type: "inputRecorded",
+      conversationId: id,
+      seq: 3,
+      eventType: "user_message",
+      origin: "interrupt",
+    },
     { type: "stopped", conversationId: id, reason: "user" },
     {
       type: "turnEnded",
@@ -1315,27 +1335,34 @@ describe("会話の実行と記録", () => {
     },
   );
 
-  it.each(["released", "closed"])("%s の利用枠切れの会話はタイマーで再開しない", async (mode) => {
-    const f = fixture({
-      rules: [],
-      fallback: [
-        { rate_limit: { status: "rejected", resetsAt: 123 } },
-        { end: "error_during_execution" },
-      ],
-    });
-    const id = await f.start("chat", "limit");
-    await f.until(id, () => f.store.get(id)?.runState === "usage_limited");
-    if (mode === "released") await f.runtime.release(id);
-    if (mode === "closed")
-      f.database.sqlite.prepare("UPDATE conversations SET closed_at = 1 WHERE id = ?").run(id);
-    await f.clock.advance(1000000);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect({ sent: f.agent.sent.map((m) => m.text), state: f.store.get(id)?.runState }).toEqual({
-      sent: ["limit"],
-      state: "usage_limited",
-    });
-  });
+  it.each(["released", "completed"])(
+    "%s の利用枠切れの会話はタイマーで再開しない",
+    async (mode) => {
+      const f = fixture({
+        rules: [],
+        fallback: [
+          { rate_limit: { status: "rejected", resetsAt: 123 } },
+          { end: "error_during_execution" },
+        ],
+      });
+      const id = await f.start("chat", "limit");
+      await f.until(id, () => f.store.get(id)?.runState === "usage_limited");
+      if (mode === "released") await f.runtime.release(id);
+      if (mode === "completed")
+        f.database.sqlite
+          .prepare(
+            "UPDATE conversations SET stage = 'done', stage_changed_at = 1, stage_manual = 1 WHERE id = ?",
+          )
+          .run(id);
+      await f.clock.advance(1000000);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect({ sent: f.agent.sent.map((m) => m.text), state: f.store.get(id)?.runState }).toEqual({
+        sent: ["limit"],
+        state: "usage_limited",
+      });
+    },
+  );
 });
 
 it("質問を待つ AI を停止すると拒否で待ちを解き、回答は次の作業中には預ける", async () => {
@@ -4913,10 +4940,12 @@ describe("バックグラウンドのコマンドの一覧と停止と出力", (
       runState: string;
     }[] = [
       {
-        name: "closed",
+        name: "withdrawn",
         setup: (f, id) => {
           f.database.sqlite
-            .prepare("UPDATE conversations SET closed_at = 1000 WHERE id = ?")
+            .prepare(
+              "UPDATE conversations SET stage = 'withdrawn', stage_changed_at = 1000, stage_manual = 1 WHERE id = ?",
+            )
             .run(id);
         },
         runState: "idle",

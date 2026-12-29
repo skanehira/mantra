@@ -14,6 +14,7 @@ import {
   type TaskStatus,
 } from "../../../../shared/schedule/task";
 import { publicTiming, storedTimingSchema } from "../../../../shared/schedule/timing";
+import { conversationEndedSql } from "../../../../shared/activity/stage-sql";
 import {
   defaultRetentionLimits,
   deliveriesToPrune,
@@ -50,6 +51,7 @@ type ConversationRow = {
   kind: string;
   title: string | null;
   closedAt: number | null;
+  ended: boolean;
 };
 
 type ProjectRow = {
@@ -90,11 +92,12 @@ export function createScheduleRepository(
 ) {
   const conversationRow = (id: string | null): ConversationRow | undefined => {
     if (id === null) return undefined;
-    return sqlite
+    const row = sqlite
       .prepare(
-        "SELECT id, project_id AS projectId, kind, title, closed_at AS closedAt FROM conversations WHERE id = ?",
+        `SELECT id, project_id AS projectId, kind, title, closed_at AS closedAt, ${conversationEndedSql("conversations")} AS ended FROM conversations WHERE id = ?`,
       )
-      .get(id) as ConversationRow | undefined;
+      .get(id) as (Omit<ConversationRow, "ended"> & { ended: number }) | undefined;
+    return row ? { ...row, ended: row.ended === 1 } : undefined;
   };
   const projectRow = (id: string | null): ProjectRow | undefined => {
     if (id === null) return undefined;
@@ -271,7 +274,7 @@ export function createScheduleRepository(
         projectName: targetProject?.name ?? "",
         conversationTitle: hasTargetConversation ? (targetConversation?.title ?? null) : null,
         conversationExists: Boolean(targetConversation),
-        conversationClosed: targetConversation?.closedAt != null,
+        conversationEnded: targetConversation?.ended ?? false,
         projectRemoved: !targetProject || targetProject.removedAt !== null,
       },
       agent: task.agent,

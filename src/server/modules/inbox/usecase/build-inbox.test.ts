@@ -2,6 +2,7 @@ import { err } from "neverthrow";
 import { describe, expect, it } from "vite-plus/test";
 import type { InboxCard, InboxResponse } from "../../../../shared/inbox/schema";
 import type { InboxConversation, InboxDependencies, InboxProject } from "../domain/ports";
+import { decideConversationStage, isEndedStage } from "../../../../shared/activity/stage";
 import { buildInbox } from "./build-inbox";
 
 const deps: InboxDependencies = {
@@ -12,7 +13,17 @@ const deps: InboxDependencies = {
   resetTime: () => "12:34",
 };
 function conversation(values: Partial<InboxConversation> = {}): InboxConversation {
+  const stage = decideConversationStage({
+    conversation: {
+      kind: values.kind ?? "chat",
+      stage: values.stage ?? null,
+      stageChangedAt: values.stageChangedAt ?? null,
+      stageManual: values.stageManual ?? false,
+    },
+    pullRequests: values.pullRequests ?? [],
+  }).stage;
   return {
+    ended: values.ended ?? isEndedStage(stage),
     id: "impl",
     projectId: "p",
     kind: "chat",
@@ -78,8 +89,6 @@ function card(values: Partial<InboxCard>): InboxCard {
     stage: null,
     unread: false,
     lastActivityAt: 10,
-    closedAt: null,
-    designCompletedAt: null,
     stageLabel: null,
     stageChangedAt: null,
     threadAnswers: 0,
@@ -89,7 +98,6 @@ function card(values: Partial<InboxCard>): InboxCard {
     merge: null,
     prMerge: null,
     pullRequests: null,
-    doneAt: null,
     workDurationMs: null,
     workTime: null,
     scheduleTasks: [],
@@ -336,8 +344,9 @@ describe("ボードの組み立て", () => {
               conversations: Array.from({ length: count }, (_, i) =>
                 chatConversation(`c${i + 1}`, {
                   runState: "idle",
-                  stage: "implement",
-                  closedAt: i + 1,
+                  stage: "done",
+                  stageManual: true,
+                  stageChangedAt: i + 1,
                 }),
               ),
             }),
@@ -414,7 +423,7 @@ describe("ボードの組み立て", () => {
       }),
     ]);
   });
-  it("（US-002）会話のカードは工程でカラムが決まり、要対応では補足に工程を出し、閉じた会話は工程の分類によらず完了に出す", async () => {
+  it("（US-002）会話のカードは工程でカラムが決まり、要対応では補足に工程を出し、終了した会話は工程の分類によらず完了に出す", async () => {
     const board = await buildInbox(
       {
         projects: [
@@ -422,9 +431,21 @@ describe("ボードの組み立て", () => {
             conversations: [
               chatConversation("waiting-impl", { runState: "idle", stage: "implement" }),
               chatConversation("working-design", { stage: "design", stageChangedAt: 30 }),
-              chatConversation("closed-impl", { closedAt: 50, stage: "implement" }),
-              chatConversation("closed-design", { closedAt: 50, stage: "design" }),
-              chatConversation("closed-reply", { closedAt: 50 }),
+              chatConversation("closed-impl", {
+                stage: "done",
+                stageManual: true,
+                stageChangedAt: 50,
+              }),
+              chatConversation("closed-design", {
+                stage: "design_completed",
+                stageManual: true,
+                stageChangedAt: 50,
+              }),
+              chatConversation("closed-reply", {
+                stage: "done",
+                stageManual: true,
+                stageChangedAt: 50,
+              }),
             ],
           }),
         ],
@@ -455,17 +476,17 @@ describe("ボードの組み立て", () => {
       ],
     ]);
   });
-  it("実装の工程のまま閉じた会話の完了のカードは、会話の閉じた時刻と最後の更新を持ち、状況の文を持たない", async () => {
+  it("完了にした会話の完了のカードは、完了にした時刻と最後の更新を持ち、状況の文を持たない", async () => {
     const board = await buildInbox(
       {
         projects: [
           project({
             conversations: [
               chatConversation("closed-impl", {
-                closedAt: 50,
                 lastActivityAt: 40,
-                stage: "impl_review",
-                stageChangedAt: 30,
+                stage: "done",
+                stageManual: true,
+                stageChangedAt: 50,
               }),
             ],
           }),
@@ -480,7 +501,8 @@ describe("ボードの組み立て", () => {
         id: "closed-impl",
         title: "closed-impl",
         lastActivityAt: 40,
-        closedAt: 50,
+        stageLabel: "完了",
+        stageChangedAt: 50,
       }),
     ]);
   });
@@ -586,7 +608,7 @@ describe("ボードの組み立て", () => {
       }),
     ]);
   });
-  it("完了の工程を知らせた閉じていない会話のカードは、完了カラムに完了として出て、完了を知らせた時刻を持つ", async () => {
+  it("完了の工程を知らせた会話のカードは、完了カラムに完了として出て、完了を知らせた時刻を持つ", async () => {
     const board = await buildInbox(
       {
         projects: [
@@ -615,27 +637,35 @@ describe("ボードの組み立て", () => {
         sign: "done",
         section: null,
         reason: null,
-        doneAt: 300,
         stageLabel: "完了",
         stageChangedAt: 300,
+        pullRequests: "PR #12 · merge 済み",
       }),
     ]);
   });
-  it("PR を残したまま閉じた会話のカードは、完了カラムに出て、PR の段階の行と PR を残して閉じた文を持つ", async () => {
+  it("PR を残したまま終了した会話のカードは、完了カラムに出て、PR の段階の行と PR を残した文を持つ", async () => {
     const board = await buildInbox(
       {
         projects: [
           project({
             conversations: [
               chatConversation("closed-pr", {
-                closedAt: 40,
-                stage: "implement",
+                stage: "done",
+                stageManual: true,
+                stageChangedAt: 40,
                 pullRequests: [pullRequest({ checks: "running" })],
               }),
               chatConversation("closed-merged", {
-                closedAt: 40,
-                stage: "implement",
+                stage: "done",
+                stageManual: true,
+                stageChangedAt: 40,
                 pullRequests: [pullRequest({ state: "merged", mergedAt: 5_000 })],
+              }),
+              chatConversation("withdrawn-pr", {
+                stage: "withdrawn",
+                stageManual: true,
+                stageChangedAt: 30,
+                pullRequests: [pullRequest({ checks: "failed" })],
               }),
             ],
           }),
@@ -650,9 +680,10 @@ describe("ボードの組み立て", () => {
         id: "closed-pr",
         title: "closed-pr",
         sign: "done",
-        status: "PR を残して閉じた会話",
+        status: "PR を残して完了にした会話",
         pullRequests: "PR #12 · CI の実行中",
-        closedAt: 40,
+        stageLabel: "完了",
+        stageChangedAt: 40,
       }),
       card({
         key: "conversation:closed-merged",
@@ -660,14 +691,25 @@ describe("ボードの組み立て", () => {
         title: "closed-merged",
         sign: "done",
         pullRequests: "PR #12 · merge 済み",
-        closedAt: 40,
+        stageLabel: "完了",
+        stageChangedAt: 40,
+      }),
+      card({
+        key: "conversation:withdrawn-pr",
+        id: "withdrawn-pr",
+        title: "withdrawn-pr",
+        sign: "done",
+        status: "PR を残して取り下げの会話",
+        pullRequests: "PR #12 · CI の失敗",
+        stageLabel: "取り下げ",
+        stageChangedAt: 30,
       }),
     ]);
   });
 });
 
 describe("設計完了のカード", () => {
-  it("設計完了で AI が止まった会話は完了のカラムに設計完了として出し、確定時刻を持ち、閉じた会話と完了時刻の新しい順に並べる", async () => {
+  it("設計完了で AI が止まった会話は完了のカラムに設計完了として出し、確定時刻を持ち、終了した会話と完了時刻の新しい順に並べる", async () => {
     const board = await buildInbox(
       {
         projects: [
@@ -680,9 +722,9 @@ describe("設計完了のカード", () => {
               }),
               chatConversation("closed", {
                 runState: "idle",
-                stage: "implement",
-                stageChangedAt: 100,
-                closedAt: 200,
+                stage: "done",
+                stageManual: true,
+                stageChangedAt: 200,
               }),
             ],
           }),
@@ -703,9 +745,6 @@ describe("設計完了のカード", () => {
         reason: null,
         status: "",
         stage: null,
-        closedAt: null,
-        designCompletedAt: 300,
-        doneAt: null,
         stageLabel: "設計完了",
         stageChangedAt: 300,
         activity: null,
@@ -719,9 +758,8 @@ describe("設計完了のカード", () => {
         reason: null,
         status: "",
         stage: null,
-        closedAt: 200,
-        designCompletedAt: null,
-        doneAt: null,
+        stageLabel: "完了",
+        stageChangedAt: 200,
         activity: null,
       }),
     ]);
@@ -741,8 +779,9 @@ describe("設計完了のカード", () => {
               ...Array.from({ length: 10 }, (_, index) =>
                 chatConversation(`c${index + 1}`, {
                   runState: "idle",
-                  stage: "implement",
-                  closedAt: index + 1,
+                  stage: "done",
+                  stageManual: true,
+                  stageChangedAt: index + 1,
                 }),
               ),
             ],
@@ -759,7 +798,7 @@ describe("設計完了のカード", () => {
     expect(done.cards.every((entry) => entry.sign === "done")).toBe(true);
   });
 
-  it("閉じた設計完了の会話は完了のカラムに出し、設計完了の確定時刻は持たない", async () => {
+  it("設計完了にした設計完了の会話も完了のカラムに出し、確定時刻を持つ", async () => {
     const board = await buildInbox(
       {
         projects: [
@@ -768,8 +807,8 @@ describe("設計完了のカード", () => {
               chatConversation("closed-design", {
                 runState: "idle",
                 stage: "design_completed",
-                stageChangedAt: 100,
-                closedAt: 200,
+                stageManual: true,
+                stageChangedAt: 200,
               }),
             ],
           }),
@@ -783,14 +822,14 @@ describe("設計完了のカード", () => {
         key: "conversation:closed-design",
         id: "closed-design",
         title: "closed-design",
-        closedAt: 200,
-        designCompletedAt: null,
+        stageLabel: "設計完了",
+        stageChangedAt: 200,
         status: "",
       }),
     ]);
   });
 
-  it("設計完了の会話でも判断が必要なら要対応に出し、完了のカラムには出さない", async () => {
+  it("設計完了の会話は判断待ちの質問があっても終了した会話として完了のカラムに出し、要対応には出さない", async () => {
     const board = await buildInbox(
       {
         projects: [
@@ -809,21 +848,21 @@ describe("設計完了のカード", () => {
       deps,
       { allClosed: false },
     );
-    expect(columnOf(board, "urgent")?.cards).toEqual([
+    expect(columnOf(board, "urgent")?.cards).toEqual([]);
+    expect(columnOf(board, "done")?.cards).toEqual([
       card({
         key: "conversation:design-question",
         id: "design-question",
         title: "design-question",
-        sign: "decision",
-        section: "decision",
-        reason: "question",
-        status: "質問 1 件: 続けますか?",
-        notice: "続けますか?",
-        stage: "設計完了",
-        designCompletedAt: 100,
+        sign: "done",
+        section: null,
+        reason: null,
+        status: "",
+        stage: null,
+        stageLabel: "設計完了",
+        stageChangedAt: 100,
       }),
     ]);
-    expect(columnOf(board, "done")?.cards).toEqual([]);
   });
 
   it("（US-078）閉じていないカードに会話の作業時間を入れ、閉じたカードでは null にする", async () => {
@@ -839,8 +878,9 @@ describe("設計完了のカード", () => {
                 workTime: { workTimeMs: 60_000, growingSince: 20 },
               }),
               chatConversation("closed", {
-                closedAt: 30,
-                stage: "implement",
+                stage: "done",
+                stageManual: true,
+                stageChangedAt: 30,
                 workTime: { workTimeMs: 60_000, growingSince: null },
               }),
             ],
@@ -885,8 +925,9 @@ describe("設計完了のカード", () => {
                 merge: { state: "merging", startedAt: 2000, phase: "pushing", issue: null },
               }),
               chatConversation("closed-merging", {
-                closedAt: 50,
                 stage: "done",
+                stageManual: true,
+                stageChangedAt: 50,
                 merge: { state: "merging", startedAt: 3000, phase: "preparing", issue: null },
               }),
             ],

@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import {
-  closeWithdrawalKeyPrefix,
+  endWithdrawalKeyPrefix,
   retiredUsageTimerKey,
   type RunnerNotice,
 } from "../../../../shared/ipc";
@@ -23,11 +23,43 @@ export type CleanupConversationDependencies = {
 };
 
 export function selectCleanupConversationIds(sqlite: Database.Database): string[] {
-  const conversations = sqlite
+  const rows = sqlite
     .prepare(
-      "SELECT id, kind, parent_conversation_id AS parentConversationId, closed_at AS closedAt, last_seq AS lastSeq FROM conversations",
+      `SELECT id, kind, parent_conversation_id AS parentConversationId,
+              stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual,
+              closed_at AS closedAt, last_seq AS lastSeq
+       FROM conversations`,
     )
-    .all() as CleanupConversation[];
+    .all() as (Omit<CleanupConversation, "stageManual" | "pullRequests"> & {
+    stageManual: number;
+  })[];
+  const pullRequestsByConversation = new Map<
+    string,
+    { state: string | null; mergedAt: number | null }[]
+  >();
+  for (const row of sqlite
+    .prepare(
+      "SELECT conversation_id AS conversationId, state, merged_at AS mergedAt FROM conversation_pull_requests",
+    )
+    .all() as { conversationId: string; state: string | null; mergedAt: number | null }[]) {
+    const list = pullRequestsByConversation.get(row.conversationId) ?? [];
+    list.push({ state: row.state, mergedAt: row.mergedAt });
+    pullRequestsByConversation.set(row.conversationId, list);
+  }
+  const conversations: CleanupConversation[] = rows.map((row) => ({
+    ...row,
+    stageManual: row.stageManual === 1,
+    pullRequests: (pullRequestsByConversation.get(row.id) ?? []).map((pr) => ({
+      number: 0,
+      state: pr.state,
+      isDraft: false,
+      reviewDecision: "",
+      reviewRequested: false,
+      checks: null,
+      mergedAt: pr.mergedAt,
+      fetchError: "",
+    })),
+  }));
   const scans = sqlite
     .prepare(
       "SELECT conversation_id AS conversationId, through_seq AS throughSeq FROM lesson_scans",
@@ -68,39 +100,43 @@ export function cleanupConsumedConversations(deps: CleanupConversationDependenci
   deleted: string[];
 } {
   const { sqlite } = deps;
-  const ids = selectCleanupConversationIds(sqlite);
-  if (ids.length === 0) return { deleted: [] };
+  const initial = selectCleanupConversationIds(sqlite);
+  if (initial.length === 0) return { deleted: [] };
 
-  const placeholders = ids.map(() => "?").join(", ");
-  const projects = new Map(
-    (
-      sqlite
-        .prepare(
-          `SELECT id, project_id AS projectId FROM conversations WHERE id IN (${placeholders})`,
-        )
-        .all(...ids) as { id: string; projectId: string }[]
-    ).map((row) => [row.id, row.projectId]),
-  );
-  const notificationsByConversation = new Map<string, string[]>();
-  const notificationRows = sqlite
-    .prepare(
-      `SELECT target_id AS conversationId, id FROM notifications
-       WHERE target_kind = 'conversation' AND target_id IN (${placeholders})
-       ORDER BY target_id, id`,
-    )
-    .all(...ids) as { conversationId: string; id: string }[];
-  for (const row of notificationRows) {
-    const list = notificationsByConversation.get(row.conversationId) ?? [];
-    list.push(row.id);
-    notificationsByConversation.set(row.conversationId, list);
-  }
-  const notifications = ids.flatMap((id) => {
-    const notificationIds = notificationsByConversation.get(id);
-    return notificationIds ? [{ conversation_id: id, ids: notificationIds }] : [];
-  });
-
+  let ids: string[] = [];
+  let notifications: { conversation_id: string; ids: string[] }[] = [];
+  let projects = new Map<string, string>();
   sqlite
     .transaction(() => {
+      ids = selectCleanupConversationIds(sqlite);
+      if (ids.length === 0) return;
+      const placeholders = ids.map(() => "?").join(", ");
+      projects = new Map(
+        (
+          sqlite
+            .prepare(
+              `SELECT id, project_id AS projectId FROM conversations WHERE id IN (${placeholders})`,
+            )
+            .all(...ids) as { id: string; projectId: string }[]
+        ).map((row) => [row.id, row.projectId]),
+      );
+      const notificationsByConversation = new Map<string, string[]>();
+      const notificationRows = sqlite
+        .prepare(
+          `SELECT target_id AS conversationId, id FROM notifications
+           WHERE target_kind = 'conversation' AND target_id IN (${placeholders})
+           ORDER BY target_id, id`,
+        )
+        .all(...ids) as { conversationId: string; id: string }[];
+      for (const row of notificationRows) {
+        const list = notificationsByConversation.get(row.conversationId) ?? [];
+        list.push(row.id);
+        notificationsByConversation.set(row.conversationId, list);
+      }
+      notifications = ids.flatMap((id) => {
+        const notificationIds = notificationsByConversation.get(id);
+        return notificationIds ? [{ conversation_id: id, ids: notificationIds }] : [];
+      });
       sqlite
         .prepare(
           `UPDATE stock_items SET thread_conversation_id = NULL WHERE thread_conversation_id IN (${placeholders})`,
@@ -126,11 +162,12 @@ export function cleanupConsumedConversations(deps: CleanupConversationDependenci
         .run();
       const deleteSetting = sqlite.prepare("DELETE FROM settings WHERE key = ?");
       for (const id of ids) {
-        deleteSetting.run(closeWithdrawalKeyPrefix + id);
+        deleteSetting.run(endWithdrawalKeyPrefix + id);
         deleteSetting.run(retiredUsageTimerKey(id));
       }
     })
     .immediate();
+  if (ids.length === 0) return { deleted: [] };
 
   deps.notice({
     kind: "conversations_deleted",

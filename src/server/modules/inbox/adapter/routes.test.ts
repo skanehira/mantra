@@ -24,8 +24,8 @@ import { eq } from "drizzle-orm";
 describe("一覧のHTTP APIとSQLite", () => {
   const f = inboxFixture();
 
-  it("ツリーの取得から閉じた単独会話を外し、完了ボードには閉じた会話と開いたまま merge した会話を含める", async () => {
-    f.conversation("closed", { closedAt: 30, stage: "implement" });
+  it("ツリーの取得から終了した単独会話を外し、完了ボードには終了した会話と開いたまま merge した会話を含める", async () => {
+    f.conversation("closed", { stage: "withdrawn", stageManual: true, stageChangedAt: 30 });
     f.conversation("open");
     f.conversation("waiting-thread", {
       kind: "thread",
@@ -46,7 +46,7 @@ describe("一覧のHTTP APIとSQLite", () => {
     expect(boardOf(board).done?.map(({ id }) => id)).toContain("closed");
   });
 
-  it("一覧のセクションに入らない完了や設計完了の会話はツリーのプロジェクトの一覧に出さない", async () => {
+  it("完了や設計完了の会話はツリーのプロジェクトの一覧に出さない", async () => {
     f.conversation("done", { stage: "done", stageChangedAt: 30, runState: "idle" });
     f.conversation("design-done", {
       stage: "design_completed",
@@ -61,11 +61,7 @@ describe("一覧のHTTP APIとSQLite", () => {
     f.conversation("done-working", { stage: "done", stageChangedAt: 30, runState: "working" });
     f.conversation("open", { stage: "implement", stageChangedAt: 30, runState: "working" });
     const tree = projectsResponseSchema.parse(await (await f.request("/api/projects")).json());
-    expect(tree.projects[0]!.conversations.map(({ id }) => id)).toEqual([
-      "done-question",
-      "done-working",
-      "open",
-    ]);
+    expect(tree.projects[0]!.conversations.map(({ id }) => id)).toEqual(["open"]);
   });
 
   it("（US-002）マージ承認で開発者の承認を待つ会話はツリーのプロジェクトの一覧にマージ承認待ちの記号で出し、PR 待ちの会話は待ちの記号のままにし、完了や設計完了や手動のステータスの会話は出さない", async () => {
@@ -189,7 +185,7 @@ describe("一覧のHTTP APIとSQLite", () => {
     f.conversation("working", { runState: "working" });
     f.conversation("merge", { stage: "merge_approval", stageChangedAt: 30, runState: "idle" });
     f.conversation("done", { stage: "done", stageChangedAt: 30, runState: "idle" });
-    f.conversation("closed", { closedAt: 30, stage: "implement" });
+    f.conversation("closed", { stage: "withdrawn", stageManual: true, stageChangedAt: 30 });
     f.conversation("closed2", { closedAt: 40, stage: "implement" });
     f.conversation("manual", {
       stage: "pending",
@@ -312,7 +308,7 @@ describe("一覧のHTTP APIとSQLite", () => {
   it("（US-078）閉じていないカードにはランナーが保存した作業時間を入れ、閉じたカードでは null にする", async () => {
     f.conversation("open", { runState: "working", stage: "implement", stageChangedAt: 10 });
     f.work("open", 660_000, 1_000);
-    f.conversation("closed", { closedAt: 30, stage: "implement" });
+    f.conversation("closed", { stage: "withdrawn", stageManual: true, stageChangedAt: 30 });
     f.work("closed", 660_000);
     const board = inboxResponseSchema.parse(await (await f.request("/api/inbox")).json());
     const cards = board.columns.flatMap((column) => column.cards);
@@ -329,8 +325,9 @@ describe("一覧のHTTP APIとSQLite", () => {
     f.conversation("pr-open", { runState: "idle", stage: "implement" });
     f.conversation("pr-closed", {
       runState: "idle",
-      stage: "implement",
-      closedAt: 50,
+      stage: "withdrawn",
+      stageManual: true,
+      stageChangedAt: 50,
     });
     f.db
       .insert(conversationPullRequests)
@@ -382,7 +379,7 @@ describe("一覧のHTTP APIとSQLite", () => {
       {
         id: "pr-closed",
         sign: "done",
-        status: "PR を残して閉じた会話",
+        status: "PR を残して取り下げの会話",
         pullRequests: "PR #13 · CI の失敗",
       },
     ]);
@@ -424,23 +421,24 @@ describe("一覧のHTTP APIとSQLite", () => {
     ]);
   });
 
-  it("完了のカードは完了の時刻の新しい順に並び、閉じていない完了の会話は完了を知らせた時刻を持つ", async () => {
-    f.conversation("closed1", { closedAt: 10, stage: "implement" });
-    f.conversation("closed2", { closedAt: 20, stage: "implement" });
-    f.conversation("open-done", { closedAt: null, stage: "done", stageChangedAt: 30 });
+  it("完了のカードは完了の時刻の新しい順に並び、終了した会話は工程の名前と時刻を持つ", async () => {
+    f.conversation("closed1", { stage: "done", stageManual: true, stageChangedAt: 10 });
+    f.conversation("closed2", { stage: "done", stageManual: true, stageChangedAt: 20 });
+    f.conversation("open-done", { stage: "done", stageChangedAt: 30 });
     const board = inboxResponseSchema.parse(await (await f.request("/api/inbox")).json());
     const done = boardOf(board).done ?? [];
-    expect(done.map(({ id, doneAt }) => ({ id, doneAt }))).toEqual([
-      { id: "open-done", doneAt: 30 },
-      { id: "closed2", doneAt: null },
-      { id: "closed1", doneAt: null },
+    expect(
+      done.map(({ id, stageLabel, stageChangedAt }) => ({ id, stageLabel, stageChangedAt })),
+    ).toEqual([
+      { id: "open-done", stageLabel: "完了", stageChangedAt: 30 },
+      { id: "closed2", stageLabel: "完了", stageChangedAt: 20 },
+      { id: "closed1", stageLabel: "完了", stageChangedAt: 10 },
     ]);
-    expect(done.find(({ id }) => id === "closed2")?.closedAt).toBe(20);
   });
 
   it("完了が 10 件を超えるときは新しい順に 10 枚を返し、総数は全件を数える。closed=all で全件を返す", async () => {
     for (let i = 1; i <= 12; i++)
-      f.conversation(`closed-${i}`, { closedAt: i, stage: "implement" });
+      f.conversation(`closed-${i}`, { stage: "done", stageManual: true, stageChangedAt: i });
     const limited = inboxResponseSchema.parse(await (await f.request("/api/inbox")).json());
     const done = limited.columns.find(({ name }) => name === "done")!;
     expect([done.total, done.cards.length, done.cards[0]?.id]).toEqual([12, 10, "closed-12"]);
@@ -1222,21 +1220,29 @@ describe("会話のステータスを手動で変える API と一覧", () => {
     expect(f.changed).toEqual([]);
   });
 
-  it("閉じた会話は 409 conflict で、ステータスを変えない", async () => {
-    f.conversation("c", { closedAt: 50 });
-    const response = await putStatus("c", { status: "pending" });
+  it("スレッドに done を送っても 400 invalid_input で、ステータスを変えない", async () => {
+    f.conversation("c");
+    f.conversation("t", { kind: "thread", parentConversationId: "c" });
+    const response = await putStatus("t", { status: "done" });
     expect({ status: response.status, body: await response.json() }).toEqual({
-      status: 409,
+      status: 400,
       body: {
-        error: {
-          code: "conflict",
-          message: "閉じた会話のステータスは変えられません。開き直してから変更してください",
-        },
+        error: { code: "invalid_input", message: "スレッドのステータスは変えられません" },
       },
     });
-    expect(saved("c")).toEqual({ stage: null, manual: 0, changedAt: null });
-    expect(events("c")).toEqual([]);
+    expect(saved("t")).toEqual({ stage: null, manual: 0, changedAt: null });
+    expect(events("t")).toEqual([]);
     expect(f.changed).toEqual([]);
+  });
+
+  it("終了した会話のステータスも変えられ、手動の印を付ける", async () => {
+    f.conversation("c", { stage: "withdrawn", stageManual: true, stageChangedAt: 50 });
+    const response = await putStatus("c", { status: "pending" });
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 200,
+      body: { status: "pending" },
+    });
+    expect(saved("c")).toEqual({ stage: "pending", manual: 1, changedAt: 1000 });
   });
 
   it("（US-103）左のツリーの要対応とプロジェクトの下の会話に、結び付いた有効な定期タスクの scheduleTasks と scheduleTaskCount を返す", async () => {

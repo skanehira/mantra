@@ -1270,7 +1270,7 @@ export function registerTreeActions(
           isStillWaiting,
         });
       } else if (conversation)
-        rows.closeConversation(
+        rows.withdrawConversation(
           conversation.id,
           conversation.title || "(題名なし)",
           conversation.projectId,

@@ -1,35 +1,33 @@
 import { basename } from "node:path";
-import type { ClosedWorktree } from "../../../../shared/lifecycle";
-import type { WorktreeDependencies, WorktreeError, WorktreeRecord } from "../domain/worktree-ports";
+import type { EndedWorktree } from "../../../../shared/lifecycle";
+import type {
+  EndWorktreeTarget,
+  WorktreeDependencies,
+  WorktreeError,
+  WorktreeRecord,
+} from "../domain/worktree-ports";
 import { removeWorktree } from "./remove-worktree";
 
 const backgroundRetainedMessage = "裏の作業が動いているため消していません";
 
-export type ClosedWorktreeTarget =
-  | { kind: "closed"; conversationId: string; background: boolean }
-  | {
-      kind: "deleted";
-      conversationId: string;
-      worktreeId: string | null;
-      background: boolean;
-    };
+export type ClosedWorktreeTarget = EndWorktreeTarget;
 
 export async function removeClosedWorktree(
   target: ClosedWorktreeTarget,
   deps: WorktreeDependencies,
-): Promise<ClosedWorktree | null> {
+): Promise<EndedWorktree | null> {
   const record = closedWorktreeRecord(
-    target.kind === "closed"
-      ? conversationWorktree(target.conversationId, deps)
-      : target.worktreeId,
+    target.kind === "delete"
+      ? target.worktreeId
+      : conversationWorktree(target.conversationId, deps),
     deps,
   );
   if (!record) return null;
   const name = basename(record.path);
   const removed = await removeWorktree(record.id, deps, {
+    kind: target.kind,
     conversationId: target.conversationId,
     background: target.background,
-    requireClosed: target.kind === "closed",
   });
   if (removed.isErr()) {
     if (removed.error.code === "not_found") return null;
@@ -46,7 +44,6 @@ export async function removeClosedWorktree(
     case "background":
       return { name, result: "blocked", message: backgroundRetainedMessage, keptBranch: null };
     case "protected":
-    case "reopened":
     case "none":
       return null;
   }

@@ -835,7 +835,7 @@ export function ImprovementsPage({ controller, store, unconsumed, api, formatTim
                 <p className={`min-w-0 flex-1 text-[13px] ${stopped ? "text-ink" : "text-muted"}`}>
                   {stopped
                     ? "改善を止めています。件数を入れると、その件数だけまとめます"
-                    : "毎日 04:00 と、会話を閉じたときに教訓をまとめます"}
+                    : "毎日 04:00 と、会話が完了したときに教訓をまとめます"}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="flex items-center gap-2 text-[13px] text-muted">

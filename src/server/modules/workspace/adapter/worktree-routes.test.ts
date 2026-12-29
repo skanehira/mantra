@@ -76,9 +76,18 @@ describe("worktree API", () => {
   ) {
     database.sqlite
       .prepare(
-        "INSERT INTO conversations (id, project_id, kind, title, cwd, worktree_id, run_state, closed_at) VALUES (?, 'p', 'chat', ?, ?, ?, ?, ?)",
+        "INSERT INTO conversations (id, project_id, kind, title, cwd, worktree_id, run_state, stage, stage_changed_at, stage_manual) VALUES (?, 'p', 'chat', ?, ?, ?, ?, ?, ?, ?)",
       )
-      .run(id, `会話 ${id}`, path, worktreeId, state, closedAt);
+      .run(
+        id,
+        `会話 ${id}`,
+        path,
+        worktreeId,
+        state,
+        closedAt === null ? null : "done",
+        closedAt,
+        closedAt === null ? 0 : 1,
+      );
   }
   function depsFor(
     git: WorktreeGitPort = fake.worktreePort(),
@@ -116,7 +125,7 @@ describe("worktree API", () => {
   }
   function removeViaClosing(
     id: string,
-    closing: ClosingCheck = { conversationId: "c", background: false, requireClosed: false },
+    closing: ClosingCheck = { kind: "delete", conversationId: "c", background: false },
     git: WorktreeGitPort = fake.worktreePort(),
     configure?: (deps: WorktreeDependencies) => WorktreeDependencies,
   ) {
@@ -608,9 +617,9 @@ describe("worktree API", () => {
         .run();
     });
     const removed = await removeViaClosing(created.id, {
+      kind: "delete",
       conversationId: "busy",
       background: false,
-      requireClosed: false,
     });
     expect(removed._unsafeUnwrapErr()).toEqual({
       code: "conflict",
@@ -765,9 +774,9 @@ describe("worktree API", () => {
           await runner.until(() => runner.runtime.store.get("new-c-1")?.runState !== "working");
         }
         const removed = await removeViaClosing("w", {
+          kind: "delete",
           conversationId: "new-c-1",
           background: false,
-          requireClosed: false,
         });
         expect(removed._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
         expect(existsSync(path)).toBe(false);
@@ -981,9 +990,9 @@ describe("worktree API", () => {
         placeImage(runner.runnerDb.sqlite, "new-c-1", "one", image);
         if (first === "first-hold") {
           const busy = await removeViaClosing("w", {
+            kind: "delete",
             conversationId: "new-c-1",
             background: false,
-            requireClosed: false,
           });
           expect(busy._unsafeUnwrapErr().code).toBe("conflict");
           if (mode === "queue")
@@ -1000,9 +1009,9 @@ describe("worktree API", () => {
           expect((await runner.post("/conversations/new-c-1/release", {})).status).toBe(200);
         if (mode !== "keep") {
           const removed = await removeViaClosing("w", {
+            kind: "delete",
             conversationId: "new-c-1",
             background: false,
-            requireClosed: false,
           });
           expect(removed._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
           expect(existsSync(path)).toBe(false);
@@ -1136,9 +1145,9 @@ describe("worktree API", () => {
       expect(
         (
           await removeViaClosing("w", {
+            kind: "delete",
             conversationId: "new-c-1",
             background: false,
-            requireClosed: false,
           })
         ).isOk(),
       ).toBe(true);
@@ -1181,7 +1190,7 @@ describe("worktree API", () => {
         if (change === "remove-while-closing") {
           const removed = await removeViaClosing(
             "next",
-            { conversationId: "new-c-1", background: false, requireClosed: false },
+            { kind: "delete", conversationId: "new-c-1", background: false },
             undefined,
             (deps) => ({
               ...deps,

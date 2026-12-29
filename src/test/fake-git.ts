@@ -27,7 +27,7 @@ import type { DiffFile } from "../shared/api/improvements";
 import type { RunnerGitPorts } from "../runner/git-ports";
 import type { ProjectGit } from "../server/modules/workspace/domain/project-settings";
 import type { LifecycleDependencies } from "../server/modules/conversation/domain/lifecycle";
-import { limitClosingItems } from "../server/modules/conversation/domain/closing-summary";
+import { limitRemainingItems } from "../server/modules/conversation/domain/remaining-summary";
 import { acquireRecordedGitLock, type LockObserver } from "../shared/workspace/recorded-lock";
 import { physicalDirectory } from "../shared/workspace/git-registration";
 import { diffLines, mergeLines } from "./line-merge";
@@ -753,7 +753,7 @@ export class FakeGit {
       return {
         git: true,
         remaining: {
-          uncommitted: { ok: true, ...limitClosingItems(tree.uncommitted, 20) },
+          uncommitted: { ok: true, ...limitRemainingItems(tree.uncommitted, 20) },
           ...(tree.repository.remote && {
             unpushed: {
               ok: true,

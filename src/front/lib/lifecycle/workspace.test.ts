@@ -1,9 +1,9 @@
 import { expect, it, vi } from "vite-plus/test";
-import type { ClosingSummary, ClosedConversation } from "../../../shared/lifecycle";
+import type { EndedConversation, RemainingSummary } from "../../../shared/lifecycle";
 import { BufferController } from "../../buffer/controller";
-import { createCloseRunner } from "./workspace";
+import { createEndRunner } from "./workspace";
 
-const empty: ClosingSummary = {
+const empty: RemainingSummary = {
   git: false,
   runState: "idle",
   remaining: { stock: { questions: 0, instructions: 0 }, runningThreads: [] },
@@ -20,14 +20,18 @@ function deferred<T>() {
 }
 
 function fixture() {
-  const summary = deferred<ClosingSummary>();
-  const result = deferred<ClosedConversation>();
-  const close = vi.fn(() => result.promise);
-  const api = { closingSummary: vi.fn(() => summary.promise), close };
-  const runner = createCloseRunner();
+  const summary = deferred<RemainingSummary>();
+  const result = deferred<EndedConversation>();
+  const withdraw = vi.fn(() => result.promise);
+  const api = {
+    remaining: vi.fn(() => summary.promise),
+    complete: vi.fn(() => result.promise),
+    withdraw,
+  };
+  const runner = createEndRunner();
   const first = new BufferController();
   const detach = runner.start({ controller: first, api });
-  runner.open("c", "予定", "p");
+  runner.open("c", "予定", "p", "withdraw", false);
   const notify = vi.fn();
   const next = new BufferController({ notify });
   function rebuild(ids: string[]) {
@@ -35,7 +39,7 @@ function fixture() {
     runner.retain(ids, true);
     return runner.start({ controller: next, api });
   }
-  return { runner, api, first, summary, close, result, notify, rebuild };
+  return { runner, api, first, summary, close: withdraw, result, notify, rebuild };
 }
 
 it("所属の確認中は残りなしでも閉じず、対象の所属が変わらなければ再構築後に一度だけ送る", async () => {
@@ -46,7 +50,7 @@ it("所属の確認中は残りなしでも閉じず、対象の所属が変わ�
   expect(f.close.mock.calls).toEqual([]);
   const stop = f.rebuild(["p"]);
   expect(f.close.mock.calls).toEqual([["c", false]]);
-  f.result.resolve({ closedAt: 1, worktree: null });
+  f.result.resolve({ stageChangedAt: 1, worktree: null });
   await f.result.promise;
   stop();
 });
@@ -75,12 +79,12 @@ it("対象が所属から外れたら、後で所属に戻っても保留して�
   await f.summary.promise;
   const stop = f.rebuild(["q"]);
   f.runner.retain(["p", "q"], true);
-  expect([f.api.closingSummary.mock.calls, f.close.mock.calls]).toEqual([[["c"]], []]);
+  expect([f.api.remaining.mock.calls, f.close.mock.calls]).toEqual([[["c"]], []]);
   stop();
 });
 
 it.each([
-  { ids: ["p"], expected: [["予定 を閉じました。一覧から開き直せます", "info"]] },
+  { ids: ["p"], expected: [["予定 を取り下げました。一覧の完了のカラムから開けます", "info"]] },
   { ids: ["q"], expected: [] },
 ])(
   "送信後に一覧を再構築したら、残った $ids の会話の結果だけを一度知らせる",
@@ -90,7 +94,7 @@ it.each([
     await f.summary.promise;
     expect(f.close.mock.calls).toEqual([["c", false]]);
     const stop = f.rebuild(ids);
-    f.result.resolve({ closedAt: 1, worktree: null });
+    f.result.resolve({ stageChangedAt: 1, worktree: null });
     await f.result.promise;
     expect(f.notify.mock.calls).toEqual(expected);
     stop();
@@ -102,22 +106,22 @@ it("送信中に同じ一覧が再構築され、再び同じ会話で閉じる�
   f.summary.resolve(empty);
   await f.summary.promise;
   const stop = f.rebuild(["p"]);
-  f.runner.open("c", "予定", "p");
+  f.runner.open("c", "予定", "p", "withdraw", false);
   await f.summary.promise;
   f.result.reject(new Error("接続できません"));
   await f.result.promise.catch(() => {});
-  expect([f.api.closingSummary.mock.calls, f.close.mock.calls, f.notify.mock.calls]).toEqual([
+  expect([f.api.remaining.mock.calls, f.close.mock.calls, f.notify.mock.calls]).toEqual([
     [["c"]],
     [["c", false]],
     [
-      ["会話を閉じています", "info"],
+      ["会話を取り下げています", "info"],
       ["接続できません", "error"],
     ],
   ]);
   stop();
 });
 
-it("確認モーダルの表示中に再接続できなければ、閉じる操作を所属確認まで保留する", async () => {
+it("確認モーダルの表示中に再接続できなければ、取り下げの操作を所属確認まで保留する", async () => {
   const f = fixture();
   f.summary.resolve({ ...empty, runState: "working" });
   await f.summary.promise;
@@ -126,6 +130,6 @@ it("確認モーダルの表示中に再接続できなければ、閉じる操�
   expect(f.close.mock.calls).toEqual([]);
   f.runner.resume();
   expect(f.close.mock.calls).toEqual([["c", true]]);
-  f.result.resolve({ closedAt: 1, worktree: null });
+  f.result.resolve({ stageChangedAt: 1, worktree: null });
   await f.result.promise;
 });

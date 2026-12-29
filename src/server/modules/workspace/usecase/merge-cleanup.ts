@@ -1,8 +1,9 @@
 import type { WorktreeActivityLease } from "../../../../shared/workspace/worktree-activity";
-import type {
-  CleanupRequest,
-  WorktreeDependencies,
-  WorktreeSnapshot,
+import {
+  worktreeConversationCompleted,
+  type CleanupRequest,
+  type WorktreeDependencies,
+  type WorktreeSnapshot,
 } from "../domain/worktree-ports";
 import { removeWorktree } from "./remove-worktree";
 
@@ -221,8 +222,7 @@ function cleanupAllowed(snapshot: WorktreeSnapshot, request: CleanupRequest) {
   );
   return (
     !!conversation &&
-    conversation.closedAt === null &&
-    conversation.stage === "done" &&
+    worktreeConversationCompleted(conversation) &&
     conversation.worktreeId === request.worktreeId &&
     conversation.approvalMergedAt !== null
   );

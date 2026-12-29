@@ -184,7 +184,11 @@ export const threadProposalIpcResponseSchema = z.strictObject({
 });
 export const reserveReleaseSchema = z.preprocess(
   (input) => (input === undefined ? {} : input),
-  z.strictObject({ idle_only: z.boolean().optional(), only_idle: z.boolean().optional() }),
+  z.strictObject({
+    idle_only: z.boolean().optional(),
+    only_idle: z.boolean().optional(),
+    working_message: z.string().optional(),
+  }),
 );
 export const releaseReservationSchema = z.object({ token: z.string().min(1) });
 export const completeReleaseSchema = z.object({ token: z.string().min(1) });
@@ -200,6 +204,6 @@ export const scheduleClearEndedIpcSchema = clearEndedScheduleTasksBodySchema;
 export const scheduleRetryIpcSchema = scheduleRetryBodySchema;
 export const scheduleDetachIpcSchema = scheduleDetachBodySchema;
 export const RELEASE_RESERVATION_PREFIX = "runner-release:";
-export const closeWithdrawalKeyPrefix = "conversation-close-withdraw:";
+export const endWithdrawalKeyPrefix = "conversation-end-withdraw:";
 export const releaseReservationKey = (id: string) => `${RELEASE_RESERVATION_PREFIX}${id}`;
 export const retiredUsageTimerKey = (id: string) => `conversation-usage-retired:${id}`;

@@ -51,6 +51,11 @@ function fixture(previous: ConversationStatusLine | null = saved) {
     lastActivityAt: null,
     backgroundTasks: 0,
     closedAt: null,
+    stage: null,
+    stageChangedAt: null,
+    stageManual: false,
+    ended: false,
+    completed: false,
   });
   if (previous) store.saveStatusLine("c", previous);
   const changed: string[] = [];

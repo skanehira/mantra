@@ -4,7 +4,7 @@ import {
   type ReleaseCleanupFailure,
 } from "../domain/conversation-store";
 import { err, ok, type Result } from "neverthrow";
-import { closeWhileWorkingMessage } from "../../../../shared/lifecycle";
+import { completeWhileWorkingMessage } from "../../../../shared/lifecycle";
 import { activeStates, conflict, type ConversationRuntime, type OperationError } from "./runtime";
 import { releaseUnlocked } from "./release";
 const clearRetryMs = 250;
@@ -43,10 +43,12 @@ export class ReleaseReservations {
       beforeRelease,
       onlyIdle = false,
       callerCancelled = () => false,
+      workingMessage,
     }: {
       beforeRelease?: () => OperationError | null;
       onlyIdle?: boolean;
       callerCancelled?: () => boolean;
+      workingMessage?: string;
     } = {},
   ): Promise<Result<{ token: string }, OperationError>> {
     if (this.pending.has(id)) return Promise.resolve(err(conflict()));
@@ -86,12 +88,13 @@ export class ReleaseReservations {
         const restore =
           !runtime.closing &&
           current?.runState === "usage_limited" &&
-          current.closedAt === null &&
-          !runtime.store.isUsageTimerRetired(id, current.lastSeq) &&
-          (current.parentConversationId === null ||
-            runtime.store.get(current.parentConversationId)?.closedAt === null);
+          !current.ended &&
+          !runtime.store.isUsageTimerRetired(id, current.lastSeq);
         runtime.timers.finishSuspension(id, restore);
-        if (reservation.completed && !runtime.closing && current?.closedAt != null) this.closed(id);
+        const completed =
+          current != null &&
+          (current.kind === "thread" ? current.closedAt !== null : current.completed);
+        if (reservation.completed && !runtime.closing && completed) this.closed(id);
         if (
           beforeReservation?.kind === "thread" &&
           current?.closedAt === null &&
@@ -111,7 +114,7 @@ export class ReleaseReservations {
           if (callerCancelled()) return cancelled();
           const current = runtime.store.get(id);
           if (onlyIdle && current && activeStates.includes(current.runState))
-            return err(conflict(closeWhileWorkingMessage));
+            return err(conflict(workingMessage ?? completeWhileWorkingMessage));
           const refused = beforeRelease?.();
           if (refused) return err(refused);
           const released = await releaseUnlocked.call(runtime, id, { preserveUsageTimer: true });

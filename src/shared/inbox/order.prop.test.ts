@@ -32,17 +32,18 @@ test.prop([urgent, fc.uniqueArray(fc.ulid(), { minLength: 2, maxLength: 30 })])(
     );
   },
 );
-const closed = fc.record({ id: fc.ulid(), closedAt: fc.integer({ min: 0, max: 999999 }) });
+
+const closed = fc.record({ id: fc.ulid(), stageChangedAt: fc.integer({ min: 0, max: 999999 }) });
 test.prop([closed, closed, fc.integer({ min: 1, max: 10000 })])(
-  "完了のカードは閉じた時刻の新しい順に並べる",
+  "終了したカードは終了した時刻の新しい順に並べる",
   (a, b, delta) => {
-    const older = { ...b, closedAt: a.closedAt };
-    const newer = { ...a, closedAt: a.closedAt + delta };
+    const older = { ...b, stageChangedAt: a.stageChangedAt };
+    const newer = { ...a, stageChangedAt: a.stageChangedAt + delta };
     expect([older, newer].sort(compareClosedCards)).toEqual([newer, older]);
   },
 );
 test.prop([closed, fc.uniqueArray(fc.ulid(), { minLength: 2, maxLength: 30 })])(
-  "閉じた時刻が同じ完了のカードは識別子の大きい順になる",
+  "終了した時刻が同じ終了したカードは識別子の大きい順になる",
   (c, ids) => {
     expect(ids.map((id) => ({ ...c, id })).sort(compareClosedCards)).toEqual(
       [...ids]
@@ -50,19 +51,5 @@ test.prop([closed, fc.uniqueArray(fc.ulid(), { minLength: 2, maxLength: 30 })])(
         .reverse()
         .map((id) => ({ ...c, id })),
     );
-  },
-);
-const completed = fc.record({
-  id: fc.ulid(),
-  closedAt: fc.constant(null),
-  designCompletedAt: fc.constant(null),
-  doneAt: fc.integer({ min: 0, max: 999999 }),
-});
-test.prop([completed, completed, fc.integer({ min: 1, max: 10000 })])(
-  "完了を知らせた閉じていないカードは完了の時刻の新しい順に並べる",
-  (a, b, delta) => {
-    const older = { ...b, doneAt: a.doneAt };
-    const newer = { ...a, doneAt: a.doneAt + delta };
-    expect([older, newer].sort(compareClosedCards)).toEqual([newer, older]);
   },
 );

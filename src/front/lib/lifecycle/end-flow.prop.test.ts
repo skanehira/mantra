@@ -1,17 +1,17 @@
-import { closedMessage } from "./closing-worktree";
 import { fc } from "@fast-check/vitest";
 import { expect, it } from "vite-plus/test";
 import type { RunState } from "../../../shared/events";
-import type { ClosedWorktree, ClosingSummary } from "../../../shared/lifecycle";
+import type { EndedWorktree, RemainingSummary } from "../../../shared/lifecycle";
 import {
-  stepCloseFlow,
-  type CloseFlowEffect,
-  type CloseFlowEvent,
-  type CloseFlowState,
-  type CloseTarget,
-} from "./close-flow";
+  stepEndFlow,
+  type EndFlowEffect,
+  type EndFlowEvent,
+  type EndFlowState,
+  type EndOperation,
+  type EndTarget,
+} from "./end-flow";
 
-type Kind = "待機" | "確かめ中" | "確認中" | "閉じ中";
+type Kind = "待機" | "確かめ中" | "確認中" | "実行中";
 type EventName =
   | "開く"
   | "開き直す"
@@ -28,23 +28,22 @@ type EventName =
   | "削除される";
 type Model = {
   kind: Kind;
-  target: CloseTarget | null;
-  summary: ClosingSummary | null;
+  target: EndTarget | null;
+  summary: RemainingSummary | null;
   request: number | null;
   next: number;
 };
 type Params = {
-  target: CloseTarget;
-  summary: ClosingSummary;
+  target: EndTarget;
+  summary: RemainingSummary;
   modalAvailable: boolean;
-  worktree: ClosedWorktree | null;
+  worktree: EndedWorktree | null;
   status: number | null;
   message: string;
 };
-type Expected = { model: Model; effects: CloseFlowEffect<CloseTarget>[] };
-type Real = { state: CloseFlowState<CloseTarget> };
+type Expected = { model: Model; effects: EndFlowEffect<EndTarget>[] };
 
-const kinds: readonly Kind[] = ["待機", "確かめ中", "確認中", "閉じ中"];
+const kinds: readonly Kind[] = ["待機", "確かめ中", "確認中", "実行中"];
 const eventNames: readonly EventName[] = [
   "開く",
   "開き直す",
@@ -60,20 +59,24 @@ const eventNames: readonly EventName[] = [
   "画面が隠れる",
   "削除される",
 ];
-const unreachable = new Set(["待機|開き直す"]);
-
-const checking = "残っているものを確かめています (Esc でやめる)";
-const closing = "会話を閉じています";
-const conflict =
-  "会話の状態が変わったので、閉じませんでした。もう一度閉じる操作をすると、残りを確かめ直します";
+const checkingMessage = "残っているものを確かめています (Esc でやめる)";
+const completeMessage = "会話を完了にしています";
+const withdrawMessage = "会話を取り下げています";
+const keptMessage = "残っているものがあるので、完了にも取り下げもしませんでした";
+const conflictMessage =
+  "会話の状態が変わったので、完了にも取り下げもしませんでした。もう一度操作すると、残りを確かめ直します";
 const missing = "会話が見つかりません。ほかのタブで削除されたかもしれません";
 
-const working = (state: RunState) =>
-  state === "working" || state === "waiting_answer" || state === "waiting_permission";
-function remains({ runState, remaining }: ClosingSummary) {
+function isAiWorking(runState: RunState): boolean {
+  return (
+    runState === "working" || runState === "waiting_answer" || runState === "waiting_permission"
+  );
+}
+
+function hasRemaining({ runState, remaining }: RemainingSummary): boolean {
   const { uncommitted, unpushed, stock, runningThreads } = remaining;
   return (
-    working(runState) ||
+    isAiWorking(runState) ||
     (uncommitted !== undefined &&
       (!uncommitted.ok || uncommitted.items.length + uncommitted.more > 0)) ||
     (unpushed !== undefined && (!unpushed.ok || unpushed.count > 0)) ||
@@ -81,47 +84,50 @@ function remains({ runState, remaining }: ClosingSummary) {
     runningThreads.length > 0
   );
 }
-function closedNotice(title: string, worktree: ClosedWorktree | null) {
-  switch (worktree?.result) {
-    case "removed":
-      return `${title} を閉じ、worktree ${worktree.name} を消しました。一覧から開き直せます`;
-    case "blocked":
-      return `${title} を閉じました。worktree ${worktree.name} は残しました: ${worktree.message}`;
-    case "unknown":
-      return `${title} を閉じました。worktree ${worktree.name} を消せるか確かめられなかったので残しました`;
-    default:
-      return `${title} を閉じました。一覧から開き直せます`;
-  }
+
+function executingMessage(operation: EndOperation): string {
+  return operation === "complete" ? completeMessage : withdrawMessage;
+}
+
+function endFailureMessage(status: number | null, message: string): string {
+  if (status === 404) return missing;
+  return status === 409 ? conflictMessage : message;
 }
 
 const unchanged = (model: Model): Expected => ({ model, effects: [] });
-const toIdle = (model: Model, effects: CloseFlowEffect<CloseTarget>[]): Expected => ({
+const toIdle = (model: Model, effects: EndFlowEffect<EndTarget>[]): Expected => ({
   model: { kind: "待機", target: null, summary: null, request: null, next: model.next },
   effects,
 });
-function startCheck(model: Model, target: CloseTarget): Expected {
+function startCheck(model: Model, target: EndTarget): Expected {
   return {
     model: { kind: "確かめ中", target, summary: null, request: model.next, next: model.next + 1 },
     effects: [
       { kind: "check", id: target.id, request: model.next },
       { kind: "holdKeys" },
-      { kind: "notify", message: checking, level: "info" },
+      { kind: "notify", message: checkingMessage, level: "info" },
     ],
   };
 }
-function sendClose(
+function sendEnd(
   model: Model,
   stopIfWorking: boolean,
-  before: CloseFlowEffect<CloseTarget>[],
-  after: CloseFlowEffect<CloseTarget>[],
+  before: EndFlowEffect<EndTarget>[],
+  after: EndFlowEffect<EndTarget>[],
 ): Expected {
   const target = model.target!;
   return {
-    model: { kind: "閉じ中", target, summary: null, request: model.next, next: model.next + 1 },
+    model: { kind: "実行中", target, summary: null, request: model.next, next: model.next + 1 },
     effects: [
       ...before,
-      { kind: "close", id: target.id, stopIfWorking, request: model.next },
-      { kind: "notify", message: closing, level: "info" },
+      {
+        kind: "end",
+        id: target.id,
+        operation: target.operation,
+        stopIfWorking,
+        request: model.next,
+      },
+      { kind: "notify", message: executingMessage(target.operation), level: "info" },
       ...after,
     ],
   };
@@ -131,7 +137,7 @@ const leaveScreen = (model: Model): Expected =>
     ? toIdle(model, [{ kind: "releaseKeys", deliver: false }, { kind: "clearMessage" }])
     : model.kind === "確認中"
       ? toIdle(model, [{ kind: "closeModal", restore: false }])
-      : model.kind === "閉じ中"
+      : model.kind === "実行中"
         ? toIdle(model, [{ kind: "clearMessage" }])
         : unchanged(model);
 const failure = (model: Model, status: number | null, message: string): Expected =>
@@ -140,27 +146,29 @@ const failure = (model: Model, status: number | null, message: string): Expected
         { kind: "releaseKeys", deliver: false },
         { kind: "notify", message: status === 404 ? missing : message, level: "error" },
       ])
-    : model.kind === "閉じ中"
+    : model.kind === "実行中"
       ? toIdle(model, [
-          {
-            kind: "notify",
-            message: status === 404 ? missing : status === 409 ? conflict : message,
-            level: "error",
-          },
+          { kind: "notify", message: endFailureMessage(status, message), level: "error" },
         ])
       : unchanged(model);
 
-const otherTarget = (model: Model, { target }: Params): CloseTarget =>
+const otherTarget = (model: Model, { target }: Params): EndTarget =>
   target.id === model.target?.id ? { ...target, id: target.id + "-other" } : target;
 
 const table: Record<EventName, (model: Model, params: Params) => Expected> = {
-  開く: (model, params) =>
-    model.kind === "待機" || model.kind === "閉じ中"
-      ? startCheck(model, otherTarget(model, params))
-      : unchanged(model),
+  開く: (model, params) => {
+    if (model.kind === "待機") return startCheck(model, params.target);
+    if (model.kind !== "実行中") return unchanged(model);
+    return startCheck(model, otherTarget(model, params));
+  },
   開き直す: (model) =>
-    model.kind === "閉じ中"
-      ? { model, effects: [{ kind: "notify", message: closing, level: "info" }] }
+    model.kind === "実行中"
+      ? {
+          model,
+          effects: [
+            { kind: "notify", message: executingMessage(model.target!.operation), level: "info" },
+          ],
+        }
       : unchanged(model),
   閉じる: (model) =>
     model.kind === "確かめ中"
@@ -170,21 +178,21 @@ const table: Record<EventName, (model: Model, params: Params) => Expected> = {
         : unchanged(model),
   要求を送る: (model) =>
     model.kind === "確認中"
-      ? sendClose(
+      ? sendEnd(
           model,
-          working(model.summary!.runState),
+          isAiWorking(model.summary!.runState),
           [{ kind: "closeModal", restore: true }],
           [],
         )
       : unchanged(model),
   応答が届く: (model, { summary, modalAvailable, worktree }) => {
     if (model.kind === "確かめ中") {
-      if (!remains(summary))
-        return sendClose(model, false, [], [{ kind: "releaseKeys", deliver: true }]);
+      if (!hasRemaining(summary))
+        return sendEnd(model, false, [], [{ kind: "releaseKeys", deliver: true }]);
       if (!modalAvailable)
         return toIdle(model, [
           { kind: "releaseKeys", deliver: false },
-          { kind: "notify", message: "残っているものがあるので、閉じませんでした", level: "info" },
+          { kind: "notify", message: keptMessage, level: "info" },
         ]);
       return {
         model: { ...model, kind: "確認中", summary, request: null },
@@ -195,14 +203,8 @@ const table: Record<EventName, (model: Model, params: Params) => Expected> = {
         ],
       };
     }
-    if (model.kind === "閉じ中")
-      return toIdle(model, [
-        {
-          kind: "finish",
-          target: model.target!,
-          worktree,
-        },
-      ]);
+    if (model.kind === "実行中")
+      return toIdle(model, [{ kind: "finish", target: model.target!, worktree }]);
     return unchanged(model);
   },
   失敗が届く: (model, { status, message }) => failure(model, status, message),
@@ -215,19 +217,22 @@ const table: Record<EventName, (model: Model, params: Params) => Expected> = {
   削除される: (model, { message }) => failure(model, 404, message),
 };
 
-function eventFor(name: EventName, model: Model, params: Params): CloseFlowEvent<CloseTarget> {
+function eventFor(name: EventName, model: Model, params: Params): EndFlowEvent<EndTarget> {
   switch (name) {
     case "開く":
       return { type: "open", target: otherTarget(model, params) };
     case "開き直す":
-      return { type: "open", target: { ...model.target!, title: params.target.title } };
+      return {
+        type: "reopen",
+        target: { ...params.target, id: model.target?.id ?? params.target.id },
+      };
     case "閉じる":
       return { type: "cancel" };
     case "要求を送る":
       return { type: "confirm" };
     case "応答が届く":
-      return model.kind === "閉じ中" || (model.kind !== "確かめ中" && params.modalAvailable)
-        ? { type: "closed", worktree: params.worktree }
+      return model.kind === "実行中"
+        ? { type: "finished", worktree: params.worktree }
         : { type: "checked", summary: params.summary, modalAvailable: params.modalAvailable };
     case "失敗が届く":
       return { type: "failed", status: params.status, message: params.message };
@@ -248,7 +253,7 @@ function eventFor(name: EventName, model: Model, params: Params): CloseFlowEvent
   }
 }
 
-function realState(model: Model): CloseFlowState<CloseTarget> {
+function realState(model: Model): EndFlowState<EndTarget> {
   switch (model.kind) {
     case "待機":
       return { kind: "idle", next: model.next };
@@ -261,11 +266,35 @@ function realState(model: Model): CloseFlowState<CloseTarget> {
         summary: model.summary!,
         next: model.next,
       };
-    case "閉じ中":
-      return { kind: "closing", target: model.target!, request: model.request!, next: model.next };
+    case "実行中":
+      return {
+        kind: "executing",
+        target: model.target!,
+        request: model.request!,
+        next: model.next,
+      };
   }
 }
 
+function modelOf(kind: Kind, target: EndTarget, summary: RemainingSummary): Model {
+  switch (kind) {
+    case "待機":
+      return { kind, target: null, summary: null, request: null, next: 1 };
+    case "確かめ中":
+      return { kind, target, summary: null, request: 1, next: 2 };
+    case "確認中":
+      return { kind, target, summary, request: null, next: 2 };
+    case "実行中":
+      return { kind, target, summary: null, request: 1, next: 2 };
+  }
+}
+
+const operationArb = fc.constantFrom<EndOperation>("complete", "withdraw");
+const targetArb = fc.record({
+  id: fc.constantFrom("c1", "c2"),
+  title: fc.constantFrom("在庫の設計", "予約 API の壁打ち"),
+  operation: operationArb,
+});
 const runStates = fc.constantFrom<RunState>(
   "idle",
   "working",
@@ -276,8 +305,11 @@ const runStates = fc.constantFrom<RunState>(
 );
 const remainingKinds = ["ai", "uncommitted", "unpushed", "stock", "threads"] as const;
 type RemainingKind = (typeof remainingKinds)[number];
-const failedCheck = fc.record({ ok: fc.constant(false as const), error: fc.constant("打ち切り") });
-const summaryOf = (kept: readonly RemainingKind[]): fc.Arbitrary<ClosingSummary> => {
+const failedCheck = fc.record({
+  ok: fc.constant(false as const),
+  error: fc.constant("確かめられませんでした"),
+});
+const summaryOf = (kept: readonly RemainingKind[]): fc.Arbitrary<RemainingSummary> => {
   const has = (kind: RemainingKind) => kept.includes(kind);
   return fc.record({
     runState: has("ai")
@@ -340,41 +372,51 @@ const summaryOf = (kept: readonly RemainingKind[]): fc.Arbitrary<ClosingSummary>
     git: fc.boolean(),
   });
 };
-const summaries: fc.Arbitrary<ClosingSummary> = fc
+const summaries: fc.Arbitrary<RemainingSummary> = fc
   .oneof(
     { arbitrary: fc.constant<RemainingKind[]>([]), weight: 1 },
     { arbitrary: fc.constantFrom(...remainingKinds).map((kind) => [kind]), weight: 3 },
     { arbitrary: fc.subarray([...remainingKinds]), weight: 1 },
   )
   .chain(summaryOf);
-const targets = fc.record({
-  id: fc.constantFrom("c1", "c2", "c3"),
-  title: fc.constantFrom("在庫の相談", "(題名なし)"),
-});
-const worktrees: fc.Arbitrary<ClosedWorktree | null> = fc.option(
+const worktreeArb: fc.Arbitrary<EndedWorktree | null> = fc.option(
   fc.record({
-    name: fc.constant("chat-1"),
-    result: fc.constantFrom("removed", "shared", "blocked", "unknown"),
-    message: fc.option(fc.constant("未コミットの変更があるため消していません")),
-    keptBranch: fc.constant(null),
+    name: fc.constantFrom("chat-1", "chat-2"),
+    result: fc.constantFrom<EndedWorktree["result"]>("removed", "shared", "blocked", "unknown"),
+    message: fc.option(fc.constant("未コミットの変更があるため消していません"), { nil: null }),
+    keptBranch: fc.option(
+      fc.record({
+        name: fc.constant("chat-1"),
+        message: fc.constantFrom(
+          "マージされていない変更があるため残しました",
+          "取り下げではブランチを残します",
+        ),
+      }),
+      { nil: null },
+    ),
   }),
+  { nil: null },
 );
-const params: fc.Arbitrary<Params> = fc.record({
-  target: targets,
+const statusArb = fc.constantFrom<number | null>(null, 404, 409, 500);
+const paramsArb = fc.record({
+  target: targetArb,
   summary: summaries,
   modalAvailable: fc.boolean(),
-  worktree: worktrees,
-  status: fc.constantFrom(409, 503, null),
-  message: fc.constantFrom("ランナーにつながりません", "会話が見つかりません。"),
+  worktree: worktreeArb,
+  status: statusArb,
+  message: fc.constantFrom("ランナーにつながりません", "会話を終了できませんでした"),
 });
-
+const unreachable = new Set(["待機|開き直す"]);
 const checkedBranches = ["残り無し", "残りあり", "モーダルを開けない"] as const;
+
 function visitedPair(model: Model, name: EventName, { summary, modalAvailable }: Params): string {
   const pair = `${model.kind}|${name}`;
   if (pair !== "確かめ中|応答が届く") return pair;
-  if (!remains(summary)) return `${pair}|残り無し`;
+  if (!hasRemaining(summary)) return `${pair}|残り無し`;
   return `${pair}|${modalAvailable ? "残りあり" : "モーダルを開けない"}`;
 }
+
+type Real = { state: EndFlowState<EndTarget> };
 
 class EventCommand implements fc.Command<Model, Real> {
   private readonly name: EventName;
@@ -391,14 +433,8 @@ class EventCommand implements fc.Command<Model, Real> {
   run(model: Model, real: Real): void {
     const event = eventFor(this.name, model, this.params);
     const expected = table[this.name](model, this.params);
-    const actual = stepCloseFlow(real.state, event);
+    const actual = stepEndFlow(real.state, event);
     expect(actual).toEqual({ state: realState(expected.model), effects: expected.effects });
-    for (const effect of actual.effects) {
-      if (effect.kind === "finish")
-        expect(closedMessage(effect.target.title, effect.worktree)).toBe(
-          closedNotice(model.target!.title, this.params.worktree),
-        );
-    }
     this.visited.add(visitedPair(model, this.name, this.params));
     Object.assign(model, expected.model);
     real.state = actual.state;
@@ -408,29 +444,18 @@ class EventCommand implements fc.Command<Model, Real> {
   }
 }
 
-function startingModel(kind: Kind, setup: Params): Model {
-  switch (kind) {
-    case "待機":
-      return { kind, target: null, summary: null, request: null, next: 1 };
-    case "確認中":
-      return { kind, target: setup.target, summary: setup.summary, request: null, next: 3 };
-    default:
-      return { kind, target: setup.target, summary: null, request: 2, next: 3 };
-  }
-}
-
-it("閉じる前の確認の遷移は、状態機械の表のすべての組で表の結果を返す", () => {
+it("完了・取り下げの確認の遷移は、状態機械の表のすべての組で表の結果を返す", () => {
   const visited = new Set<string>();
   const commands = eventNames.map((name) =>
-    params.map((value) => new EventCommand(name, value, visited)),
+    paramsArb.map((value) => new EventCommand(name, value, visited)),
   );
   fc.assert(
     fc.property(
       fc.constantFrom(...kinds),
-      params,
+      paramsArb,
       fc.commands(commands, { maxCommands: 20 }),
       (kind, setup, sequence) => {
-        const model = startingModel(kind, setup);
+        const model = modelOf(kind, setup.target, setup.summary);
         fc.modelRun(() => ({ model, real: { state: realState(model) } }), sequence);
       },
     ),

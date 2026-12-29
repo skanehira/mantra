@@ -9,9 +9,12 @@ import {
   openMigratedDatabase,
   removeTempHome,
 } from "../../../../shared/db/test-helpers";
-import { closeWithdrawalKeyPrefix, retiredUsageTimerKey } from "../../../../shared/ipc";
+import { endWithdrawalKeyPrefix, retiredUsageTimerKey } from "../../../../shared/ipc";
 import { FakeGit } from "../../../../test/fake-git";
-import { cleanupConsumedConversations } from "./cleanup-conversations";
+import {
+  cleanupConsumedConversations,
+  selectCleanupConversationIds,
+} from "./cleanup-conversations";
 import { startCleanupSchedule } from "../usecase/cleanup-schedule";
 import type { Clock } from "../domain/clock";
 
@@ -67,22 +70,29 @@ function conversation(
     title?: string;
   } = {},
 ) {
+  const kind = values.kind ?? "chat";
+  const closedAt =
+    values.closedAt === undefined ? (kind === "thread" ? 100 : null) : values.closedAt;
+  const stage =
+    kind === "chat" ? (values.stage ?? (values.closedAt === null ? null : "done")) : null;
   sqlite
     .prepare(
       `INSERT INTO conversations
-         (id, project_id, kind, parent_conversation_id, title, cwd, worktree_id, run_state, last_seq, closed_at, stage)
-       VALUES (?, 'p', ?, ?, ?, ?, ?, 'idle', ?, ?, ?)`,
+         (id, project_id, kind, parent_conversation_id, title, cwd, worktree_id, run_state, last_seq, closed_at, stage, stage_changed_at, stage_manual)
+       VALUES (?, 'p', ?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
-      values.kind ?? "chat",
+      kind,
       values.parent ?? null,
       values.title ?? `会話 ${id}`,
       values.cwd ?? "/p",
       values.worktreeId ?? null,
       values.lastSeq ?? 1,
-      values.closedAt === undefined ? 100 : values.closedAt,
-      values.stage ?? null,
+      closedAt,
+      stage,
+      stage === null ? null : (values.closedAt ?? 100),
+      stage === null ? 0 : 1,
     );
 }
 
@@ -240,9 +250,9 @@ describe("過去の会話の削除", () => {
           "INSERT INTO settings (key, value) VALUES (?, '{}'), (?, '1'), (?, '{}'), (?, '1')",
         )
         .run(
-          closeWithdrawalKeyPrefix + "a",
+          endWithdrawalKeyPrefix + "a",
           retiredUsageTimerKey("a"),
-          closeWithdrawalKeyPrefix + "b",
+          endWithdrawalKeyPrefix + "b",
           retiredUsageTimerKey("b"),
         );
       sqlite
@@ -293,12 +303,12 @@ describe("過去の会話の削除", () => {
         sqlite
           .prepare("SELECT key FROM settings WHERE key IN (?, ?, ?, ?) ORDER BY key")
           .all(
-            closeWithdrawalKeyPrefix + "a",
+            endWithdrawalKeyPrefix + "a",
             retiredUsageTimerKey("a"),
-            closeWithdrawalKeyPrefix + "b",
+            endWithdrawalKeyPrefix + "b",
             retiredUsageTimerKey("b"),
           ),
-      ).toEqual([{ key: closeWithdrawalKeyPrefix + "b" }, { key: retiredUsageTimerKey("b") }]);
+      ).toEqual([{ key: endWithdrawalKeyPrefix + "b" }, { key: retiredUsageTimerKey("b") }]);
       expect(
         sqlite.prepare("SELECT 1 FROM lesson_scans WHERE conversation_id = 'a'").get(),
       ).toBeUndefined();
@@ -313,7 +323,7 @@ describe("過去の会話の削除", () => {
     }
   });
 
-  it("教訓の抽出がまだの会話、未消費の教訓がある会話、閉じていない会話は削除しない", () => {
+  it("教訓の抽出がまだの会話、未消費の教訓がある会話、終了していない会話と取り下げの会話は削除しない", () => {
     const f = fixture();
     try {
       const { sqlite } = f;
@@ -328,7 +338,7 @@ describe("過去の会話の削除", () => {
       scan(sqlite, "not-consumed");
       candidate(sqlite, "c-ready", "not-consumed", { lessonId: "ready-lesson", flagged: true });
       conversation(sqlite, "open", { closedAt: null, lastSeq: 0 });
-      conversation(sqlite, "done-open", { closedAt: null, lastSeq: 0, stage: "done" });
+      conversation(sqlite, "withdrawn", { closedAt: null, lastSeq: 0, stage: "withdrawn" });
       lesson(sqlite, "applied", { appliedAt: 50 });
       conversation(sqlite, "consumed");
       scan(sqlite, "consumed");
@@ -462,6 +472,23 @@ describe("過去の会話の削除", () => {
     } finally {
       f.close();
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("削除の対象に選ばれた会話が削除の直前に応答に戻されていたら削除しない", () => {
+    const f = fixture();
+    try {
+      const { sqlite } = f;
+      conversation(sqlite, "a");
+      scan(sqlite, "a");
+      candidate(sqlite, "ca", "a", { discardReason: "duplicate" });
+      expect(selectCleanupConversationIds(sqlite)).toEqual(["a"]);
+      sqlite.prepare("UPDATE conversations SET stage='reply', stage_manual=0 WHERE id='a'").run();
+      expect(f.cleanup()).toEqual({ deleted: [] });
+      expect(f.notices).toEqual([]);
+      expect(sqlite.prepare("SELECT id FROM conversations").all()).toEqual([{ id: "a" }]);
+    } finally {
+      f.close();
     }
   });
 

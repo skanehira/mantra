@@ -66,7 +66,7 @@ function taskView(overrides: Partial<ScheduleTaskView> = {}): ScheduleTaskView {
       projectName: "shop-api",
       conversationTitle: "デプロイの確認",
       conversationExists: true,
-      conversationClosed: false,
+      conversationEnded: false,
       projectRemoved: false,
     },
     agent: null,
@@ -220,7 +220,7 @@ describe("PC の定期タスクの一覧", () => {
           id: "late",
           title: "遅いタスク",
           nextRunAt: NOW + 3 * 3600_000,
-          lastError: "配達先の会話が閉じています",
+          lastError: "配達先の会話が終了しています",
         }),
         taskView({ id: "paused", title: "一時停止", status: "paused", nextRunAt: null }),
         taskView({ id: "ended", title: "終了", status: "ended", nextRunAt: null }),
@@ -741,7 +741,7 @@ describe("PC の定期タスクの詳細", () => {
       status: "paused",
       timing: { kind: "once", at: "2026-12-27T09:00:00+09:00" },
       nextRunAt: null,
-      lastError: "配達先の会話が閉じています",
+      lastError: "配達先の会話が終了しています",
     });
     const patch = vi.fn(async () => taskView({ status: "active", revision: 4 }));
     renderDetail({ api: apiMock({ get: vi.fn(async () => failed), patch }) });
@@ -823,11 +823,11 @@ describe("PC の定期タスクの詳細", () => {
     const closed = taskView({
       target: {
         ...taskView().target,
-        conversationClosed: true,
+        conversationEnded: true,
       },
     });
     renderDetail({ api: apiMock({ get: vi.fn(async () => closed) }) });
-    expect(await screen.findByText("配達先の会話が閉じています。")).toBeInTheDocument();
+    expect(await screen.findByText("配達先の会話が終了しています。")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "今すぐ実行" })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -835,11 +835,11 @@ describe("PC の定期タスクの詳細", () => {
   });
 
   it("配達できない理由を出し、配達先を変えずに保存できる", async () => {
-    const failed = taskView({ lastError: "配達先の会話が閉じています" });
+    const failed = taskView({ lastError: "配達先の会話が終了しています" });
     const patch = vi.fn(async () => taskView({ revision: 4, title: "新しい題名" }));
     renderDetail({ api: apiMock({ get: vi.fn(async () => failed), patch }) });
     expect(
-      await screen.findByText("配達できません: 配達先の会話が閉じています"),
+      await screen.findByText("配達できません: 配達先の会話が終了しています"),
     ).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("定期タスクの名前"), {
       target: { value: "新しい題名" },
@@ -1650,7 +1650,7 @@ describe("エージェント・API プロバイダー・モデルの欄", () => 
     projectName: "shop-api",
     conversationTitle: null,
     conversationExists: false,
-    conversationClosed: false,
+    conversationEnded: false,
     projectRemoved: false,
   };
   const modelCandidates = async (agent: Agent, apiProvider?: ApiProvider): Promise<AgentModels> => {
@@ -2083,7 +2083,7 @@ describe("編集の欄の組の値と送る内容", () => {
     projectName: "shop-api",
     conversationTitle: null,
     conversationExists: false,
-    conversationClosed: false,
+    conversationEnded: false,
     projectRemoved: false,
   };
 

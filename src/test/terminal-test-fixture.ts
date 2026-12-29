@@ -87,7 +87,7 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
     },
     removeWorktree() {
       return removeClosedWorktree(
-        { kind: "deleted", conversationId: "none", worktreeId: "w", background: false },
+        { kind: "delete", conversationId: "none", worktreeId: "w", background: false },
         f.worktreeDeps,
       );
     },

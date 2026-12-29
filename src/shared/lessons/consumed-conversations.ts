@@ -1,12 +1,22 @@
 import type { LessonFields } from "../api/lessons";
+import {
+  decideConversationStage,
+  isCompletedStage,
+  type ConversationStage,
+  type StagePullRequest,
+} from "../activity/stage";
 import { lessonStatus, type LessonProposal } from "./status";
 
 export type CleanupConversation = {
   id: string;
   kind: "chat" | "thread";
   parentConversationId: string | null;
+  stage: ConversationStage | null;
+  stageChangedAt: number | null;
+  stageManual: boolean;
   closedAt: number | null;
   lastSeq: number;
+  pullRequests: readonly StagePullRequest[];
 };
 
 export type CleanupScan = { conversationId: string; throughSeq: number };
@@ -112,15 +122,30 @@ function createJudgment(input: ConsumedConversationInput) {
   const extracted = (conversation: CleanupConversation) =>
     conversation.lastSeq === 0 ||
     (scans.has(conversation.id) && scans.get(conversation.id)! >= conversation.lastSeq);
-  const closed = (conversation: CleanupConversation) =>
-    conversation.kind === "chat"
-      ? conversation.closedAt !== null
-      : conversation.closedAt !== null ||
-        (conversation.parentConversationId !== null &&
-          (conversations.get(conversation.parentConversationId)?.closedAt ?? null) !== null);
+  const completedChat = (conversation: CleanupConversation) =>
+    isCompletedStage(
+      decideConversationStage({
+        conversation: {
+          kind: conversation.kind,
+          stage: conversation.stage,
+          stageChangedAt: conversation.stageChangedAt,
+          stageManual: conversation.stageManual,
+        },
+        pullRequests: conversation.pullRequests,
+      }).stage,
+    );
+  const completed = (conversation: CleanupConversation) => {
+    if (conversation.kind === "chat") return completedChat(conversation);
+    if (conversation.closedAt !== null) return true;
+    const parent =
+      conversation.parentConversationId === null
+        ? undefined
+        : conversations.get(conversation.parentConversationId);
+    return parent !== undefined && completedChat(parent);
+  };
   const eligible = (conversation: CleanupConversation) =>
-    closed(conversation) && extracted(conversation) && consumed(conversation.id);
-  return { closed, extracted, consumed, eligible };
+    completed(conversation) && extracted(conversation) && consumed(conversation.id);
+  return { completed, extracted, consumed, eligible };
 }
 
 export function selectConsumedConversations(input: ConsumedConversationInput): string[] {
@@ -149,11 +174,11 @@ export function selectConsumedConversations(input: ConsumedConversationInput): s
 }
 
 export function selectUnconsumedConversations(input: ConsumedConversationInput): string[] {
-  const { closed, extracted, consumed } = createJudgment(input);
+  const { completed, extracted, consumed } = createJudgment(input);
   return input.conversations
     .filter(
       (conversation) =>
-        closed(conversation) && !(extracted(conversation) && consumed(conversation.id)),
+        completed(conversation) && !(extracted(conversation) && consumed(conversation.id)),
     )
     .map((conversation) => conversation.id)
     .sort();

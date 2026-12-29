@@ -1,13 +1,13 @@
 import { expect, test } from "@playwright/test";
 import type { Snapshot } from "../src/front/lib/conversation/types";
-import type { ClosingSummary } from "../src/shared/lifecycle";
+import type { RemainingSummary } from "../src/shared/lifecycle";
 import { capture } from "./evidence";
 import { replaceSearchText } from "./ime";
 import { forwardInboxSubscription } from "./fixture-socket";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
-test("残りのある会話で閉じる前の確認を n でやめて指示を書き、検索からスレッドの記録を開く", async ({
+test("残りのある会話で取り下げ前の確認を n でやめて指示を書き、検索からスレッドの記録を開く", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -37,6 +37,7 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
       lastReadSeq: 0,
       lastPosition: null,
       closedAt: null,
+      ended: false,
     },
     draft: null,
     queue: [],
@@ -56,10 +57,10 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
     id: "c1",
     title: snapshot.conversation.title,
     runState: "idle",
-    closedAt: null,
+    stage: "reply",
     lastActivityAt: now - 30_000,
   };
-  const summary: ClosingSummary = {
+  const summary: RemainingSummary = {
     runState: "idle",
     git: true,
     remaining: {
@@ -120,14 +121,14 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
                 ...chat,
                 id: "closed",
                 title: "決済フローの相談",
-                closedAt: now - 180_000,
+                stage: "done",
                 lastActivityAt: now - 180_000,
                 threads: [],
               },
             ],
           },
         });
-      if (path === "/api/conversations/c1/closing-summary") return route.fulfill({ json: summary });
+      if (path === "/api/conversations/c1/remaining") return route.fulfill({ json: summary });
       if (path === "/api/conversations/c1/read") return route.fulfill({ status: 204 });
       if (path === "/api/conversations/t1/read") return route.fulfill({ status: 204 });
       if (path === "/api/conversations/c1") return route.fulfill({ json: snapshot });
@@ -190,15 +191,15 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
   await capture(page, "会話の表示（API fixture）");
   await page.keyboard.press("Space");
   await page.keyboard.press("z");
-  const confirm = page.getByRole("dialog", { name: "会話を閉じますか?" });
+  const confirm = page.getByRole("dialog", { name: "会話を取り下げますか?" });
   await expect(confirm).toBeVisible();
-  await capture(page, "残っているものを並べた閉じる前の確認");
+  await capture(page, "残っているものを並べた取り下げ前の確認");
   await page.keyboard.press("n");
   await expect(confirm).toHaveCount(0);
   await page.keyboard.press("i");
   const prompt = page.getByRole("textbox", { name: "指示", exact: true });
   await expect(prompt).toBeVisible();
-  await capture(page, "閉じずに会話へ戻り、指示の入力欄を開いた状態");
+  await capture(page, "取り下げずに会話へ戻り、指示の入力欄を開いた状態");
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(prompt).toHaveCount(0);

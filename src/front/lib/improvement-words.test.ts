@@ -469,7 +469,7 @@ describe("引用とファイル全体とコメントの言葉", () => {
     expect(commentEmptyHint).toBe("コメントを書くと送れる");
     expect(rejectEmptyHint).toBe("理由を書くと却下できる");
     expect(emptyMessage()).toBe(
-      "閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。",
+      "完了した会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。",
     );
     expect(conflictResolvedTitle).toBe("コンフリクトを自動で直して提案しなおしました");
     expect(conflictResolvedDescription).toBe(

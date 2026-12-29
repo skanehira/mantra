@@ -571,11 +571,15 @@ describe("AI が新しい会話を作る", () => {
   it("元の会話が閉じている、作業中でない、またはプロジェクトの登録が解除されているときは作らない", async () => {
     const first = await setup();
     const closed = await first.sourceConversation();
-    first.database.sqlite.prepare("UPDATE conversations SET closed_at=700 WHERE id=?").run(closed);
+    first.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage='done', stage_changed_at=700, stage_manual=1 WHERE id=?",
+      )
+      .run(closed);
     const fromClosed = await first.create(closed);
     expect(fromClosed).toEqual({
       isError: true,
-      text: "閉じた会話では新しい会話を作れません。",
+      text: "終了した会話では新しい会話を作れません。",
     });
 
     const stoppedSource = await first.sourceConversation();
@@ -1011,7 +1015,7 @@ describe("AI が新しい会話を作る", () => {
     });
   });
 
-  it("list_created_conversations は作った残っている会話の id・題名・工程・実行の状態・閉じているかを、作った順に返す", async () => {
+  it("list_created_conversations は作った残っている会話の id・題名・工程・実行の状態・終了しているかを、作った順に返す", async () => {
     const f = await setup();
     const sourceId = await f.sourceConversation();
     const first = JSON.parse(
@@ -1044,15 +1048,19 @@ describe("AI が新しい会話を作る", () => {
       ) as { conversations: unknown[] };
     expect(await listed()).toEqual({
       conversations: [
-        { id: first, title: "#12 予約", stage: "done", run_state: "working", closed: false },
-        { id: second, title: "#13 取消", stage: "implement", run_state: "working", closed: false },
+        { id: first, title: "#12 予約", stage: "done", run_state: "working", ended: true },
+        { id: second, title: "#13 取消", stage: "implement", run_state: "working", ended: false },
       ],
     });
-    f.database.sqlite.prepare("UPDATE conversations SET closed_at=400 WHERE id=?").run(second);
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage='done', stage_changed_at=400, stage_manual=1 WHERE id=?",
+      )
+      .run(second);
     f.database.sqlite.prepare("DELETE FROM conversations WHERE id=?").run(first);
     expect(await listed()).toEqual({
       conversations: [
-        { id: second, title: "#13 取消", stage: "implement", run_state: "working", closed: true },
+        { id: second, title: "#13 取消", stage: "done", run_state: "working", ended: true },
       ],
     });
   });

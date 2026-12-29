@@ -1000,7 +1000,7 @@ const mergeConvLines = (state) => {
 };
 const at = (id) => CONV.findIndex((l) => l.id === id);
 /* ほかの会話の見本。題名に合う短いやりとりだけを持つ */
-/* 見本では、shop-api の 3 つ目の会話を最初から閉じた会話にしておく */
+/* 見本では、shop-api の 3 つ目の会話を最初から取り下げの会話にしておく */
 const convKey = (pid, n) => `conv-${pid}--${n}`;
 const CLOSED0 = [convKey("shop-api", 2)];
 const RESUME_CLI = [
@@ -1119,9 +1119,9 @@ const LIST = [
   { sect: "作業中", project: "booking-web", title: "予約の変更画面を作る", why: "設計レビュー 1時間24分 · Read(docs/reserve.md)", ago: "30秒前", go: { s: "conv", project: "booking-web", conv: 3 } },
   /* マージ承認: 証跡を確かめて開発者がマージを承認する会話。状況の欄に作業時間を出す (merge-approval.md) */
   { sect: "マージ承認", project: "shop-api", title: "通知メールの文面を整える", why: "マージ承認 3分", ago: "3分前", go: { s: "conv", project: "shop-api", conv: 10 } },
-  /* 完了: 完了・設計完了・閉じた会話を完了の時刻の新しい順に並べる。作業にかかった時間と、残した PR の段階を出す (inbox.md「完了のカードの作業にかかった時間」) */
+  /* 完了: 完了・設計完了・取り下げの会話を完了の時刻の新しい順に並べる。作業にかかった時間と、残した PR の段階を出す (inbox.md「完了のカードの作業にかかった時間」) */
   { sect: "完了", project: "shop-api", title: "決済の二重確定を直す", why: "完了 作業 45分", ago: "45分前", go: { s: "conv", project: "shop-api", conv: 11 } },
-  { sect: "完了", project: "booking-web", title: "予約 API の利用量を制限する", why: "閉じた 作業 1時間10分", pr: "PR を残して閉じた会話 · PR #127 · レビュー依頼中", ago: "1時間前", go: { s: "conv", project: "booking-web", conv: 12 } },
+  { sect: "完了", project: "booking-web", title: "予約 API の利用量を制限する", why: "取り下げ 作業 1時間10分", pr: "PR を残して取り下げの会話 · PR #127 · レビュー依頼中", ago: "1時間前", go: { s: "conv", project: "booking-web", conv: 12 } },
 ];
 /* 最後の更新が新しい順に並べるための、経過の分数 (小さいほど新しい) */
 const updatedMinutes = (ago) => {
@@ -1168,11 +1168,11 @@ const BOARD_REST = [
   { col: "ペンディング", project: "shop-api", title: "在庫の引き当ての相談を続ける", l2: "ペンディング", ago: "2時間前", showAgo: true, tone: "idle", go: { s: "conv", project: "shop-api", conv: 8 }, change: "status-pending:ペンディングのカラム" },
   /* open の PR がある会話を手動でペンディングにすると、PR のカラムではなくペンディングのカラムに置き、PR の段階の行を補足に残す */
   { col: "ペンディング", project: "booking-web", title: "空き枠の表示の調査", l2: "ペンディング", l3: "PR #138 · 変更の依頼あり", ago: "1日前", showAgo: true, tone: "idle", go: { s: "conv", project: "booking-web", conv: 8 } },
-  /* 完了のカラム: カードには「閉じた」「設計完了」「完了」と作業にかかった時間を出す (inbox.md「完了のカードの作業にかかった時間」) */
+  /* 完了のカラム: カードには「取り下げ」「設計完了」「完了」と作業にかかった時間を出す (inbox.md「完了のカードの作業にかかった時間」) */
   { col: "完了", project: "shop-api", title: "決済の二重確定を直す", l2: "完了 作業 45分", ago: "45分", go: { s: "conv", project: "shop-api", conv: 2 } },
   { col: "完了", project: "notes-cli", title: "検索に正規表現を使えるようにする", l2: "完了 作業 2時間30分", ago: "2時間30分", go: { s: "conv", project: "notes-cli", conv: 1 } },
-  /* PR を残したまま閉じた会話は完了のカラムに置き、PR の段階の行と「PR を残して閉じた会話」を補足に出す (inbox.md「カードの中身」) */
-  { col: "完了", project: "booking-web", title: "予約 API の利用量を制限する", l2: "閉じた 作業 1時間10分", l3: "PR #127 · レビュー依頼中\nPR を残して閉じた会話", ago: "1時間10分", go: { s: "conv", project: "booking-web", conv: 7 } },
+  /* PR を残したまま取り下げの会話は完了のカラムに置き、PR の段階の行と「PR を残して取り下げの会話」を補足に出す (inbox.md「カードの中身」) */
+  { col: "完了", project: "booking-web", title: "予約 API の利用量を制限する", l2: "取り下げ 作業 1時間10分", l3: "PR #127 · レビュー依頼中\nPR を残して取り下げの会話", ago: "1時間10分", go: { s: "conv", project: "booking-web", conv: 7 } },
 ];
 const card = (x) => ({ k: "card", ...x, cols: [x.title, x.l2, x.l3 || "", x.project] });
 /* プロジェクトの札の色。実際のアプリでは、登録した順に決まった色の並びから割り当てる */
@@ -1198,9 +1198,9 @@ const boardLines = (seen, hidden = [], waiting = null, only = null) => {
         : x
       : x;
     return card({ ...y, l3: waits ? WAITING_WHY[waiting] : y.l3, note: waits || y.alert === true, alert: (waits && waiting === "unresponsive") || y.alert === true, tone: y.tone || toneOf(y.col), tool: !!y.tool && !waits });
-    /* 閉じた会話は、閉じた後の工程が PR・実装・完了なら完了のカラムに残す。PR を残したまま閉じた会話は、PR の段階の行と「PR を残して閉じた会話」を補足に出す */
+    /* 取り下げの会話は、工程によらず完了のカラムに残す。PR を残したまま取り下げの会話は、PR の段階の行と「PR を残して取り下げの会話」を補足に出す */
   }).filter((c) => (!only || c.project === only) && (c.col === "完了" || !hidden.includes(goKey(c.go))));
-  /* カラムの中は、会話を作った時刻の新しい順 (見本の順のまま)。要対応だけは、判断待ちと指示待ちを混ぜて最後の更新が新しい順にする (inbox.md「並びと経過」)。未読は並びに使わない。完了は閉じた順のまま */
+  /* カラムの中は、会話を作った時刻の新しい順 (見本の順のまま)。要対応だけは、判断待ちと指示待ちを混ぜて最後の更新が新しい順にする (inbox.md「並びと経過」)。未読は並びに使わない。完了は完了の時刻の順のまま */
   const sorted = [...urgent, ...rest].map((c, n) => ({ c, n })).sort((a, b) => (a.c.col === b.c.col && a.c.col === "要対応" ? updatedMinutes(a.c.ago) - updatedMinutes(b.c.ago) : 0) || a.n - b.n).map((x) => x.c);
   /* プロジェクトで絞ったボードでは、どのカードも同じプロジェクトなので名札を出さない */
   const cards = sorted.map((c) => (only ? { ...c, noTag: true } : c));
@@ -1891,7 +1891,7 @@ function ImpConvPage({ open, states = {}, none = false, round = null, demo = {},
           ) : (
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <p className={"min-w-0 flex-1 text-[13px] " + (propsStopped ? "text-ink" : "text-muted")}>{propsStopped ? "改善を止めています。件数を入れると、その件数だけまとめます" : "毎日 04:00 と、会話を閉じたときに教訓をまとめます"}</p>
+                <p className={"min-w-0 flex-1 text-[13px] " + (propsStopped ? "text-ink" : "text-muted")}>{propsStopped ? "改善を止めています。件数を入れると、その件数だけまとめます" : "毎日 04:00 と、会話が完了したときに教訓をまとめます"}</p>
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="flex items-center gap-2 text-[13px] text-muted">
                     拾う会話の件数
@@ -1947,7 +1947,7 @@ function ImpConvPage({ open, states = {}, none = false, round = null, demo = {},
         {proposals.length === 0 ? (
           <div className="px-4 py-6 text-center">
             <p className="text-[15px] font-bold">反映していない改善案はありません</p>
-            <p className="mt-2 text-[13px] text-muted">閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。</p>
+            <p className="mt-2 text-[13px] text-muted">完了した会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。</p>
           </div>
         ) : null}
 
@@ -2377,7 +2377,7 @@ const TASK_DETAIL = [
 ];
 /* ヘルプの名前の桁 (buffer-ui.md「ヘルプの中身」)。:map <キー> <名前> で使う動作の名前。固定のキーとコマンドは — */
 const HELP_NAME_BY_DESC = { "開く・選ぶ": "open", "その番号の操作を実行する (例: 2 Enter)": "open", "送る": "prompt.submit", "その選択肢で答える": "open" };
-const HELP_NAME_BY_KEY = { "-": "back", "Ctrl+l / Ctrl+h": "view.next / view.prev", "Ctrl+o": "jump.back", "Ctrl+h": "view.prev", "Space h": "home", "Space n": "conversation.new", "Space z": "conversation.close",
+const HELP_NAME_BY_KEY = { "-": "back", "Ctrl+l / Ctrl+h": "view.next / view.prev", "Ctrl+o": "jump.back", "Ctrl+h": "view.prev", "Space h": "home", "Space n": "conversation.new", "Space z": "conversation.withdraw",
   "Ctrl+w h / l": "win.left / win.right", "Ctrl+w j / k": "win.down / win.up", "Ctrl+w c / q": "win.close", "Ctrl+w i": "prompt.image.focus", "Space w": "workspace.select", "Space p": "switcher.open", "Space m": "tree.toggle", "q": "right.close", "i": "prompt.open", "Ctrl+Enter / Alt+Enter": "prompt.interrupt", "Space x": "agent.stop",
   "Space q": "stock.question", "Space c": "stock.instruct", "Space l": "stock.list", "cc / dd": "item.edit / item.delete", "u": "item.undo", "]c / [c": "mark.next / mark.prev", "Space s a": "stock.send.all",
   "Space r": "thread.list", "Space a": "subagent.list", "Space t": "timeline.open", "Space e": "files.tree", "Space /": "files.grep", "Space f": "search.open",
@@ -2464,7 +2464,7 @@ const HELP = [
   { k: "head", t: "開く・戻る" },
   hk("go", "カーソルの下のリンクを開く", "会話・スレッド・サブエージェント・Markdown ファイル", "link.open"),
   hk("Enter", "開く・選ぶ (ボードでマークがあるときは移動)", "どこでも", "open"), hk("番号 + Enter", "その番号の操作を実行する (例: 2 Enter)", "操作の一覧がある画面"), hk("-", "1 つ前の画面へ戻る"),
-  hk("Ctrl+o", "飛ぶ前の位置へ戻る", "会話"), hk("Space h", "一覧を開く"), hk("Space p", "切り替えの窓を開く"), hk("Space n", "会話を始める"), hk("Space z", "会話を締めくくる", "会話"),
+  hk("Ctrl+o", "飛ぶ前の位置へ戻る", "会話"), hk("Space h", "一覧を開く"), hk("Space p", "切り替えの窓を開く"), hk("Space n", "会話を始める"), hk("Space z", "会話を取り下げる", "会話"),
   { k: "head", t: "設定と左のツリー" },
   hk("Tab / Shift+Tab", "次 / 前の操作先へ", "設定と左のツリー", "—"),
   hk("j / k、↓ / ↑", "次 / 前の項目へ", "設定と左のツリー", "—"),
@@ -2963,7 +2963,7 @@ const WHICH = [
   ["r", "スレッド"], ["a", "サブエージェント"], ["j", "実行中のコマンド"], ["t", "タイムライン", "timeline.open"],
   ["e", "ファイル"], ["/", "中身を検索"], ["f", "会話を検索"],
   ["n", "会話を始める", "conversation.new"],
-  ["z", "会話を締めくくる"], [",", "会話の設定"], ["k", "worktree"],
+  ["z", "会話を取り下げる"], [",", "会話の設定"], ["k", "worktree"],
   ["g", "ターミナル", "terminal.open"], ["h", "一覧", "home"], ["u", "通知", null, "0:通知を開くキー"],
   ["w", "ワークスペースを選ぶ", "workspace.select"],
   ["p", "切り替えの窓", "switcher.open", "switch:開くキー"],
@@ -4214,7 +4214,7 @@ const Hint = ({ items }) => <span className="truncate min-w-0">{items.map(([k, d
 const DRAFT = {};
 /* 質問と指示の入力欄の書きかけ (文と画像)。印の付いた箇所ごとに、閉じても残す */
 const STOCK_DRAFT = {};
-const CONFIRM = { approve: "設計を承認して、実装へ進めますか?", close: "この会話を閉じますか?", rmworktree: "この worktree を消しますか?", restore: "バックアップから復元しますか?", unregister: "このプロジェクトの登録を解除しますか?" };
+const CONFIRM = { approve: "設計を承認して、実装へ進めますか?", close: "この会話を取り下げますか?", rmworktree: "この worktree を消しますか?", restore: "バックアップから復元しますか?", unregister: "このプロジェクトの登録を解除しますか?" };
 const KIND = { プロンプト: "会話に送る", 質問: "質問", 指示: "指示", 確定事項: "確定事項", 差し戻し: "差し戻しの指摘", 預けた指示の編集: "預けた指示を直す", スレッドへの返信: "スレッドへの返信", 項目: "項目を書く", 回答: "Q2 への回答", パス: "プロジェクトのパス", 却下の理由: "却下の理由", コメント: "コメント" };
 const kindLabel = (input) => !input ? "" : input.kind === "回答" ? `Q${Number(input.q) + 1} への回答` : KIND[input.kind];
 const TABLES = new Set(["project", "help", "settings", "usage", "search", "grep", "404", "offline", "loading", "improvements", "improvements-progress"]);
@@ -4622,7 +4622,7 @@ function ResumePicker({ projects, state, setState, closed, gone, onClose, onOpen
               {rows.map((row, index) => {
                 const key = row.go ? convKey(row.go.project, row.go.conv) : row.project;
                 const activity = row.go && LIST.find((item) => goKey(item.go) === key);
-                const status = closed.includes(key) ? "閉じた" : activity?.sect || "指示待ち";
+                const status = closed.includes(key) ? "取り下げ" : activity?.sect || "指示待ち";
                 const meta = row.source ? [row.source, row.elapsed] : ["Mantra", status, activity?.ago || "3日前"];
                 return (
                   <div key={key} id={`resume-candidate-${index}`} role="option" aria-selected={index === picked}
@@ -5067,7 +5067,7 @@ function Preferences({v,conf,setConf,act,back,paused,space,improvementError,setM
     part("AI の実行","新しい会話と改善処理に使います。改善処理では別の接続先での会話や差分、リポジトリのファイルも送信します。",[
       ...runRows(),row("",<button className="pr-btn" data-focus="全体の設定を使う" onClick={()=>{if(window.confirm("すべてのプロジェクトで全体の設定を使いますか？"))setConf(old=>({...old,projectAI:{エージェント:"inherit","API プロバイダー":"inherit",モデル:"inherit"}}))}}>すべてのプロジェクトで全体の設定を使う</button>,"すべてのプロジェクトで全体の設定を使う")
     ]),
-    part("改善","閉じた会話から教訓を拾い、改善案を作ります。",[
+    part("改善","完了した会話から教訓を拾い、改善案を作ります。",[
       row("改善",<div className="pr-control" data-sketch-change="improvements:改善の設定"><button className="pr-switch" role="switch" aria-checked={conf.改善==="動かす"} data-focus="改善" onClick={()=>update("改善",conf.改善==="動かす"?"止める":"動かす")}><i/>{conf.改善}</button>
         <span className="pr-secondary">毎日 04:00 (最終: 今日 04:00)</span>{improvementError&&<span role="status" className="text-wait">最後の回の失敗: 作業場所を作れませんでした (skanehira/dotfiles): リポジトリを取得できません</span>}</div>,"動かす 止める"),
       row("個人の指示のリポジトリ",text("個人の指示のリポジトリ"),conf.個人の指示のリポジトリ),
@@ -5462,7 +5462,7 @@ function PC() {
   const [termGone, setTermGone] = useKept("pc.termGone", []);
   /* ツリーのターミナルの行から開いたターミナルの場所。タブの選んだ worktree (wt) は変えない */
   const [termAt, setTermAt] = useKept("pc.termAt", null);
-  /* 会話を閉じる前の確認のモーダル ({ go, title, from, items, working })。from は dd を押したウィンドウで、会話で Space z を押したときは null (conversation-lifecycle.md「閉じる前の確認」) */
+  /* 完了・取り下げの確認のモーダル ({ go, title, from, items, working })。from は dd を押したウィンドウで、会話で Space z を押したときは null (conversation-lifecycle.md「完了・取り下げの確認」) */
   const [closeAsk, setCloseAsk] = useState(() => once("pc.closeAsk"));
   const hidden = [...closed, ...gone];
   const [savedConf, setConf] = useKept("pc.conf2", CONF0);
@@ -5674,17 +5674,17 @@ function PC() {
   ];
   const proj = PROJECTS.find((p) => p.id === project) || PROJECTS[0];
   const live = threadsHere.filter((t) => !t.done);
-  /* 閉じる前に確かめる残り。開いている会話は画面の値から、行から閉じるほかの会話は見本の値から作る。残りが無ければ確かめずに閉じる */
+  /* 完了・取り下げの前に確かめる残り。開いている会話は画面の値から、行から取り下げるほかの会話は見本の値から作る。残りが無ければ確かめずに取り下げる */
   const leftoversOf = (g) => {
     if (goKey(g) !== goKey(v)) return LEFTOVER_DEMO[goKey(g)] || [];
     const q = stockHere.filter((x) => x.kind === "質問").length, c = stockHere.length - q;
-    return [...(mine.length ? [["AI の作業", "作業中です。閉じると止めます"]] : []), ...(wt === "main" ? [] : [["未コミットの変更", "2 件 (src/order/stock.ts ほか 1 件)"]]),
-      ...(stockHere.length ? [["未送信のストック", [q ? `質問 ${q} 件` : "", c ? `指示 ${c} 件` : ""].filter(Boolean).join("、")]] : []), ...(live.length ? [["動いているスレッド", `${live.length} 件 (${live[0].q || "スレッド"}${live.length > 1 ? ` ほか ${live.length - 1} 件` : ""})。閉じると止めます`]] : [])];
+    return [...(mine.length ? [["AI の作業", "作業中です。完了にするか取り下げると止めます"]] : []), ...(wt === "main" ? [] : [["未コミットの変更", "2 件 (src/order/stock.ts ほか 1 件)"]]),
+      ...(stockHere.length ? [["未送信のストック", [q ? `質問 ${q} 件` : "", c ? `指示 ${c} 件` : ""].filter(Boolean).join("、")]] : []), ...(live.length ? [["動いているスレッド", `${live.length} 件 (${live[0].q || "スレッド"}${live.length > 1 ? ` ほか ${live.length - 1} 件` : ""})。完了にするか取り下げると止めます`]] : [])];
   };
   const closeNow = (g, title, from) => {
     const k = goKey(g); setClosed((x) => [...x.filter((y) => y !== k), k]);
     if (!from || goKey(v) === k) { setRight(null); setRstack([]); open({ s: "home" }); } else setFocus(from);
-    showMessage(`${title} を閉じました。一覧から開き直せます`);
+    showMessage(`${title} を取り下げました。一覧の完了のカラムから開けます`);
   };
   const askClose = (g, title, from) => { const items = leftoversOf(g); if (items.length) setCloseAsk({ go: g, title, from, items, working: items.some(([n]) => n === "AI の作業") }); else closeNow(g, title, from); };
   const span = (s) => `${s.line + 1}${s.line2 > s.line ? "-" + (s.line2 + 1) : ""}`;
@@ -5942,7 +5942,7 @@ function PC() {
     else if (i.kind === "却下の理由") setImpStates((m) => ({ ...m, [i.imp]: "rejected" }));
     else if (working && !now) setQueue((q) => [...q, { id: Date.now(), text: body }]);
     else {
-      /* 割り込みでは、届く前の指示を新しい指示の前に付けて一緒に届ける。閉じた会話は、続きを送ると再開する */
+      /* 割り込みでは、届く前の指示を新しい指示の前に付けて一緒に届ける。終了した会話は、続きを送ると応答に戻る */
       const held = now ? queue.map((q) => q.text) : [], back = closed.includes(goKey(v));
       setSent((x) => [...x, { key, text: [...held, body].join("\n"), images }]);
       if (back) setClosed((c) => c.filter((x) => x !== goKey(v)));
@@ -6022,7 +6022,7 @@ function PC() {
     if (l.cmd) { setCommandId(l.cmd); openRight("command"); return; }
     if (l.opt) return pickOption(l);
     if (l.field) return startField(l, "enter");
-    if (l.conv && closed.includes(l.conv)) showMessage("閉じた会話です。続きを書いて送ると再開します");
+    if (l.conv && closed.includes(l.conv)) 
     if (l.go) { setTermAt(l.term ?? null); open(l.go); } else act(l.act);
   };
   const move = (d) => { const order = [...(treeOpen ? ["tree"] : []), "main", ...(right ? ["right"] : [])]; setFocus((f) => order[Math.max(0, Math.min(order.length - 1, order.indexOf(f === "prompt" ? "main" : f) + d))]); };
@@ -6071,7 +6071,7 @@ function PC() {
       drop: () => {
         const q = where === "main" ? mainLines[lineNo("main")]?.queued : null, s = where === "right" && right === "stock" ? stock.find((x) => x.id === cur()?.stock) : where === "main" ? stockAt(lineNo("main")) : null;
         if (where === "right" && right === "worktree" && cur()?.wt) return act("rmworktree");
-        /* 一覧・ツリー・プロジェクトの画面の行の dd: 会話は開かずに閉じる (残りがあれば閉じる前の確認を出す)。閉じていない issue は取り下げの確認を出す */
+        /* 一覧・ツリー・プロジェクトの画面の行の dd: 終了していない会話は開かずに取り下げる (残りがあれば完了・取り下げの確認を出す)。終了した会話のカードの dd は削除 */
         const rowLine = where === "tree" ? treeLines[lineNo("tree")] : where === "main" && ["home", "project"].includes(v.s) ? mainLines[lineNo("main")] : null;
         if (rowLine) {
           const g = rowLine.go, name = where === "tree" ? rowLine.t.trim() : rowLine.cols?.[0] || "";
@@ -6097,7 +6097,7 @@ function PC() {
       instruct: () => (where === "tree" ? showMessage("ツリーには指示を付けられません") : v.s === "improvements" && where === "main" ? showMessage("改善案には質問と指示を付けられません。直してほしい点は「コメントする」からコメントで書きます") : startStock(where, "指示")),
       sendq: () => send("q"), sendc: () => send("c"), senda: () => send("a"),
       agentMenu: () => { if (where === "main" && (chat || v.s === "issue")) setAgentMenu({}); },
-      closeconv: () => (v.s === "conv" ? askClose(v, convName(v), null) : showMessage("締めくくれるのは会話です")),
+      closeconv: () => (v.s === "conv" ? askClose(v, convName(v), null) : showMessage("取り下げられるのは会話です")),
       home: () => open({ s: "home" }), tree: () => setFocus("tree"), terminal: () => { setTermAt(null); open({ s: "terminal" }); },
       grep: () => { setCmd("rg "); setMode("COMMAND"); }, search: () => { setCmd("find "); setMode("COMMAND"); }, stop: () => act("stop"),
       starter: () => { const own = ["conv", "project", "terminal"].includes(v.s); setStarter({ text: own ? project : "", focus: own ? "btn" : "field", btn: 0, sel: 0, note: null }); },
@@ -6233,7 +6233,7 @@ function PC() {
       e.preventDefault(); e.stopPropagation(); setAgentMenu(null); views.current[focus]?.focus(); return;
     }
     if (confirm) { e.preventDefault(); e.stopPropagation(); const c = confirm; setConfirm(null); if (e.key === "y") act(c.a, true); return; }
-    /* 閉じる前の確認: y で閉じ、ほかのキーでやめる。Command を伴うキーはブラウザに渡す */
+    /* 完了・取り下げの確認: y で進め、ほかのキーでやめる。Command を伴うキーはブラウザに渡す */
     if (closeAsk) { if (e.metaKey) return; e.preventDefault(); e.stopPropagation(); const c = closeAsk; setCloseAsk(null); if (e.key === "y") closeNow(c.go, c.title, c.from); return; }
     if (starter) {
       if (e.nativeEvent?.isComposing || e.metaKey) return;
@@ -6328,9 +6328,9 @@ function PC() {
     : here?.jump !== undefined ? [["Enter", "会話のその場所へ"], ["Ctrl+o", "元の位置へ"], ...backHint, ["q", "閉じる"]]
     : focus === "side" ? [["Ctrl+w h", "会話へ"], ["i", "入力"], ["Space q", "質問"], ["Space c", "指示"], ["Ctrl+w o", "画面いっぱいに開く"], ["q", "閉じる"]]
     : focus === "right" ? [...(right === "thread" && live.length ? [["i", "返信"]] : []), ["Enter", "選ぶ"], ...backHint, ["q", "閉じる"], ["Ctrl+w h", "左のウィンドウへ"]]
-    : focus === "tree" ? [["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["Ctrl+w l", "主のウィンドウへ"]]
-    : v.s === "home" ? [["●", "未読"], ["h / l", "カラムを移る"], ["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["/", "検索"], ["Space n", "会話を始める"], ["Space", "ほかのキー"]]
-    : v.s === "project" ? [["h / l", "カラムを移る"], ["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["Space n", "会話を始める"], ["-", "戻る"]]
+    : focus === "tree" ? [["Enter", "開く"], ["dd", "取り下げる", "row-dd:dd の案内"], ["Ctrl+w l", "主のウィンドウへ"]]
+    : v.s === "home" ? [["●", "未読"], ["h / l", "カラムを移る"], ["Enter", "開く"], ["dd", "取り下げる", "row-dd:dd の案内"], ["/", "検索"], ["Space n", "会話を始める"], ["Space", "ほかのキー"]]
+    : v.s === "project" ? [["h / l", "カラムを移る"], ["Enter", "開く"], ["dd", "取り下げる", "row-dd:dd の案内"], ["Space n", "会話を始める"], ["-", "戻る"]]
     : v.s === "improvements" || v.s === "improvements-progress" || v.s === "schedule" ? []
     : v.s === "terminal" ? [["i", "入力へ戻る"], ["-", "戻る"]]
     : working ? [["i", "指示を預ける"], ["Space x", "AI を止める"], ...tabHint, ["Space t", "タイムライン"], ["-", "戻る"]]
@@ -6570,12 +6570,12 @@ function PC() {
         );
       })()}
       {closeAsk && (
-        <div role="dialog" aria-label="会話を閉じますか?" onMouseDown={(e) => { if (e.target === e.currentTarget) setCloseAsk(null); }} className="absolute inset-x-0 top-0 bottom-7 z-20" style={{ backgroundColor: "rgba(26, 29, 36, 0.6)" }}>
-          <div data-sketch-change="close-ask:閉じる前の確認" style={{ top: "20%" }} className="absolute left-1/2 -translate-x-1/2 w-[32rem] rounded-lg border border-line bg-surface shadow-float p-4 flex flex-col gap-3">
-            <p className="text-[13px] font-bold flex items-baseline justify-between">会話を閉じますか?<span className="text-[12px] font-normal text-muted">{[["y", closeAsk.working ? "AI を止めて閉じる" : "閉じる"], ["n", "やめる"]].map(([k, d]) => <span key={k} className="ml-4"><span className="font-mono">{k}</span> {d}</span>)}</span></p>
+        <div role="dialog" aria-label="会話を取り下げますか?" onMouseDown={(e) => { if (e.target === e.currentTarget) setCloseAsk(null); }} className="absolute inset-x-0 top-0 bottom-7 z-20" style={{ backgroundColor: "rgba(26, 29, 36, 0.6)" }}>
+          <div data-sketch-change="end-ask:完了・取り下げの確認" style={{ top: "20%" }} className="absolute left-1/2 -translate-x-1/2 w-[32rem] rounded-lg border border-line bg-surface shadow-float p-4 flex flex-col gap-3">
+            <p className="text-[13px] font-bold flex items-baseline justify-between">会話を取り下げますか?<span className="text-[12px] font-normal text-muted">{[["y", closeAsk.working ? "AI を止めて取り下げる" : "取り下げる"], ["n", "やめる"]].map(([k, d]) => <span key={k} className="ml-4"><span className="font-mono">{k}</span> {d}</span>)}</span></p>
             <p className="text-[13px]">{closeAsk.title} に、残っているものがあります。</p>
             <div className="text-[13px] flex flex-col">{closeAsk.items.map(([n, d]) => <p key={n} className="leading-6 flex gap-3"><span className="w-[9rem] shrink-0 text-muted">{n}</span><span className="min-w-0 truncate">{d}</span></p>)}</div>
-            <p className="text-[12px] text-muted">閉じても、会話の内容と未送信のストックは残ります。続きを送ると再開します。</p>
+            <p className="text-[12px] text-muted">取り下げても、会話の内容と未送信のストックは残ります。続きを送ると応答に戻ります。</p>
           </div>
         </div>
       )}
@@ -7181,12 +7181,12 @@ function Phone() {
   };
   /* 質問と指示のシートの書きかけ (文と画像)。シートを閉じても、ストックするまで持つ */
   const STOCK_DRAFT_PHONE = { text: "", images: [], quote: null };
-  /* 会話を閉じて一覧へ戻る。残りがあれば、先に「会話を閉じますか?」のシートで確かめる (conversation-lifecycle.md「閉じる前の確認」) */
+  /* 会話を取り下げて一覧へ戻る。残りがあれば、先に「会話を取り下げますか?」のシートで確かめる (conversation-lifecycle.md「完了・取り下げの確認」) */
   /* 閉じる前に確かめる残り。未コミットの変更は見本の値 */
   const phoneQ = stock.filter((x) => x.kind === "質問").length, phoneC = stock.length - phoneQ;
   const movingPhoneThreads = threads.filter((t) => t.st === "working" || t.st === "waiting");
-  const phoneLeftovers = [["未コミットの変更", "1 件 (src/order/stock.ts)"], ...(stock.length ? [["未送信のストック", [phoneQ ? `質問 ${phoneQ} 件` : "", phoneC ? `指示 ${phoneC} 件` : ""].filter(Boolean).join("、")]] : []), ...(movingPhoneThreads.length ? [["動いているスレッド", `${movingPhoneThreads.length} 件。閉じると止めます`]] : [])];
-  const closePhoneConv = () => { setSheet(null); setStack([{ p: "inbox" }]); say("会話を閉じました。検索から開き直せます"); };
+  const phoneLeftovers = [["未コミットの変更", "1 件 (src/order/stock.ts)"], ...(stock.length ? [["未送信のストック", [phoneQ ? `質問 ${phoneQ} 件` : "", phoneC ? `指示 ${phoneC} 件` : ""].filter(Boolean).join("、")]] : []), ...(movingPhoneThreads.length ? [["動いているスレッド", `${movingPhoneThreads.length} 件。完了にするか取り下げると止めます`]] : [])];
+  const closePhoneConv = () => { setSheet(null); setStack([{ p: "inbox" }]); say("会話を取り下げました。一覧の完了のカラムから開けます"); };
   const Item = ({ a, b, onClick }) => <button onClick={onClick} className="w-full h-12 flex items-center justify-between text-left text-[15px] border-b border-line active:bg-raised"><span>{a}</span><span className="text-[12px] text-muted">{b}</span></button>;
   const H = ({ children }) => <h3 className="text-[12px] font-bold text-muted mt-4 mb-1">{children}</h3>;
   /* 改善案の差分。ファイルごとに見出しを置き、押すと開閉する。最初のファイルだけ開いて出す */
@@ -7659,7 +7659,7 @@ function Phone() {
               </div>
             </div>
           ) : null}
-          {visible.length === 0 ? <div data-sketch-change="improvements:0 件" className="px-4 py-6 text-center"><p className="text-[15px] font-bold">反映していない改善案はありません</p><p className="mt-2 text-[13px] text-muted leading-5">閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。</p></div> : null}
+          {visible.length === 0 ? <div data-sketch-change="improvements:0 件" className="px-4 py-6 text-center"><p className="text-[15px] font-bold">反映していない改善案はありません</p><p className="mt-2 text-[13px] text-muted leading-5">完了した会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。</p></div> : null}
           {visible.map((x) => {
             const st = impStateOf(x, impStates);
             const stateWord = st === "adopted" ? "採用済み" : st === "applying" ? "反映しています" : "レビュー待ち";
@@ -7823,7 +7823,7 @@ function Phone() {
         const runDisabled = actionsLocked || !!t.error || !!s.unavailable || !!s.runWaiting;
         const disabledAction = "border-line bg-raised text-muted";
         const enabledAction = "border-line bg-surface";
-        const actionReason = actionsLocked ? "保存するか変更を取り消してから操作してください" : resumeDisabled ? "次に実行する時刻がありません。時刻を変えてから再開してください。" : s.runWaiting ? "前の配達から 60 秒たっていません。17:45:12 以降に実行できます。" : t.error || s.unavailable ? "配達先の会話が閉じているため、今すぐ実行できません" : null;
+        const actionReason = actionsLocked ? "保存するか変更を取り消してから操作してください" : resumeDisabled ? "次に実行する時刻がありません。時刻を変えてから再開してください。" : s.runWaiting ? "前の配達から 60 秒たっていません。17:45:12 以降に実行できます。" : t.error || s.unavailable ? "配達先の会話が終了しているため、今すぐ実行できません" : null;
         return (<>
           <Bar title="定期タスク" sub={t.title} />
           <div className="flex border-b border-line bg-surface" role="tablist" aria-label="定期タスクの表示">
@@ -7841,7 +7841,7 @@ function Phone() {
               {s.pruned ? <p className="mt-3 text-[12px] text-muted">古い配達の記録は消えました (タスクごとに最新 200 件・30 日分を残します)</p> : null}
             </> : <>
               {t.status !== "有効" ? <p className="mb-3 rounded-lg border border-line bg-raised px-3 py-2 text-[13px]">{t.status === "終了" ? "終了しました。時刻を変えると有効に戻ります。" : "一時停止中です。"}</p> : null}
-              {t.error || s.unavailable ? <p role="alert" className="mb-3 rounded-lg border border-wait bg-ground px-3 py-2 text-[13px] text-wait">配達できません: {t.error || "配達先の会話が閉じています。開き直すと配達できます。"}</p> : null}
+              {t.error || s.unavailable ? <p role="alert" className="mb-3 rounded-lg border border-wait bg-ground px-3 py-2 text-[13px] text-wait">配達できません: {t.error || "配達先の会話が終了しています。続きを送って応答に戻すと配達できます。"}</p> : null}
               <div className="flex flex-col gap-3">
                 <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">定期タスクの名前</span><input readOnly data-1p-ignore="" value={t.title} className={fld} /></label>
                 <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">指示</span><textarea readOnly data-1p-ignore="" rows={3} value={t.prompt} className={fld} /></label>
@@ -7918,7 +7918,7 @@ function Phone() {
       {sheet === "more" && <PSheet onClose={closeSheet} title="この会話">
         <div data-sketch-change="settings-entry:「会話の設定」を外す">
         {[["timeline", "タイムライン", "50.00%"], ["files", "ファイル", ""]].map(([kind, a, b]) => <Item key={kind} a={a} b={b} onClick={() => { setSheet(null); go({ p: "read", kind, x: s.x }); }} />)}
-        <Item a="ストック" b={`${stock.length} 件`} onClick={() => setSheet("stock")} /><Item a={threadUnknown && !threads.length ? "スレッド" : `スレッド (${threads.length} 件)`} b="" onClick={() => setSheet("threads")} /><span data-sketch-change="phone:状況のシートを開く" className="block"><Item a="状況" b="コンテキスト・利用枠・モデル" onClick={() => setSheet("status")} /></span><span data-sketch-change="close-ask:残りが無ければすぐ閉じる" className="block"><Item a="会話を締めくくる" b="" onClick={() => (phoneLeftovers.length ? setSheet("close") : closePhoneConv())} /></span>
+        <Item a="ストック" b={`${stock.length} 件`} onClick={() => setSheet("stock")} /><Item a={threadUnknown && !threads.length ? "スレッド" : `スレッド (${threads.length} 件)`} b="" onClick={() => setSheet("threads")} /><span data-sketch-change="phone:状況のシートを開く" className="block"><Item a="状況" b="コンテキスト・利用枠・モデル" onClick={() => setSheet("status")} /></span><span data-sketch-change="close-ask:残りが無ければすぐ取り下げる" className="block"><Item a="会話を取り下げる" b="" onClick={() => (phoneLeftovers.length ? setSheet("close") : closePhoneConv())} /></span>
         </div>
       </PSheet>}
       {sheet === "agent" && <PSheet onClose={closeSheet} title="会話の設定" bare>
@@ -7930,12 +7930,12 @@ function Phone() {
       {sheet === "threads" && <PSheet onClose={closeSheet} title="スレッド">
         <div className="-mx-4">{threadUnknown && !threads.length ? <p className="px-4 py-2 text-[13px] text-wait">スレッドを読み込めませんでした</p> : <ThreadList phone items={threads} />}</div>
       </PSheet>}
-      {sheet === "close" && <PSheet onClose={closeSheet} title="会話を閉じますか?" closeLabel="やめる">
+      {sheet === "close" && <PSheet onClose={closeSheet} title="会話を取り下げますか?" closeLabel="やめる">
         <div data-sketch-change="close-ask:残っているものだけを並べる">
           <p className="text-[14px] mb-2">残っているものがあります。</p>
           {phoneLeftovers.map(([a, b]) => <p key={a} className="text-[14px] leading-7 flex justify-between"><span className="text-muted">{a}</span><span>{b}</span></p>)}
-          <p className="text-[12px] text-muted mt-2 mb-3">閉じても、会話の内容と未送信のストックは残ります。</p>
-          <button className="w-full h-12 rounded-lg bg-accent text-ground font-bold" onClick={closePhoneConv}>この会話を閉じる</button>
+          <p className="text-[12px] text-muted mt-2 mb-3">取り下げても、会話の内容と未送信のストックは残ります。続きを送ると応答に戻ります。</p>
+          <button className="w-full h-12 rounded-lg bg-accent text-ground font-bold" onClick={closePhoneConv}>この会話を取り下げる</button>
         </div>
       </PSheet>}
       {sheet === "stock" && <PSheet onClose={closeSheet} title={`ストック ${stock.length} 件 · 送り先: ${s.x?.title || "会話"}`}>
@@ -8215,7 +8215,7 @@ const MSG_LOG_DEMO = [
   { at: "15:41:07", t: "これより先に印はありません" },
   { at: "15:43:22", kind: "error", t: "内容が空です。書いてから送ってください" },
   { at: "15:44:05", t: "預けた指示を取り消しました。u で戻せます" },
-  { at: "15:52:30", t: "エラー処理の調査 を閉じました。一覧から開き直せます" },
+  { at: "15:52:30", t: "エラー処理の調査 を取り下げました。一覧の完了のカラムから開けます" },
   { at: "15:55:48", kind: "error", t: "コマンド :mesages はありません。:h で一覧を見られます" },
 ];
 const QUEUE_DEMO = [{ id: 1, text: "BOM 付きのときも確かめて" }, { id: 2, text: "終わったらテストの件数を教えて" }];
@@ -8229,7 +8229,7 @@ const SCHEDULE_TASKS = [
   { id: "st2", title: "見張りの PR チェック", prompt: "開いている PR の CI が失敗していないか確かめてください。", kind: "15 分ごと", targetKind: "実行のたびに新しい会話を作る", target: "notes-cli", project: "notes-cli", conversation: null, agent: null, provider: null, model: null, status: "有効", next: "12/27 17:45", rel: "あと 3 分", error: null, timing: "interval", time: "", day: "", weekdays: [], interval: "15", cron: "" },
   { id: "st3", title: "週報の下書き", prompt: "今週の会話から、週報に書く進捗と詰まりをまとめてください。", kind: "毎週 月・水・金 18:00", targetKind: "最初の実行で会話を作り、使い回す", target: "作った会話へ　週報の下書き", project: "notes-cli", conversation: "週報の下書き", agent: "Claude Code", provider: "Ollama Cloud", model: CLOUD_DEFAULT, status: "一時停止", next: null, rel: null, error: null, timing: "weekly", time: "18:00", day: "", weekdays: ["月", "水", "金"], interval: "", cron: "" },
   { id: "st4", title: "依存の更新確認", prompt: "依存の新しい版があるか確かめ、安全に上げられるか調べてください。", kind: "1 回", targetKind: "最初の実行で会話を作り、使い回す", target: "作った会話へ　依存の更新", project: "booking-web", conversation: "依存の更新", status: "終了", next: null, rel: null, error: null, timing: "once", time: "09:00", day: "", weekdays: [], interval: "", cron: "", at: "2026-12-27" },
-  { id: "st5", title: "リリース前チェック", prompt: "リリース前の確認をしてください。", kind: "cron 0 9 * * 1-5", targetKind: "最初の実行で会話を作り、使い回す", target: "作った会話へ　リリース前チェック", project: "shop-api", conversation: "リリース前チェック", status: "有効", next: "12/28 09:00", rel: "あと 2 時間", error: "配達先の会話が閉じています", timing: "cron", time: "", day: "", weekdays: [], interval: "", cron: "0 9 * * 1-5" },
+  { id: "st5", title: "リリース前チェック", prompt: "リリース前の確認をしてください。", kind: "cron 0 9 * * 1-5", targetKind: "最初の実行で会話を作り、使い回す", target: "作った会話へ　リリース前チェック", project: "shop-api", conversation: "リリース前チェック", status: "有効", next: "12/28 09:00", rel: "あと 2 時間", error: "配達先の会話が終了しています", timing: "cron", time: "", day: "", weekdays: [], interval: "", cron: "0 9 * * 1-5" },
 ];
 const SCHEDULE_RECORDS = [
   { at: "2026-12-27 09:00", conv: "デプロイの確認", prompt: "デプロイの状態を確認してください。問題があれば原因と直し方を報告してください。" },
@@ -8299,7 +8299,7 @@ function SchedulePage({ v, open }) {
     const runDisabled = actionsLocked || unavailable || !!task.error || !!v.runWaiting;
     const disabledAction = "border-line bg-raised text-muted cursor-not-allowed";
     const enabledAction = "border-line bg-surface";
-    const actionReason = actionsLocked ? "保存するか変更を取り消してから操作してください" : resumeDisabled ? "次に実行する時刻がありません。時刻を変えてから再開してください。" : v.runWaiting ? "前の配達から 60 秒たっていません。17:45:12 以降に実行できます。" : unavailable || task.error ? "配達先の会話が閉じているため、今すぐ実行できません" : task.rel ? `次 ${task.next} (${task.rel})` : "";
+    const actionReason = actionsLocked ? "保存するか変更を取り消してから操作してください" : resumeDisabled ? "次に実行する時刻がありません。時刻を変えてから再開してください。" : v.runWaiting ? "前の配達から 60 秒たっていません。17:45:12 以降に実行できます。" : unavailable || task.error ? "配達先の会話が終了しているため、今すぐ実行できません" : task.rel ? `次 ${task.next} (${task.rel})` : "";
     return (
       <div className="flex-1 min-h-0 overflow-auto bg-ground p-4 text-[13px] leading-6" data-sketch-change="schedule:詳細の画面">
         <div className="mx-auto max-w-[52rem] rounded-xl border border-line bg-surface p-4">
@@ -8333,7 +8333,7 @@ function SchedulePage({ v, open }) {
             <div className="mt-4">
               {paused ? <p className="mb-3 rounded-md border border-line bg-raised px-3 py-2 text-[13px]">一時停止中です。再開すると次の回から配達します。</p> : null}
               {ended ? <p className="mb-3 rounded-md border border-line bg-raised px-3 py-2 text-[13px]">終了しました。時刻を変えると有効に戻ります。</p> : null}
-              {task.error || unavailable ? <p className="mb-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px] text-wait" role="alert">配達できません: {task.error || "配達先の会話が閉じています。開き直すと配達できます。"}</p> : null}
+              {task.error || unavailable ? <p className="mb-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px] text-wait" role="alert">配達できません: {task.error || "配達先の会話が終了しています。続きを送って応答に戻すと配達できます。"}</p> : null}
               {v.conflict ? <div className="mb-3 flex items-center gap-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px]" role="alert"><span className="flex-1 text-wait">ほかでタスクが変わりました。最新を読み込んでから、もう一度編集してください。</span><button type="button" className="h-8 shrink-0 rounded-md border border-line bg-surface px-3">最新を読み込む</button></div> : null}
               <div className="flex flex-col gap-2">
                 <SchedField label="定期タスクの名前"><input readOnly data-1p-ignore="" value={task.title} className={schedInput} /></SchedField>
@@ -8455,8 +8455,8 @@ const SKETCH_VIEWS = {
   "pc-notifications--other-workspace": pc({ s: "home" }, null, { keep: { "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.noteView": "open", "pc.focus": "notes" } }),
   "pc-home--notification-banner-other-workspace": pc({ s: "home" }, null, { keep: { "pc.members": { "notes-cli": "個人開発" }, "pc.notes": [{ id: "n4", kind: "decision", level: "info", title: "README の見直し (notes-cli)", body: "質問 1 件: どの構成の案にしますか", time: "16:02", go: { s: "conv", project: "notes-cli", conv: 0 } }, ...NOTES0.filter((n) => n.id !== "n2")] }, once: { "pc.noteView": "banner" } }),
   "pc-conv--opened-from-other-workspace": pc({ s: "conv", project: "notes-cli", conv: 0 }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" }} }),
-  "pc-home--close": pc({ s: "home" }, null, { once: { "pc.closeAsk": { go: { s: "conv", project: "shop-api", conv: 1 }, title: "エラー処理の調査", from: "main", items: LEFTOVER_DEMO[goKey({ s: "conv", project: "shop-api", conv: 1 })], working: false } } }),
-  "pc-home--closed": pc({ s: "home" }, null, { keep: { "pc.closed": [...CLOSED0, convKey("shop-api", 1)] } }),
+  "pc-home--end": pc({ s: "home" }, null, { once: { "pc.closeAsk": { go: { s: "conv", project: "shop-api", conv: 1 }, title: "エラー処理の調査", from: "main", items: LEFTOVER_DEMO[goKey({ s: "conv", project: "shop-api", conv: 1 })], working: false } } }),
+  "pc-home--ended": pc({ s: "home" }, null, { keep: { "pc.closed": [...CLOSED0, convKey("shop-api", 1)] } }),
   "pc-home--tree-expanded": pc({s:"home",navOpen:true}),
   "pc-home--tree-search": pc({s:"home",navQuery:"在庫"},null,{once:{"pc.focus":"tree"}}),
   "pc-home--tree-long-urgent": pc({ s:"home",longUrgent:true },null,{keep:{"pc.longUrgent":true},once:{"pc.focus":"tree"}}),
@@ -8629,7 +8629,7 @@ const SKETCH_VIEWS = {
   "pc-conv--images-select": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "予約の確認画面でエラーが出る。2 枚目のスクショを見て直して", images: 3, sel: 1 } } }),
   "pc-conv--image-modal": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "予約の確認画面でエラーが出る。2 枚目のスクショを見て直して", images: 3, sel: 1 }, "pc.viewer": { k: 2, n: 3 } } }),
   "pc-conv--worktree": pc(CONV_V, "worktree"),
-  "pc-conv--close": pc(CONV_V, null, { keep: { "pc.wt": "chat-20261206-1530" }, once: { "pc.closeAsk": { go: CONV_V, title: "予約 API の壁打ち", from: null, items: [["AI の作業", "作業中です。閉じると止めます"], ["未コミットの変更", "2 件 (src/order/stock.ts ほか 1 件)"], ["未 push のコミット", "1 件"], ["未送信のストック", "質問 1 件、指示 2 件"], ["動いているスレッド", "1 件 (定期処理の負荷は問題ない?)。閉じると止めます"]], working: true } } }),
+  "pc-conv--end": pc(CONV_V, null, { keep: { "pc.wt": "chat-20261206-1530" }, once: { "pc.closeAsk": { go: CONV_V, title: "予約 API の壁打ち", from: null, items: [["AI の作業", "作業中です。完了にするか取り下げると止めます"], ["未コミットの変更", "2 件 (src/order/stock.ts ほか 1 件)"], ["未 push のコミット", "1 件"], ["未送信のストック", "質問 1 件、指示 2 件"], ["動いているスレッド", "1 件 (定期処理の負荷は問題ない?)。完了にするか取り下げると止めます"]], working: true } } }),
   "pc-conv-other": pc({ s: "conv", project: "shop-api", conv: 1, tab: 0 }),
   "pc-home--waiting": pc({ s: "home" }, null, { once: { "pc.waiting": "alive" } }),
   "pc-home--waiting-unresponsive": pc({ s: "home" }, null, { once: { "pc.waiting": "unresponsive" } }),

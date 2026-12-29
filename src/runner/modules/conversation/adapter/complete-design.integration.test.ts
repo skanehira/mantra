@@ -878,6 +878,77 @@ describe("設計の完了と実装への引き継ぎ", () => {
     });
     expect(again).toEqual({ isError: false, text: '{"result":"design_only"}' });
   });
+  it("取り下げの会話では設計の完了を知らせられず、取り下げのまま残る", async () => {
+    const f = await setup();
+    const designId = await f.designConversation();
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage='withdrawn', stage_manual=1, stage_changed_at=1 WHERE id=?",
+      )
+      .run(designId);
+    const result = await f.complete(designId, {
+      mode: "design_only",
+      skill: undefined,
+      subject: undefined,
+      base_commit: undefined,
+      documents: undefined,
+      requirements: undefined,
+      instructions: undefined,
+    });
+    expect(result).toEqual({
+      isError: true,
+      text: "取り下げの会話では設計の完了を知らせられません。",
+    });
+    expect(
+      f.database.sqlite
+        .prepare("SELECT stage, stage_manual AS manual FROM conversations WHERE id=?")
+        .get(designId),
+    ).toEqual({ stage: "withdrawn", manual: 1 });
+    expect(
+      f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM design_completions").get(),
+    ).toEqual({ count: 0 });
+  });
+
+  it("設計の完了で会話が設計完了になると、作業中のスレッドを止めて完了の合図を出す", async () => {
+    const f = await setup();
+    const designId = await f.designConversation();
+    const thread = (
+      await f.runner.runtime.start({
+        projectId: "p",
+        kind: "thread",
+        parentConversationId: designId,
+        cwd: f.projectPath,
+        title: "スレッド",
+      })
+    )._unsafeUnwrap().conversationId;
+    expect(
+      (
+        await f.runner.runtime.send(thread, {
+          text: "作業中",
+          images: [],
+          origin: "developer",
+        })
+      ).isOk(),
+    ).toBe(true);
+    await expect.poll(() => f.runner.runtime.store.get(thread)?.runState).toBe("working");
+    const completed: string[] = [];
+    f.runner.runtime.subscribe((signal) => {
+      if (signal.type === "conversationCompleted") completed.push(signal.conversationId);
+    });
+    const result = await f.complete(designId, {
+      mode: "design_only",
+      skill: undefined,
+      subject: undefined,
+      base_commit: undefined,
+      documents: undefined,
+      requirements: undefined,
+      instructions: undefined,
+    });
+    expect(result).toEqual({ isError: false, text: '{"result":"design_only"}' });
+    expect(completed).toEqual([designId]);
+    await expect.poll(() => f.runner.runtime.store.get(thread)?.runState).toBe("stopped");
+  });
+
   it("相手の会話を改題すると、相手の詳細の更新を知らせる", async () => {
     const f = await setup();
     const designId = await f.designConversation();

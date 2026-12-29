@@ -163,6 +163,7 @@ export function createPrMerge(deps: PrMergeDependencies): PrMerge {
     if (!completed) return false;
     deps.mergeCompleted?.(id);
     runtime.partsChanged(id, ["stage", "merge"]);
+    runtime.conversationCompleted(id);
     let closedIssues: number[] = [];
     let failedIssues: number[] = [];
     if (approval.issues.length > 0) {
@@ -187,7 +188,7 @@ export function createPrMerge(deps: PrMergeDependencies): PrMerge {
     if (!row) return;
     const conversation = store.conversation(id);
     if (!conversation) return;
-    if (conversation.closedAt !== null) {
+    if (conversation.ended) {
       store.transaction(() => store.deletePrMerge(id));
       publish(id);
       return;
@@ -331,10 +332,11 @@ export function createPrMerge(deps: PrMergeDependencies): PrMerge {
     if (!conversation) return err({ code: "not_found", message: "会話が見つかりません。" });
     if (conversation.kind !== "chat")
       return err({ code: "conflict", message: "開発者が始めた会話だけマージできます。" });
-    if (conversation.closedAt !== null)
+    if (conversation.ended)
       return err({
         code: "conflict",
-        message: "閉じた会話はマージできません。開き直してから操作してください。",
+        message:
+          "完了または取り下げの会話はマージできません。続きを送って応答に戻してから操作してください。",
       });
     if (conversation.projectRemoved)
       return err({

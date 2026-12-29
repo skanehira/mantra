@@ -76,7 +76,7 @@ export function scheduleTargetDisabledReason(
   if (target.projectRemoved) return "配達先のプロジェクトの登録が解除されています。";
   if (target.conversationId !== null) {
     if (!target.conversationExists) return "配達先の会話が見つかりません。";
-    if (target.conversationClosed) return "配達先の会話が閉じています。";
+    if (target.conversationEnded) return "配達先の会話が終了しています。";
   }
   return null;
 }

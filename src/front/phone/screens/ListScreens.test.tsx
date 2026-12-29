@@ -89,7 +89,14 @@ it("（US-028）スマホで一覧を開くと、要対応・進行中・マー�
         ],
         implement: [implementing("w1", { key: "conversation:w1", title: "作業の行" })],
         merge: [mergeCard("m1", { title: "マージの行" })],
-        done: [doneCard("d1", { title: "完了の行", closedAt: 90000, workDurationMs: 120000 })],
+        done: [
+          doneCard("d1", {
+            title: "完了の行",
+            stageLabel: "完了",
+            stageChangedAt: 90000,
+            workDurationMs: 120000,
+          }),
+        ],
         reply: [
           card({ id: "c3", key: "conversation:c3", section: null, reason: null, sign: "waiting" }),
         ],
@@ -131,7 +138,7 @@ it("（US-028）スマホで一覧を開くと、要対応・進行中・マー�
     {
       name: "完了",
       heading: "完了1",
-      rows: ["完了の行閉じた 作業 2分shop-api"],
+      rows: ["完了の行完了 作業 2分shop-api"],
       empty: null,
     },
   ]);
@@ -194,9 +201,6 @@ const doneCard = (id: string, patch: Parameters<typeof card>[0] = {}) =>
     stage: null,
     stageLabel: null,
     stageChangedAt: null,
-    closedAt: null,
-    designCompletedAt: null,
-    doneAt: null,
     workDurationMs: null,
     pullRequests: null,
     unread: false,
@@ -610,14 +614,13 @@ it("検索の語が空なら「会話の題名や本文から探します」を�
   expect(screen.getByText("会話の題名や本文から探します")).toBeVisible();
 });
 
-it("（US-103）スマホの検索の結果の行で、閉じていない会話に結び付いた有効な定期タスクがあるときだけ題名の行の右 (経過の左) に時計を出す", async () => {
+it("（US-103）スマホの検索の結果の行で、終了していない会話に結び付いた有効な定期タスクがあるときだけ題名の行の右 (経過の左) に時計を出す", async () => {
   const navigation = createMemoryNavigation("/search?q=在庫");
   const base = {
     type: "conversation" as const,
     projectId: "p",
     kind: "chat" as const,
     runState: "idle" as const,
-    closedAt: null,
     lastActivityAt: 60000,
   };
   await act(async () => {
@@ -627,14 +630,32 @@ it("（US-103）スマホの検索の結果の行で、閉じていない会話�
           query="在庫"
           search={async () => ({
             results: [
-              { ...base, id: "open", title: "在庫 開いた会話", scheduleTaskCount: 2 },
-              { ...base, id: "one", title: "在庫 1 件の会話", scheduleTaskCount: 1 },
-              { ...base, id: "plain", title: "在庫 印の無い会話", scheduleTaskCount: 0 },
+              {
+                ...base,
+                id: "open",
+                title: "在庫 開いた会話",
+                stage: "reply" as const,
+                scheduleTaskCount: 2,
+              },
+              {
+                ...base,
+                id: "one",
+                title: "在庫 1 件の会話",
+                stage: "reply" as const,
+                scheduleTaskCount: 1,
+              },
+              {
+                ...base,
+                id: "plain",
+                title: "在庫 印の無い会話",
+                stage: "reply" as const,
+                scheduleTaskCount: 0,
+              },
               {
                 ...base,
                 id: "closed",
-                title: "在庫 閉じた会話",
-                closedAt: 100,
+                title: "在庫 終了した会話",
+                stage: "done" as const,
                 scheduleTaskCount: 2,
               },
               {
@@ -642,6 +663,7 @@ it("（US-103）スマホの検索の結果の行で、閉じていない会話�
                 id: "thread",
                 kind: "thread",
                 parentId: "open",
+                closedAt: 100,
                 title: "在庫 スレッドの会話",
                 scheduleTaskCount: 2,
               },
@@ -673,13 +695,13 @@ it("（US-103）スマホの検索の結果の行で、閉じていない会話�
     open: mark("在庫 開いた会話"),
     one: mark("在庫 1 件の会話", 1),
     plain: mark("在庫 印の無い会話"),
-    closed: mark("在庫 閉じた会話"),
+    ended: mark("在庫 終了した会話"),
     thread: mark("在庫 スレッドの会話"),
   }).toEqual({
     open: { glyph: "", size: "13px", children: ["在庫 開いた会話", "mark", "1分前"] },
     one: { glyph: "", size: "13px", children: ["在庫 1 件の会話", "mark", "1分前"] },
     plain: null,
-    closed: null,
+    ended: null,
     thread: null,
   });
 });
@@ -692,7 +714,7 @@ const searchResults = [
     id: "c1",
     title: "在庫の相談",
     runState: "idle" as const,
-    closedAt: null,
+    stage: "reply" as const,
     lastActivityAt: 60000,
   },
 ];
@@ -1398,28 +1420,36 @@ it("（US-093）マージ承認のカラムのカードが判断待ちや作業�
   });
 });
 
-it("（US-028）スマホの一覧の完了のセクションに、完了・設計完了・閉じた会話が完了の時刻の新しい順に並び、右に最後の更新からの経過を出さず、状況の欄に「完了 作業 <時間>」などを出す。PR が残る閉じた会話には「PR を残して閉じた会話」と PR の段階の行も出す", async () => {
+it("（US-028）スマホの一覧の完了のセクションに、完了・設計完了・取り下げの会話が完了の時刻の新しい順に並び、右に最後の更新からの経過を出さず、状況の欄に「完了 作業 <時間>」などを出す。PR が残る取り下げの会話には「PR を残して取り下げの会話」と PR の段階の行も出す", async () => {
   await mountInbox(
     inboxFixture(
       board({
         done: [
-          doneCard("a1", { title: "閉じた会話", closedAt: 90000, workDurationMs: 120000 }),
+          doneCard("a1", {
+            title: "取り下げの会話",
+            stageLabel: "取り下げ",
+            stageChangedAt: 90000,
+            workDurationMs: 120000,
+          }),
           doneCard("a2", {
             title: "設計完了の会話",
-            designCompletedAt: 80000,
+            stageLabel: "設計完了",
+            stageChangedAt: 80000,
             workDurationMs: 60000,
           }),
-          doneCard("a3", { title: "完了の会話", doneAt: 70000 }),
+          doneCard("a3", { title: "完了の会話", stageLabel: "完了", stageChangedAt: 70000 }),
           doneCard("a4", {
             title: "PR を残した会話",
-            closedAt: 60000,
+            stageLabel: "取り下げ",
+            stageChangedAt: 60000,
             workDurationMs: 30000,
-            status: "PR を残して閉じた会話",
+            status: "PR を残して取り下げの会話",
             pullRequests: "PR #12 · 確認中",
           }),
           doneCard("a5", {
             title: "merge 済みの PR の会話",
-            doneAt: 50000,
+            stageLabel: "完了",
+            stageChangedAt: 50000,
             pullRequests: "PR #3 · merge 済み",
           }),
         ],
@@ -1439,7 +1469,7 @@ it("（US-028）スマホの一覧の完了のセクションに、完了・設�
     }),
   ).toEqual([
     {
-      text: "閉じた会話閉じた 作業 2分shop-api",
+      text: "取り下げの会話取り下げ 作業 2分shop-api",
       statusTone: "muted",
       updated: null,
       secondary: null,
@@ -1457,10 +1487,10 @@ it("（US-028）スマホの一覧の完了のセクションに、完了・設�
       secondary: null,
     },
     {
-      text: "PR を残した会話閉じた 作業 1分未満shop-apiPR を残して閉じた会話 · PR #12 · 確認中",
+      text: "PR を残した会話取り下げ 作業 1分未満shop-apiPR を残して取り下げの会話 · PR #12 · 確認中",
       statusTone: "muted",
       updated: null,
-      secondary: "PR を残して閉じた会話 · PR #12 · 確認中",
+      secondary: "PR を残して取り下げの会話 · PR #12 · 確認中",
     },
     {
       text: "merge 済みの PR の会話完了shop-apiPR #3 · merge 済み",
@@ -1474,8 +1504,8 @@ it("（US-028）スマホの一覧の完了のセクションに、完了・設�
 it("（US-028）スマホの一覧の完了のセクションは、新しい順に 10 件を出し、見出しの件数はまだ読み込んでいない分も含めた件数になる。残りがあれば「ほか <n> 件を表示する」を押すと残りも並ぶ", async () => {
   const all = Array.from({ length: 13 }, (_, index) =>
     doneCard(`c${String(index + 1).padStart(2, "0")}`, {
-      title: `閉じた会話 ${index + 1}`,
-      closedAt: 130000 - index * 1000,
+      title: `終了した会話 ${index + 1}`,
+      stageChangedAt: 130000 - index * 1000,
     }),
   );
   const fixture = inboxFixture(board({ done: all.slice(0, 10) }, { totals: { done: 13 } }));
@@ -1500,12 +1530,12 @@ it("（US-028）スマホの一覧の完了のセクションは、新しい順�
   expect({ before, after, query: fixture.api.inbox.mock.lastCall?.[0] }).toEqual({
     before: {
       heading: "完了13",
-      rows: Array.from({ length: 10 }, (_, index) => `閉じた会話 ${index + 1}`),
+      rows: Array.from({ length: 10 }, (_, index) => `終了した会話 ${index + 1}`),
       more: "ほか 3 件を表示する",
     },
     after: {
       heading: "完了13",
-      rows: Array.from({ length: 13 }, (_, index) => `閉じた会話 ${index + 1}`),
+      rows: Array.from({ length: 13 }, (_, index) => `終了した会話 ${index + 1}`),
       more: null,
     },
     query: { closed: true },
@@ -1554,7 +1584,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面で、セクシ�
       urgent: [card({ id: "u", key: "conversation:u", title: "要対応の行" })],
       implement: [implementing("w", { title: "作業の行" })],
       merge: [mergeCard("m", { title: "マージの行" })],
-      done: [doneCard("d", { title: "完了の行", closedAt: 90000 })],
+      done: [doneCard("d", { title: "完了の行", stageChangedAt: 90000 })],
     });
   const doneButton = () =>
     within(screen.getByRole("region", { name: "完了" })).getByRole("button", {
@@ -1620,7 +1650,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面で、セクシ�
 it("（US-028）セクションの開閉の記録が読めないときは、すべて開いた状態で出す", async () => {
   const data = board({
     urgent: [card({ id: "u", key: "conversation:u", title: "要対応の行" })],
-    done: [doneCard("d", { title: "完了の行", closedAt: 90000 })],
+    done: [doneCard("d", { title: "完了の行", stageChangedAt: 90000 })],
   });
   for (const stored of ["{broken", JSON.stringify({ done: "yes" })]) {
     await mountInbox(inboxFixture(data), undefined, {
@@ -1655,7 +1685,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
         }),
       ],
       merge: [mergeCard("m", { title: "マージの行" })],
-      done: [doneCard("d", { title: "完了の行", closedAt: 90000 })],
+      done: [doneCard("d", { title: "完了の行", stageChangedAt: 90000 })],
     });
   const heading = (name: string) =>
     within(screen.getByRole("region", { name })).getByRole("button");
@@ -1735,8 +1765,8 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
 it("（US-028）スマホのプロジェクトの画面にも、要対応・進行中・マージ承認・完了のセクションが並び、見出しをタップして開閉でき、完了の残りを広げられる", async () => {
   const all = Array.from({ length: 12 }, (_, index) =>
     doneCard(`p${String(index + 1).padStart(2, "0")}`, {
-      title: `閉じた会話 ${index + 1}`,
-      closedAt: 120000 - index * 1000,
+      title: `終了した会話 ${index + 1}`,
+      stageChangedAt: 120000 - index * 1000,
     }),
   );
   const fixture = inboxFixture(
@@ -1784,7 +1814,7 @@ it("（US-028）スマホのプロジェクトの画面にも、要対応・進�
     },
     collapsed: { expanded: "false", rows: 0 },
     expanded: {
-      rows: Array.from({ length: 12 }, (_, index) => `閉じた会話 ${index + 1}`),
+      rows: Array.from({ length: 12 }, (_, index) => `終了した会話 ${index + 1}`),
       more: null,
     },
   });
@@ -2083,11 +2113,9 @@ it("スマホの一覧の行で、閉じていない会話に結び付いた有�
         }),
       ],
       done: [
-        card({
-          id: "closed",
-          key: "conversation:closed",
-          title: "閉じた会話",
-          closedAt: 100,
+        doneCard("closed", {
+          title: "終了した会話",
+          stageChangedAt: 100,
           scheduleTasks,
           scheduleTaskCount: 2,
         }),

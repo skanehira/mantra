@@ -59,11 +59,8 @@ async function attemptSend(
     result?.isOk() ? result.value : undefined,
   );
   if (reconciled.isErr()) return { result: err(reconciled.error) };
-  const { recovered, reopened, stageCleared } = reconciled.value;
-  if (reopened) {
-    deps.changed(id, stageCleared ? ["stage"] : []);
-    deps.scheduleRetry?.(id);
-  }
+  const { recovered, reopened } = reconciled.value;
+  if (reopened) deps.scheduleRetry?.(id);
   if (recovered) return { result: ok(recovered) };
   if (result?.isErr()) return { result, retry: true };
   return { result: result ?? err({ code: "internal", message: expiredStockSendMessage }) };

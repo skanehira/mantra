@@ -63,7 +63,7 @@ const result = (id: string, patch: Partial<SearchResult> = {}): SearchResult =>
     kind: "chat",
     title: `会話 ${id}`,
     runState: "idle",
-    closedAt: null,
+    stage: "reply",
     lastActivityAt: 1000,
     ...patch,
   }) as SearchResult;
@@ -243,17 +243,18 @@ it("Space f で会話の検索の fuzzy finder が開き、語を入れると見
   expect(app.navigate).toHaveBeenCalledWith("/conversations/c1");
 });
 
-it("（US-103）候補の行で、閉じていない会話に結び付いた有効な定期タスクがあるときだけ題名の前に時計を出す", async () => {
+it("（US-103）候補の行で、終了していない会話に結び付いた有効な定期タスクがあるときだけ題名の前に時計を出す", async () => {
   const app = mount({
     search: vi.fn(async () => ({
       results: [
         result("open", { title: "在庫 開いた会話", scheduleTaskCount: 2 }),
         result("one", { title: "在庫 1 件の会話", scheduleTaskCount: 1 }),
         result("plain", { title: "在庫 印の無い会話", scheduleTaskCount: 0 }),
-        result("closed", { title: "在庫 閉じた会話", closedAt: 1000, scheduleTaskCount: 2 }),
+        result("closed", { title: "在庫 終了した会話", stage: "done", scheduleTaskCount: 2 }),
         result("thread", {
           kind: "thread",
           parentId: "open",
+          closedAt: 1000,
           title: "在庫 スレッドの会話",
           scheduleTaskCount: 2,
         }),
@@ -286,13 +287,13 @@ it("（US-103）候補の行で、閉じていない会話に結び付いた有�
     open: mark("在庫 開いた会話"),
     one: mark("在庫 1 件の会話", 1),
     plain: mark("在庫 印の無い会話"),
-    closed: mark("在庫 閉じた会話"),
+    ended: mark("在庫 終了した会話"),
     thread: mark("在庫 スレッドの会話"),
   }).toEqual({
     open: { glyph: "", size: "13px", beforeTitle: true },
     one: { glyph: "", size: "13px", beforeTitle: true },
     plain: null,
-    closed: null,
+    ended: null,
     thread: null,
   });
 });

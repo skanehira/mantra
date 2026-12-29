@@ -13,6 +13,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createSettingsDependencies } from "../../../../server/modules/settings/adapter/dependencies";
 import { createSettingsRoutes } from "../../../../server/modules/settings/adapter/routes";
 import { decompressEventContent } from "../../../../shared/conversation/event-storage";
+import { openDatabase } from "../../../../shared/db/open";
 import {
   createTempHome,
   openMigratedDatabase,
@@ -42,8 +43,8 @@ function fixture() {
     "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES ('p', 'P', '/p', 'main', 'w')",
   );
   const insertConversation = sqlite.prepare(
-    `INSERT INTO conversations (id, project_id, kind, cwd, run_state, last_seq, closed_at)
-     VALUES (?, 'p', 'chat', '/p', 'idle', ?, ?)`,
+    `INSERT INTO conversations (id, project_id, kind, cwd, run_state, last_seq, stage, stage_changed_at, stage_manual)
+     VALUES (?, 'p', 'chat', '/p', 'idle', ?, CASE WHEN ? IS NULL THEN NULL ELSE 'done' END, ?, CASE WHEN ? IS NULL THEN 0 ELSE 1 END)`,
   );
   const insertEvent = sqlite.prepare(
     "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -97,7 +98,7 @@ describe("同時実行・二重実行", () => {
     const f = fixture();
     try {
       const { sqlite } = f;
-      f.insertConversation.run("c", 3, 100);
+      f.insertConversation.run("c", 3, 100, 100, 100);
       sqlite.transaction(() => {
         for (let seq = 1; seq <= 3; seq++)
           f.insertEvent.run(
@@ -157,7 +158,7 @@ describe("同時実行・二重実行", () => {
     const f = fixture();
     try {
       const { sqlite } = f;
-      f.insertConversation.run("a", 1, 100);
+      f.insertConversation.run("a", 1, 100, 100, 100);
       f.insertScan.run("a", 1);
       f.insertCandidate.run("ca", "a", "duplicate");
       f.insertEvent.run(
@@ -167,7 +168,7 @@ describe("同時実行・二重実行", () => {
         JSON.stringify({ text: "消す会話の記録", parent_tool_use_id: null }),
         10,
       );
-      f.insertConversation.run("b", 1, null);
+      f.insertConversation.run("b", 1, null, null, null);
       f.insertEvent.run(
         "b",
         1,
@@ -223,7 +224,7 @@ describe("同時実行・二重実行", () => {
     const f = fixture();
     try {
       const { sqlite, directories } = f;
-      f.insertConversation.run("b", 1, null);
+      f.insertConversation.run("b", 1, null, null, null);
       const store = createBackupStore(directories);
       const rawDir = join(directories.data, "raw");
       mkdirSync(rawDir);
@@ -330,6 +331,21 @@ describe.skipIf(!copyPath)("実データの写しでのデータ量・境界の�
       for (const suffix of ["-wal", "-shm"])
         if (existsSync(copyPath! + suffix))
           copyFileSync(copyPath! + suffix, join(directories.data, "mantra.db" + suffix));
+      const original = openDatabase({
+        data: directories.data,
+        state: join(home, "state"),
+        runtime: join(home, "runtime"),
+      });
+      let closedChatIds: string[] = [];
+      try {
+        closedChatIds = (
+          original.sqlite
+            .prepare("SELECT id FROM conversations WHERE kind = 'chat' AND closed_at IS NOT NULL")
+            .all() as { id: string }[]
+        ).map(({ id }) => id);
+      } finally {
+        original.close();
+      }
       const opened = openMigratedDatabase(directories.data);
       try {
         const db = opened.sqlite;
@@ -338,7 +354,28 @@ describe.skipIf(!copyPath)("実データの写しでのデータ量・境界の�
             count: number;
           }
         ).count;
-        expect(compactConversationEvents(db)).toBe(true);
+        expect(
+          (
+            db
+              .prepare(
+                "SELECT COUNT(*) AS count FROM conversations WHERE kind = 'chat' AND closed_at IS NOT NULL",
+              )
+              .get() as { count: number }
+          ).count,
+        ).toBe(0);
+        if (closedChatIds.length > 0) {
+          const migrated = db
+            .prepare(
+              `SELECT id, stage FROM conversations WHERE id IN (${closedChatIds.map(() => "?").join(", ")})`,
+            )
+            .all(...closedChatIds) as { id: string; stage: string | null }[];
+          expect(migrated).toHaveLength(closedChatIds.length);
+          for (const row of migrated) expect(["done", "design_completed"]).toContain(row.stage);
+        }
+        const compacted = db
+          .prepare("SELECT 1 FROM settings WHERE key = ?")
+          .get(conversationEventsStorageCompactedKey);
+        expect(compactConversationEvents(db)).toBe(compacted === undefined);
         const targets = selectCleanupConversationIds(db);
         const cleaned = cleanupConsumedConversations({
           sqlite: db,
@@ -355,6 +392,14 @@ describe.skipIf(!copyPath)("実データの写しでのデータ量・境界の�
             .get(...targets) as { count: number };
           expect(remaining.count).toBe(0);
         }
+        const withdrawnIds = (
+          db
+            .prepare("SELECT id FROM conversations WHERE kind = 'chat' AND stage = 'withdrawn'")
+            .all() as {
+            id: string;
+          }[]
+        ).map(({ id }) => id);
+        for (const id of withdrawnIds) expect(targets).not.toContain(id);
         writeBackupRetentionDays(db, 3);
         const files = createBackupFiles(directories, db);
         for (const day of ["2026-11-24", "2026-11-25", "2026-11-26"]) await files.write(day);

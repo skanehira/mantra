@@ -215,6 +215,7 @@ export type PublicConversation = {
   lastReadSeq: number;
   lastPosition: number | null;
   closedAt: number | null;
+  ended?: boolean;
 };
 
 export type RelatedConversation = {
@@ -360,6 +361,7 @@ export const publicConversationSchema = z
     lastReadSeq: z.number(),
     lastPosition: z.number().nullable(),
     closedAt: z.number().nullable(),
+    ended: z.boolean().optional(),
   })
   .passthrough();
 

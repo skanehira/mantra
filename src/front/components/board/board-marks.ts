@@ -9,7 +9,7 @@ export const statusByTarget: Record<TargetColumn, ConversationStatus> = {
   pending: "pending",
   done: "done",
 };
-export type MarkableCard = { key: string; conversationId?: string; closed?: boolean };
+export type MarkableCard = { key: string; conversationId?: string };
 export type BoardMarks = {
   keys: readonly string[];
   column: string | null;
@@ -18,7 +18,6 @@ export type BoardMarks = {
 export const noMarks: BoardMarks = { keys: [], column: null, target: null };
 export const markMessages = {
   chooseTarget: "移動先のカラムを h / l で選んでから Enter を押してください",
-  closed: "閉じた会話はマークできません",
   otherColumn: "別のカラムのカードはマークできません",
 };
 
@@ -33,7 +32,7 @@ export function statusForColumn(column: string | null): ConversationStatus | nul
 export function isMarkableCard(
   card: MarkableCard | undefined,
 ): card is MarkableCard & { conversationId: string } {
-  return card !== undefined && card.conversationId !== undefined && card.closed !== true;
+  return card !== undefined && card.conversationId !== undefined;
 }
 
 export function markCard(
@@ -41,8 +40,7 @@ export function markCard(
   marks: BoardMarks,
   column: string,
 ): { marks: BoardMarks; message?: string } {
-  if (!card || card.conversationId === undefined) return { marks };
-  if (!isMarkableCard(card)) return { marks, message: markMessages.closed };
+  if (!isMarkableCard(card)) return { marks };
   if (marks.keys.length === 0) return { marks: { keys: [card.key], column, target: column } };
   if (marks.column !== column) return { marks, message: markMessages.otherColumn };
   if (marks.keys.includes(card.key)) {

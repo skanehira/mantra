@@ -156,7 +156,7 @@ it("タスクの一覧を有効は次の回の早い順、一時停止と終了�
       projectName: "shop-api",
       conversationTitle: "デプロイの確認",
       conversationExists: true,
-      conversationClosed: false,
+      conversationEnded: false,
       projectRemoved: false,
     },
     status: "active",
@@ -393,8 +393,12 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
       removedAt: 200,
     })
     .run();
-  database.db.update(conversations).set({ closedAt: 200 }).where(eq(conversations.id, "c2")).run();
-  seedTask({ id: "closed", title: "閉じた会話", targetConversationId: "c2", nextRunAt: 2000 });
+  database.db
+    .update(conversations)
+    .set({ stage: "done", stageChangedAt: 200, stageManual: true })
+    .where(eq(conversations.id, "c2"))
+    .run();
+  seedTask({ id: "closed", title: "終了した会話", targetConversationId: "c2", nextRunAt: 2000 });
   seedTask({
     id: "removed",
     title: "解除したプロジェクト",
@@ -429,7 +433,7 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
   };
   expect(await task("closed")).toEqual({
     id: "closed",
-    title: "閉じた会話",
+    title: "終了した会話",
     prompt: "確認してください。",
     timing: { kind: "daily", time: "09:00" },
     target: {
@@ -439,7 +443,7 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
       projectName: "shop-api",
       conversationTitle: "見張り",
       conversationExists: true,
-      conversationClosed: true,
+      conversationEnded: true,
       projectRemoved: false,
     },
     agent: null,
@@ -468,7 +472,7 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
       projectName: "old-api",
       conversationTitle: null,
       conversationExists: false,
-      conversationClosed: false,
+      conversationEnded: false,
       projectRemoved: true,
     },
     agent: null,
@@ -497,7 +501,7 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
       projectName: "shop-api",
       conversationTitle: null,
       conversationExists: false,
-      conversationClosed: false,
+      conversationEnded: false,
       projectRemoved: false,
     },
     agent: null,
@@ -526,7 +530,7 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
       projectName: "shop-api",
       conversationTitle: "デプロイの確認",
       conversationExists: true,
-      conversationClosed: false,
+      conversationEnded: false,
       projectRemoved: false,
     },
     agent: null,
@@ -561,7 +565,7 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
       projectName: "shop-api",
       conversationTitle: "デプロイの確認",
       conversationExists: true,
-      conversationClosed: false,
+      conversationEnded: false,
       projectRemoved: false,
     },
     agent: null,
@@ -625,7 +629,11 @@ it("会話の詳細と一覧・ツリーの応答に結び付いた有効な定�
     nextRunAt: null,
     targetConversationId: "c1",
   });
-  database.db.update(conversations).set({ closedAt: 200 }).where(eq(conversations.id, "c2")).run();
+  database.db
+    .update(conversations)
+    .set({ stage: "done", stageChangedAt: 200, stageManual: true })
+    .where(eq(conversations.id, "c2"))
+    .run();
   seedTask({
     id: "t-closed",
     title: "閉じた会話のタスク",

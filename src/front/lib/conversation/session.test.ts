@@ -269,13 +269,13 @@ describe("（US-084）自動で閉じた記録", () => {
     return controller.snapshot().notice;
   }
 
-  it("開いている会話に届くと、閉じた会話として扱い、送ったときに再開を知らせる", async () => {
+  it("開いている会話に auto_closed が届いても、送ったあとに再開のメッセージは出さない", async () => {
     const f = fixture();
     const notice = await sendAfter(f, () => f.session.receiveEvent(autoClosed(2)));
-    expect(notice).toEqual({ message: "会話を再開し、一覧に戻しました", kind: "info" });
+    expect(notice).toBeNull();
   });
 
-  it("開き直した会話の履歴にあるだけなら、閉じた会話として扱わない", async () => {
+  it("開き直した会話の履歴にあるだけでも、送ったあとに再開のメッセージは出さない", async () => {
     const f = fixture();
     f.events.push(autoClosed(2));
     f.data.conversation.lastSeq = 2;

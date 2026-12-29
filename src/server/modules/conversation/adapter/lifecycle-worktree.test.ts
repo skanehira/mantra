@@ -198,11 +198,11 @@ async function fixture() {
     };
   }
   const close = (id: string) =>
-    request("POST", `/conversations/${id}/close`, { stopIfWorking: false });
+    request("POST", `/conversations/${id}/withdraw`, { stopIfWorking: false });
+  const complete = (id: string, stopIfWorking = false) =>
+    request("POST", `/conversations/${id}/complete`, { stopIfWorking });
   const conversationRow = (id: string) =>
-    serverDb.sqlite
-      .prepare("SELECT cwd, worktree_id, closed_at FROM conversations WHERE id=?")
-      .get(id);
+    serverDb.sqlite.prepare("SELECT cwd, worktree_id, stage FROM conversations WHERE id=?").get(id);
   const restoreRow = (id: string) =>
     serverDb.sqlite
       .prepare("SELECT cwd, worktree_id, removed_worktree_id FROM conversations WHERE id=?")
@@ -275,6 +275,7 @@ async function fixture() {
     send,
     start,
     close,
+    complete,
     conversationRow,
     restoreRow,
     liveWorktrees,
@@ -305,15 +306,15 @@ async function fixture() {
   };
 }
 
-it("（US-076）未コミットの変更と未 push のコミットが無い worktree で動く会話を閉じると、worktree とアプリが作ったブランチが消え、会話の内容は残る", async () => {
+it("（US-076）未コミットの変更と未 push のコミットが無い worktree で動く会話を完了にすると、worktree とアプリが作ったブランチが消え、会話の内容は残る", async () => {
   const f = await fixture();
   const chat = await f.start({ kind: "new_worktree", name: "chat-20261206-2229" });
   const events = f.eventCount(chat.id);
 
-  expect(await f.close(chat.id)).toEqual({
+  expect(await f.complete(chat.id)).toEqual({
     status: 200,
     body: {
-      closedAt,
+      stageChangedAt: closedAt,
       worktree: {
         name: "chat-20261206-2229",
         result: "removed",
@@ -329,7 +330,7 @@ it("（US-076）未コミットの変更と未 push のコミットが無い wor
   expect(f.conversationRow(chat.id)).toEqual({
     cwd: f.project,
     worktree_id: null,
-    closed_at: closedAt,
+    stage: "done",
   });
   expect(f.eventCount(chat.id)).toEqual(events);
 });
@@ -357,20 +358,20 @@ it("AI が作った会話の worktree は、その会話を閉じると通常の
   const target = f.runner.runtime.store.get(answer.conversation_id)!;
   expect(target.runState).toBe("working");
 
-  const closedSource = await f.request("POST", `/conversations/${sourceId}/close`, {
+  const closedSource = await f.request("POST", `/conversations/${sourceId}/withdraw`, {
     stopIfWorking: true,
   });
   expect(closedSource.status).toBe(200);
   expect(f.runner.runtime.store.get(answer.conversation_id)).toMatchObject({
     runState: "working",
-    closedAt: null,
+    ended: false,
   });
   expect(f.fake.worktreePaths(f.project)).toContain(path);
   expect(f.fake.branches(f.project)).toContain(answer.worktree);
 
   const closedTarget = await f.request<{
     worktree: { name: string; result: string; message: string | null; keptBranch: string | null };
-  }>("POST", `/conversations/${answer.conversation_id}/close`, { stopIfWorking: true });
+  }>("POST", `/conversations/${answer.conversation_id}/complete`, { stopIfWorking: true });
   expect(closedTarget.status).toBe(200);
   expect(closedTarget.body.worktree).toEqual({
     name: answer.worktree,
@@ -395,27 +396,56 @@ it.each([
     message: "未 push のコミットがあるため消していません",
   },
 ])(
-  "（US-076）$label がある worktree で動く会話を閉じると、会話は閉じ、worktree は残り、残した理由が返る",
+  "（US-076）$label がある worktree で動く会話を完了にすると、会話は完了になり、worktree は残り、残した理由が返る",
   async ({ prepare, message }) => {
     const f = await fixture();
     const chat = await f.start({ kind: "new_worktree", name: "kept" });
     prepare(f.fake, chat.path);
 
-    expect(await f.close(chat.id)).toEqual({
+    expect(await f.complete(chat.id)).toEqual({
       status: 200,
-      body: { closedAt, worktree: { name: "kept", result: "blocked", message, keptBranch: null } },
+      body: {
+        stageChangedAt: closedAt,
+        worktree: { name: "kept", result: "blocked", message, keptBranch: null },
+      },
     });
 
     expect(f.fake.worktreePaths(f.project)).toContain(chat.path);
     expect(f.conversationRow(chat.id)).toEqual({
       cwd: chat.path,
       worktree_id: chat.worktreeId,
-      closed_at: closedAt,
+      stage: "done",
     });
   },
 );
 
-it("worktree の中で別のブランチに切り替え、アプリが作ったブランチに既定ブランチに入っていない変更を残して会話を閉じると、worktree は消え、そのブランチはローカルにもリモートにも残り、残した理由が表示される", async () => {
+it("`:status done` で未コミットの変更を残した worktree の理由をログに残す", async () => {
+  const f = await fixture();
+  const chat = await f.start({ kind: "new_worktree", name: "status-kept" });
+  f.fake.edit(chat.path, "src/a.ts");
+
+  expect(await f.request("PUT", `/conversations/${chat.id}/status`, { status: "done" })).toEqual({
+    status: 200,
+    body: {
+      status: "done",
+      worktree: {
+        name: "status-kept",
+        result: "blocked",
+        message: "未コミットの変更があるため消していません (src/a.ts)",
+        keptBranch: null,
+      },
+    },
+  });
+  expect(f.logs).toEqual([
+    {
+      conversationId: chat.id,
+      message:
+        "worktree status-kept は残しました: 未コミットの変更があるため消していません (src/a.ts)",
+    },
+  ]);
+});
+
+it("worktree の中で別のブランチに切り替え、アプリが作ったブランチに既定ブランチに入っていない変更を残して会話を完了にすると、worktree は消え、そのブランチはローカルにもリモートにも残り、残した理由が表示される", async () => {
   const f = await fixture();
   f.fake.addRemote(f.project);
   const chat = await f.start({ kind: "new_worktree", name: "kept-branch" });
@@ -424,10 +454,10 @@ it("worktree の中で別のブランチに切り替え、アプリが作った�
   f.fake.checkout(chat.path, { branch: "other" });
   f.fake.reset(chat.path, "refs/heads/main");
 
-  expect(await f.close(chat.id)).toEqual({
+  expect(await f.complete(chat.id)).toEqual({
     status: 200,
     body: {
-      closedAt,
+      stageChangedAt: closedAt,
       worktree: {
         name: "kept-branch",
         result: "removed",
@@ -468,8 +498,13 @@ it("閉じた会話をもう一度閉じると、worktree を確かめ直し、�
   expect(await f.close(chat.id)).toEqual({
     status: 200,
     body: {
-      closedAt,
-      worktree: { name: "retry", result: "removed", message: null, keptBranch: null },
+      stageChangedAt: closedAt,
+      worktree: {
+        name: "retry",
+        result: "removed",
+        message: null,
+        keptBranch: { name: "retry", message: "取り下げではブランチを残します" },
+      },
     },
   });
   expect(f.fake.worktreePaths(f.project)).not.toContain(chat.path);
@@ -490,42 +525,171 @@ it("自動フローの worktree で動く会話を閉じても、その worktree
     )
     .run(path);
 
-  expect(await f.close("chat")).toEqual({ status: 200, body: { closedAt, worktree: null } });
+  expect(await f.close("chat")).toEqual({
+    status: 200,
+    body: { stageChangedAt: closedAt, worktree: null },
+  });
   expect(f.fake.worktreePaths(f.project)).toContain(path);
 });
 
-it("（US-076）閉じていないほかの会話が使う worktree は、会話を閉じても残る", async () => {
-  const f = await fixture();
-  const first = await f.start({ kind: "new_worktree", name: "shared" });
-  await f.start({ kind: "worktree", worktreeId: first.worktreeId });
+it.each(["complete", "withdraw"] as const)(
+  "（US-076）終了していないほかの会話が使う worktree は、会話を %s にしても残る",
+  async (operation) => {
+    const f = await fixture();
+    const first = await f.start({ kind: "new_worktree", name: "shared" });
+    await f.start({ kind: "worktree", worktreeId: first.worktreeId });
 
-  expect(await f.close(first.id)).toEqual({
+    expect(operation === "complete" ? await f.complete(first.id) : await f.close(first.id)).toEqual(
+      {
+        status: 200,
+        body: {
+          stageChangedAt: closedAt,
+          worktree: { name: "shared", result: "shared", message: null, keptBranch: null },
+        },
+      },
+    );
+
+    expect(f.fake.worktreePaths(f.project)).toContain(first.path);
+  },
+);
+
+it("（US-076）アプリが作った worktree で動く会話を取り下げると、worktree は消え、アプリが作ったブランチは残り、残したことが返る", async () => {
+  const f = await fixture();
+  const chat = await f.start({ kind: "new_worktree", name: "withdraw-kept" });
+
+  expect(await f.close(chat.id)).toEqual({
     status: 200,
     body: {
-      closedAt,
-      worktree: { name: "shared", result: "shared", message: null, keptBranch: null },
+      stageChangedAt: closedAt,
+      worktree: {
+        name: "withdraw-kept",
+        result: "removed",
+        message: null,
+        keptBranch: { name: "withdraw-kept", message: "取り下げではブランチを残します" },
+      },
     },
   });
+  expect(f.fake.worktreePaths(f.project)).not.toContain(chat.path);
+  expect(f.fake.branches(f.project)).toContain("withdraw-kept");
+  expect(f.conversationRow(chat.id)).toEqual({
+    cwd: f.project,
+    worktree_id: null,
+    stage: "withdrawn",
+  });
+});
 
-  expect(f.fake.worktreePaths(f.project)).toContain(first.path);
+it("取り下げではアプリが作っていない worktree を消さず、worktree は null を返す", async () => {
+  const f = await fixture();
+  const external = join(f.project, "..", "external-worktree");
+  f.fake.addWorktree(f.project, external, { branch: "external", start: "refs/heads/main" });
+  f.serverDb.sqlite
+    .prepare(
+      "INSERT INTO worktrees (id,project_id,path,branch,origin) VALUES ('external','p',?,'external','user')",
+    )
+    .run(external);
+  f.serverDb.sqlite
+    .prepare(
+      "INSERT INTO conversations (id,project_id,kind,title,cwd,worktree_id,run_state) VALUES ('chat','p','chat','会話',?,'external','idle')",
+    )
+    .run(external);
+
+  expect(await f.close("chat")).toEqual({
+    status: 200,
+    body: { stageChangedAt: closedAt, worktree: null },
+  });
+  expect(f.fake.worktreePaths(f.project)).toContain(external);
+  expect(f.removedAt("external")).toEqual({ removed_at: null });
+});
+
+it("（US-076）設計完了の会話は、実装の会話が引き継いで使っているあいだは worktree が残る", async () => {
+  const f = await fixture();
+  const chat = await f.start({ kind: "new_worktree", name: "design-shared" });
+  f.serverDb.sqlite
+    .prepare(
+      "UPDATE conversations SET stage='design_completed', stage_changed_at=?, stage_manual=0 WHERE id=?",
+    )
+    .run(closedAt, chat.id);
+  f.serverDb.sqlite
+    .prepare(
+      "INSERT INTO conversations (id,project_id,kind,title,cwd,worktree_id,run_state,stage) VALUES ('impl','p','chat','実装の会話',?,?,'idle','implement')",
+    )
+    .run(chat.path, chat.worktreeId);
+
+  expect(await f.complete(chat.id)).toEqual({
+    status: 200,
+    body: {
+      stageChangedAt: closedAt,
+      worktree: { name: "design-shared", result: "shared", message: null, keptBranch: null },
+    },
+  });
+  expect(f.fake.worktreePaths(f.project)).toContain(chat.path);
+});
+
+it("（US-076）設計完了で実装の会話が worktree を引き継がないときは、完了にしたときと同じ条件で消える", async () => {
+  const f = await fixture();
+  const chat = await f.start({ kind: "new_worktree", name: "design-alone" });
+  f.serverDb.sqlite
+    .prepare(
+      "UPDATE conversations SET stage='design_completed', stage_changed_at=?, stage_manual=0 WHERE id=?",
+    )
+    .run(closedAt, chat.id);
+
+  expect(await f.complete(chat.id)).toEqual({
+    status: 200,
+    body: {
+      stageChangedAt: closedAt,
+      worktree: { name: "design-alone", result: "removed", message: null, keptBranch: null },
+    },
+  });
+  expect(f.fake.worktreePaths(f.project)).not.toContain(chat.path);
+  expect(f.conversationRow(chat.id)).toEqual({
+    cwd: f.project,
+    worktree_id: null,
+    stage: "design_completed",
+  });
 });
 
 it("閉じる会話のスレッドと、閉じたほかの会話のスレッドは、worktree を使う会話に数えない", async () => {
   const f = await fixture();
   const chat = await f.start({ kind: "new_worktree", name: "with-thread" });
   const insert = f.serverDb.sqlite.prepare(
-    "INSERT INTO conversations (id,project_id,kind,parent_conversation_id,title,cwd,worktree_id,run_state,closed_at) VALUES (?,'p',?,?,?,?,?,'idle',?)",
+    "INSERT INTO conversations (id,project_id,kind,parent_conversation_id,title,cwd,worktree_id,run_state,closed_at,stage,stage_changed_at,stage_manual) VALUES (?,'p',?,?,?,?,?,'idle',?,?,?,?)",
   );
-  insert.run("thread", "thread", chat.id, "スレッド", chat.path, chat.worktreeId, null);
-  insert.run("closed-chat", "chat", null, "閉じた会話", chat.path, chat.worktreeId, 1);
+  insert.run(
+    "thread",
+    "thread",
+    chat.id,
+    "スレッド",
+    chat.path,
+    chat.worktreeId,
+    null,
+    null,
+    null,
+    0,
+  );
+  insert.run(
+    "closed-chat",
+    "chat",
+    null,
+    "終了した会話",
+    chat.path,
+    chat.worktreeId,
+    null,
+    "done",
+    1,
+    1,
+  );
   insert.run(
     "closed-thread",
     "thread",
     "closed-chat",
-    "閉じた会話のスレッド",
+    "終了した会話のスレッド",
     chat.path,
     chat.worktreeId,
     null,
+    null,
+    null,
+    0,
   );
 
   expect(await f.close(chat.id)).toMatchObject({ body: { worktree: { result: "removed" } } });
@@ -578,7 +742,7 @@ it("生きている裏のタスクを残して閉じた会話の worktree は残
   expect(await f.close(chat.id)).toEqual({
     status: 200,
     body: {
-      closedAt,
+      stageChangedAt: closedAt,
       worktree: {
         name: "background",
         result: "blocked",
@@ -600,7 +764,7 @@ it("worktree の排他を取れないときは、閉じても worktree を残し
     expect(await f.close(chat.id)).toEqual({
       status: 200,
       body: {
-        closedAt,
+        stageChangedAt: closedAt,
         worktree: { name: "busy", result: "unknown", message: null, keptBranch: null },
       },
     });
@@ -614,10 +778,15 @@ it("確かめる前に開き直された会話は、worktree を残して null �
   const f = await fixture();
   const chat = await f.start({ kind: "new_worktree", name: "reopened" });
   f.beforeComplete(() => {
-    f.serverDb.sqlite.prepare("UPDATE conversations SET closed_at=NULL WHERE id=?").run(chat.id);
+    f.serverDb.sqlite
+      .prepare("UPDATE conversations SET stage='reply', stage_manual=0 WHERE id=?")
+      .run(chat.id);
   });
 
-  expect(await f.close(chat.id)).toEqual({ status: 200, body: { closedAt, worktree: null } });
+  expect(await f.close(chat.id)).toEqual({
+    status: 200,
+    body: { stageChangedAt: closedAt, worktree: null },
+  });
   expect(f.fake.worktreePaths(f.project)).toContain(chat.path);
 });
 
@@ -649,7 +818,7 @@ it("ランナーにつながらず会話を削除できなかったときは、w
   expect(f.conversationRow(chat.id)).toEqual({
     cwd: chat.path,
     worktree_id: chat.worktreeId,
-    closed_at: null,
+    stage: null,
   });
 });
 
@@ -676,8 +845,8 @@ it("生きている裏のタスクを残して削除した会話の worktree は
 it("（US-048）worktree を消した会話に続きを送ると、同じ場所に既定ブランチの最新から worktree が作り直され、その中で会話が再開する", async () => {
   const f = await fixture();
   const chat = await f.start({ kind: "new_worktree", name: "resumed" });
-  expect(await f.close(chat.id)).toMatchObject({ body: { worktree: { result: "removed" } } });
-  const latest = f.fake.commit(f.project, "閉じたあとに既定ブランチへ入った変更");
+  expect(await f.complete(chat.id)).toMatchObject({ body: { worktree: { result: "removed" } } });
+  const latest = f.fake.commit(f.project, "終えたあとに既定ブランチへ入った変更");
 
   await f.send(chat.id, "続きをお願いします");
 
@@ -687,14 +856,14 @@ it("（US-048）worktree を消した会話に続きを送ると、同じ場所�
     branch: f.fake.currentBranch(chat.path),
     opened: f.sdk.opened.at(-1),
     row,
-    closed: (f.conversationRow(chat.id) as { closed_at: number | null }).closed_at,
+    stage: (f.conversationRow(chat.id) as { stage: string | null }).stage,
     worktrees: f.liveWorktrees(),
   }).toEqual({
     head: latest,
     branch: "resumed",
     opened: expect.objectContaining({ cwd: chat.path, resume: true }),
     row: { cwd: chat.path, worktree_id: expect.any(String), removed_worktree_id: null },
-    closed: null,
+    stage: "reply",
     worktrees: [{ path: chat.path, branch: "resumed", origin: "user", branch_created: 1 }],
   });
   expect(row.worktree_id).not.toBe(chat.worktreeId);
@@ -711,7 +880,7 @@ it.each([
   async ({ leave }) => {
     const f = await fixture();
     const chat = await f.start({ kind: "new_worktree", name: "resumed" });
-    await f.close(chat.id);
+    await f.complete(chat.id);
     leave(f);
 
     await f.send(chat.id, "続きをお願いします");
@@ -726,7 +895,7 @@ it.each([
 it("同じパスにほかのフォルダがあって作り直せなければ、プロジェクトのディレクトリで再開し、作り直しの印を残す", async () => {
   const f = await fixture();
   const chat = await f.start({ kind: "new_worktree", name: "occupied" });
-  await f.close(chat.id);
+  await f.complete(chat.id);
   mkdirSync(chat.path, { recursive: true });
   writeFileSync(join(chat.path, "note.txt"), "開発者のファイル");
 
@@ -760,7 +929,7 @@ describe("結合 (作り直し)", () => {
   it("元の会話とスレッドに同じ印があり、続けて送ると、worktree が 1 つだけでき、両方がそこへ戻る", async () => {
     const f = await fixture();
     const chat = await f.start({ kind: "new_worktree", name: "shared-restore" });
-    await f.close(chat.id);
+    await f.complete(chat.id);
     addThread(f, chat.id, chat.worktreeId);
 
     await f.send(chat.id, "元の会話の続き");
@@ -781,7 +950,7 @@ describe("結合 (作り直し)", () => {
   it("同じパスに記録だけがあり、フォルダも Git の登録も無ければ、古い記録を消した扱いにして作り直す", async () => {
     const f = await fixture();
     const chat = await f.start({ kind: "new_worktree", name: "stale-record" });
-    await f.close(chat.id);
+    await f.complete(chat.id);
     f.serverDb.sqlite
       .prepare(
         "INSERT INTO worktrees (id,project_id,path,branch,branch_created,origin) VALUES ('stale','p',?,'stale-record',1,'user')",
@@ -804,7 +973,7 @@ describe("結合 (作り直し)", () => {
   it("印のある会話からストックの質問を送ると、元の会話の worktree が作り直され、スレッドが始まる", async () => {
     const f = await fixture();
     const chat = await f.start({ kind: "new_worktree", name: "stocked" });
-    await f.close(chat.id);
+    await f.complete(chat.id);
     f.serverDb.sqlite
       .prepare(
         "INSERT INTO stock_items (id,conversation_id,kind,text,quote,state) VALUES ('q',?,'question','この関数は何をしますか',?,'stocked')",
@@ -834,7 +1003,7 @@ describe("結合 (作り直し)", () => {
   it("同じパスにほかのフォルダがあって作り直せなければ、ストックの質問で始めたスレッドに元の会話の印を写す", async () => {
     const f = await fixture();
     const chat = await f.start({ kind: "new_worktree", name: "occupied-stock" });
-    await f.close(chat.id);
+    await f.complete(chat.id);
     mkdirSync(chat.path, { recursive: true });
     writeFileSync(join(chat.path, "note.txt"), "開発者のファイル");
     f.serverDb.sqlite
@@ -863,7 +1032,7 @@ describe("結合 (作り直し)", () => {
   it("印のある会話へ、プロジェクトのディレクトリにだけあるファイルを引用した指示を送ると、作り直した worktree のファイルと比べて引用に違うと付ける", async () => {
     const f = await fixture();
     const chat = await f.start({ kind: "new_worktree", name: "quoted" });
-    await f.close(chat.id);
+    await f.complete(chat.id);
     writeFileSync(join(f.project, "a.txt"), "X\n");
     f.serverDb.sqlite
       .prepare(
@@ -901,7 +1070,7 @@ describe("結合 (作り直し)", () => {
   it("印のある会話からスレッドを始めると、元の会話の worktree が作り直され、スレッドの作業ディレクトリがそのパスになる", async () => {
     const f = await fixture();
     const chat = await f.start({ kind: "new_worktree", name: "forked" });
-    await f.close(chat.id);
+    await f.complete(chat.id);
 
     const thread = (
       await f.runner.runtime.fork(chat.id, { title: "スレッド", kind: "thread" })
@@ -928,8 +1097,14 @@ it("CLI の引き継ぎに使った worktree は、最後の別の会話を閉�
     )
     .run(imported.id);
 
-  expect(await f.close(imported.id)).toEqual({ status: 200, body: { closedAt, worktree: null } });
-  expect(await f.close(other.id)).toEqual({ status: 200, body: { closedAt, worktree: null } });
+  expect(await f.close(imported.id)).toEqual({
+    status: 200,
+    body: { stageChangedAt: closedAt, worktree: null },
+  });
+  expect(await f.close(other.id)).toEqual({
+    status: 200,
+    body: { stageChangedAt: closedAt, worktree: null },
+  });
   expect(await f.request("DELETE", `/conversations/${imported.id}`)).toEqual({
     status: 200,
     body: { deleted: [imported.id] },
@@ -952,10 +1127,10 @@ it("（US-065）origin のブランチが手元と同じ先端のときは、会
   const chat = await f.start({ kind: "new_worktree", name: "remote-clean" });
   f.fake.pushCommit(f.project, "remote-clean", f.fake.branchHead(f.project, "remote-clean")!);
 
-  expect(await f.close(chat.id)).toEqual({
+  expect(await f.complete(chat.id)).toEqual({
     status: 200,
     body: {
-      closedAt,
+      stageChangedAt: closedAt,
       worktree: { name: "remote-clean", result: "removed", message: null, keptBranch: null },
     },
   });
@@ -974,10 +1149,10 @@ it("（US-065）アプリが作ったブランチのリモートの先端が手�
   f.fake.pushCommit(f.project, "remote-diff", head);
   const remote = f.fake.commitOnRemote(f.project, "remote-diff", "リモートの変更");
 
-  expect(await f.close(chat.id)).toEqual({
+  expect(await f.complete(chat.id)).toEqual({
     status: 200,
     body: {
-      closedAt,
+      stageChangedAt: closedAt,
       worktree: {
         name: "remote-diff",
         result: "removed",
@@ -1003,10 +1178,10 @@ it("（US-065）origin に届かないときは、会話を閉じてもブラン
   f.fake.pushCommit(f.project, "remote-error", head);
   f.fake.failNext("remoteBranchTip", "fatal: could not read from remote");
 
-  expect(await f.close(chat.id)).toEqual({
+  expect(await f.complete(chat.id)).toEqual({
     status: 200,
     body: {
-      closedAt,
+      stageChangedAt: closedAt,
       worktree: {
         name: "remote-error",
         result: "removed",
@@ -1024,15 +1199,15 @@ it("（US-065）origin に届かないときは、会話を閉じてもブラン
   }).toEqual({ local: head, remote: head });
 });
 
-it("（US-065）アプリが作っていないブランチで作った worktree を閉じると、worktree は消え、ブランチは残る", async () => {
+it("（US-065）アプリが作っていないブランチで作った worktree を完了にすると、worktree は消え、ブランチは残る", async () => {
   const f = await fixture();
   f.fake.branch(f.project, "existing");
   const chat = await f.start({ kind: "new_worktree", name: "existing" });
 
-  expect(await f.close(chat.id)).toEqual({
+  expect(await f.complete(chat.id)).toEqual({
     status: 200,
     body: {
-      closedAt,
+      stageChangedAt: closedAt,
       worktree: { name: "existing", result: "removed", message: null, keptBranch: null },
     },
   });

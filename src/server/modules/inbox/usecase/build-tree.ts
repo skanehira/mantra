@@ -36,8 +36,8 @@ export function buildTree(snapshot: InboxSnapshot, deps: InboxDependencies): Pro
         lastActivityAt: card.lastActivityAt,
         sign: card.sign,
         unread: card.unread,
-        scheduleTasks: card.closedAt !== null ? [] : (card.scheduleTasks ?? []),
-        scheduleTaskCount: card.closedAt !== null ? 0 : (card.scheduleTaskCount ?? 0),
+        scheduleTasks: card.scheduleTasks ?? [],
+        scheduleTaskCount: card.scheduleTaskCount ?? 0,
       })),
     projects: boards.map(({ project: p, cards }) => {
       const cardsByKey = new Map(cards.map((entry) => [entry.card.key, entry]));
@@ -58,8 +58,8 @@ export function buildTree(snapshot: InboxSnapshot, deps: InboxDependencies): Pro
             id: c.id,
             title: c.title ?? "",
             ...signOf(cardsByKey, `conversation:${c.id}`),
-            scheduleTasks: c.closedAt !== null ? [] : (c.scheduleTasks ?? []),
-            scheduleTaskCount: c.closedAt !== null ? 0 : (c.scheduleTaskCount ?? 0),
+            scheduleTasks: c.ended ? [] : (c.scheduleTasks ?? []),
+            scheduleTaskCount: c.ended ? 0 : (c.scheduleTaskCount ?? 0),
           })),
         terminals: terminals
           .filter((terminal) => terminal.projectId === p.id)

@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import {
-  closeWithdrawalKeyPrefix,
+  endWithdrawalKeyPrefix,
   type NotificationRepository,
   type NotificationRow,
   type NotificationTarget,
@@ -11,7 +11,7 @@ const returnedIds = (rows: unknown[]) => (rows as { id: string }[]).map(({ id })
 const waitingOnly = "AND reason NOT LIKE 'alert\\_%' ESCAPE '\\'";
 const withoutPendingClose = `AND id NOT IN (
   SELECT pending.value FROM settings, json_each(settings.value, '$.notificationIds') AS pending
-  WHERE settings.key GLOB '${closeWithdrawalKeyPrefix}*' AND pending.type = 'text'
+  WHERE settings.key GLOB '${endWithdrawalKeyPrefix}*' AND pending.type = 'text'
 )`;
 
 export function createNotificationRepository(sqlite: Database.Database): NotificationRepository {

@@ -25,7 +25,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-async function setup(options: { gitDeadline?: () => AbortSignal } = {}) {
+async function setup(options: { gitDeadline?: () => AbortSignal; agentRules?: unknown[] } = {}) {
   const home = realpathSync(createTempHome());
   const database = openMigratedDatabase(home);
   const project = join(home, "project");
@@ -39,7 +39,7 @@ async function setup(options: { gitDeadline?: () => AbortSignal } = {}) {
     )
     .run(project);
   const agent = new ScriptedAgent({
-    rules: [],
+    rules: [...((options.agentRules as never[]) ?? [])],
     fallback: [{ text: "対応しました。" }, { end: "success" }],
   });
   const logs: LogEntry[] = [];
@@ -168,12 +168,12 @@ describe("完了の知らせの受け付け", () => {
     {
       count: "4 件",
       files: ["src/d.ts", "src/a.ts", "src/c.ts", "src/b.ts"],
-      text: "作業場所に未コミットの変更が 4 件あるので、完了を記録しませんでした (例: src/a.ts、src/b.ts、src/c.ts)。変更をコミットして依頼どおりに反映してから、もう一度 done を知らせてください。自分の作業でない変更は、コミットせずに扱いを開発者に確かめてください。開発者が変更を残したまま終えると決めたときは、done を知らせず、会話を閉じるよう開発者に伝えてください。",
+      text: "作業場所に未コミットの変更が 4 件あるので、完了を記録しませんでした (例: src/a.ts、src/b.ts、src/c.ts)。変更をコミットして依頼どおりに反映してから、もう一度 done を知らせてください。自分の作業でない変更は、コミットせずに扱いを開発者に確かめてください。開発者が変更を残したまま終えると決めたときは、done を知らせず、取り下げるよう開発者に伝えてください。",
     },
     {
       count: "1 件",
       files: ["notes.md"],
-      text: "作業場所に未コミットの変更が 1 件あるので、完了を記録しませんでした (例: notes.md)。変更をコミットして依頼どおりに反映してから、もう一度 done を知らせてください。自分の作業でない変更は、コミットせずに扱いを開発者に確かめてください。開発者が変更を残したまま終えると決めたときは、done を知らせず、会話を閉じるよう開発者に伝えてください。",
+      text: "作業場所に未コミットの変更が 1 件あるので、完了を記録しませんでした (例: notes.md)。変更をコミットして依頼どおりに反映してから、もう一度 done を知らせてください。自分の作業でない変更は、コミットせずに扱いを開発者に確かめてください。開発者が変更を残したまま終えると決めたときは、done を知らせず、取り下げるよう開発者に伝えてください。",
     },
   ])(
     "（US-093）会話の worktree に未コミットの変更が残っているあいだ ($count) に AI が完了を知らせると、ツールの失敗が返り、会話の工程は変わらない",
@@ -191,6 +191,39 @@ describe("完了の知らせの受け付け", () => {
       expect(f.events(id)).toEqual([{ stage: "implement", trigger: "report" }]);
     },
   );
+
+  it("（US-076）AI の完了の知らせで会話が完了になると、作業中のスレッドを止めて完了の合図を出す", async () => {
+    const f = await setup({
+      agentRules: [{ match: "^作業中$", steps: [{ text: "作業中" }, { hold: true }] }],
+    });
+    const id = await f.start();
+    const thread = (
+      await f.runner.runtime.start({
+        projectId: "p",
+        kind: "thread",
+        parentConversationId: id,
+        cwd: f.project,
+        title: "スレッド",
+      })
+    )._unsafeUnwrap().conversationId;
+    expect(
+      (
+        await f.runner.runtime.send(thread, {
+          text: "作業中",
+          images: [],
+          origin: "developer",
+        })
+      ).isOk(),
+    ).toBe(true);
+    await expect.poll(() => f.runner.runtime.store.get(thread)?.runState).toBe("working");
+    const completed: string[] = [];
+    f.runner.runtime.subscribe((signal) => {
+      if (signal.type === "conversationCompleted") completed.push(signal.conversationId);
+    });
+    expect(await f.report(id, "done")).toEqual(recorded);
+    expect(completed).toEqual([id]);
+    await expect.poll(() => f.runner.runtime.store.get(thread)?.runState).toBe("stopped");
+  });
 
   it("（US-093）会話が worktree を使わずプロジェクトの clone で作業しているときは、未コミットの変更があっても、AI の完了の知らせが記録される", async () => {
     const f = await setup();

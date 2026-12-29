@@ -116,41 +116,43 @@ describe("カードの状況の欄の文", () => {
       "実装 11分",
     ],
     [
-      "閉じたカードは閉じたことと作業にかかった時間",
+      "終了したカードは工程の名前と作業にかかった時間",
       "done",
       {
         sign: "done",
         section: null,
         reason: null,
-        closedAt: now - 7_200_000,
+        stageLabel: "完了",
+        stageChangedAt: now - 7_200_000,
         workDurationMs: 7_200_000,
       },
-      "閉じた 作業 2時間0分",
+      "完了 作業 2時間0分",
     ],
     [
-      "完了を知らせた閉じていない完了のカードは完了したことと作業にかかった時間",
+      "取り下げのカードは「取り下げ」と作業にかかった時間",
       "done",
       {
         sign: "done",
         section: null,
         reason: null,
-        closedAt: null,
-        doneAt: now - 60_000,
+        stageLabel: "取り下げ",
+        stageChangedAt: now - 60_000,
         workDurationMs: 60_000,
       },
-      "完了 作業 1分",
+      "取り下げ 作業 1分",
     ],
     [
-      "作業にかかった時間を出せない閉じたカードは「閉じた」だけを出す",
+      "作業にかかった時間を出せない終了したカードは工程の名前だけを出す",
       "done",
       {
         sign: "done",
         section: null,
         reason: null,
-        closedAt: now - 7_200_000,
+        stageLabel: "完了",
+        stageChangedAt: now - 7_200_000,
         workDurationMs: null,
       },
-      "閉じた",
+      "完了",
     ],
   ])("%s", (_, column, patch, expected) => {
     expect(cardStatus(conversation(patch), column, now)).toBe(expected);
@@ -169,12 +171,13 @@ describe("カードの状況の欄の文", () => {
       sign: "done",
       section: null,
       reason: null,
-      closedAt: 1_000,
+      stageLabel: "完了",
+      stageChangedAt: 1_000,
       workDurationMs: 2_700_000,
     });
     expect([cardStatus(done, "done", 2_000), cardStatus(done, "done", 9_000_000)]).toEqual([
-      "閉じた 作業 45分",
-      "閉じた 作業 45分",
+      "完了 作業 45分",
+      "完了 作業 45分",
     ]);
   });
 });
@@ -184,8 +187,8 @@ describe("カードの開く先", () => {
     ["待ちのカードは末尾を付けずに会話を開く", { sign: "waiting" }, "/conversations/c"],
     ["作業中のカードは末尾を付けて会話を開く", { sign: "working" }, "/conversations/c?tail=1"],
     [
-      "完了のカラムの閉じた会話は末尾を付けずに会話を開く",
-      { sign: "done", section: null, reason: null, closedAt: now },
+      "完了のカラムの終了した会話は末尾を付けずに会話を開く",
+      { sign: "done", section: null, reason: null, stageLabel: "完了", stageChangedAt: now },
       "/conversations/c",
     ],
   ])("%s", (_, patch, expected) => {
@@ -339,18 +342,19 @@ describe("（US-078）実装中のカードの状況の欄", () => {
     );
   });
 
-  it("PR を残したまま閉じた会話の完了のカードは、PR の段階の行と PR を残して閉じた会話を補足にする", () => {
-    const closedWithPullRequest = card({
+  it("PR を残したまま取り下げた会話の完了のカードは、PR の段階の行と PR を残して取り下げの会話を補足にする", () => {
+    const endedWithPullRequest = card({
       sign: "done",
       section: null,
       reason: null,
-      closedAt: later - 60_000,
+      stageLabel: "取り下げ",
+      stageChangedAt: later - 60_000,
       workDurationMs: 60_000,
-      status: "PR を残して閉じた会話",
+      status: "PR を残して取り下げの会話",
       pullRequests: "PR #12 · merge 待ち",
     });
-    expect(cardItem(closedWithPullRequest, "done", env(later)).copy).toBe(
-      "予約 API の壁打ち\n閉じた 作業 1分\nPR #12 · merge 待ち\nPR を残して閉じた会話",
+    expect(cardItem(endedWithPullRequest, "done", env(later)).copy).toBe(
+      "予約 API の壁打ち\n取り下げ 作業 1分\nPR #12 · merge 待ち\nPR を残して取り下げの会話",
     );
   });
 
@@ -362,16 +366,15 @@ describe("（US-078）実装中のカードの状況の欄", () => {
 });
 
 describe("設計完了のカード", () => {
-  it("（US-093）閉じていない設計完了の会話は完了のカラムで「設計完了」と作業にかかった時間を出す", () => {
+  it("（US-093）設計完了の会話は完了のカラムで「設計完了」と作業にかかった時間を出す", () => {
     expect(
       cardStatus(
         card({
           sign: "done",
           section: null,
           reason: null,
-          closedAt: null,
-          designCompletedAt: 2_400_000,
-          doneAt: null,
+          stageLabel: "設計完了",
+          stageChangedAt: 2_400_000,
           workDurationMs: 1_200_000,
         }),
         "done",
@@ -539,7 +542,6 @@ describe("ペンディングのカラムと手動で設定したステータス�
   it("手動で設定したステータスが完了のカードは、完了の作業にかかった時間と PR の段階の行を出す", () => {
     const value = manual({
       sign: "done",
-      doneAt: now - 60_000,
       workDurationMs: 60_000,
       stageLabel: "完了",
       stageChangedAt: now - 60_000,

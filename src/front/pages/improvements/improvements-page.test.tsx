@@ -1179,7 +1179,7 @@ it("回の行は改善を止めているときに件数を必須にし、検証�
 
 it("回の行は通常の説明と幅 7rem の件数欄を右に並べ、空なら件数なしで送る", async () => {
   const { api } = await mount();
-  expect(screen.getByText("毎日 04:00 と、会話を閉じたときに教訓をまとめます")).toBeTruthy();
+  expect(screen.getByText("毎日 04:00 と、会話が完了したときに教訓をまとめます")).toBeTruthy();
   const input = screen.getByLabelText("拾う会話の件数");
   expect(input.className).toContain("w-28");
   expect(input.getAttribute("placeholder")).toBe("空なら全部");
@@ -1242,7 +1242,7 @@ it("反映していない改善案が 0 件なら空の案内を出す", async (
   expect(screen.getByText("反映していない改善案はありません")).toBeTruthy();
   expect(
     screen.getByText(
-      "閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。",
+      "完了した会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。",
     ),
   ).toBeTruthy();
 });

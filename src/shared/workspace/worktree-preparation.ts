@@ -28,7 +28,7 @@ export function worktreePreparationPhaseText(phase: WorktreePreparationPhase | n
 
 export function worktreePreparationBlockedMessage(
   state: WorktreePreparationState,
-  purpose: "use" | "sendEmpty" | "close" | "delete" | "retry",
+  purpose: "use" | "sendEmpty" | "complete" | "withdraw" | "remaining" | "delete" | "retry",
 ): string {
   if (state === "failed") {
     return purpose === "sendEmpty"
@@ -36,8 +36,12 @@ export function worktreePreparationBlockedMessage(
       : "worktree を作成できませんでした。作り直してから使えます。";
   }
   switch (purpose) {
-    case "close":
-      return "worktree を作成中です。作成が終わってから閉じてください。";
+    case "complete":
+      return "worktree を作成中です。作成が終わってから完了にしてください";
+    case "withdraw":
+      return "worktree を作成中です。作成が終わってから取り下げてください";
+    case "remaining":
+      return "worktree を作成中です。作成が終わってから完了か取り下げをしてください。";
     case "delete":
       return "worktree を作成中です。作成が終わってから削除してください。";
     case "sendEmpty":

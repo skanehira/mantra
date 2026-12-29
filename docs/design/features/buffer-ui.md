@@ -760,7 +760,7 @@ type BufferProps = {
 - 主のウィンドウを登録しない画面 (取得失敗の案内など) でも、切り替えのあいだは 1 秒で終わる。その後は、Tab でボタンへ移るなどのブラウザの既定の動きが今と同じに効く
 - 画面を移らずに右のウィンドウの表示を替える操作 (`Ctrl+h`、表示を開く) は、この節の対象にしない
 
-**機能が始める溜めるあいだ**: 画面の移動のほかに、機能がキーを溜めるあいだを始めて終えられる。使うのは、会話を閉じる前の確認の確かめ中である (`features/conversation-lifecycle.md`「閉じる前の確認」)。
+**機能が始める溜めるあいだ**: 画面の移動のほかに、機能がキーを溜めるあいだを始めて終えられる。使うのは、会話の完了・取り下げの確認の確かめ中である (`features/conversation-lifecycle.md`「完了・取り下げの確認」)。
 
 - 始まりと終わりは、始めた機能が決める。終えるときに、溜めたキーを渡すか捨てるかを指定する
 - このあいだは、フォーカスの場所によらず、すべてのキーを溜める。Command を伴うキーはブラウザに渡す。Esc と Ctrl+[ は溜めずに、始めた機能へ渡す。Shift・Ctrl・Alt だけの押下は溜めない
@@ -1013,7 +1013,7 @@ type KeymapEntry = {
 | `Space n` | `conversation.new` | 会話を始めるモーダルを開く (`features/conversation.md`「会話を始めるモーダル」) | Normal | `conversation` |
 | `Space ,` | `conversation.settings` | 会話の設定を開く | Normal (会話) | `agent` |
 | `Space ,` | `conversation.settings` | 会話の設定を開く | Normal (会話) | `provider` |
-| `Space z` | `conversation.close` | 会話を締めくくる | Normal (会話) | `conversation-lifecycle` |
+| `Space z` | `conversation.withdraw` | 会話を取り下げる | Normal (会話) | `conversation-lifecycle` |
 | `Space x` | `agent.stop` | AI を止める | Normal (会話) | `conversation` |
 | `Space P` | `project.register` | プロジェクトを登録する (`features/project-settings.md`「キーでの登録と解除」) | Normal | `project-settings` |
 | `Space D` | `project.remove` | プロジェクトの登録を解除する (`features/project-settings.md`「キーでの登録と解除」) | Normal | `project-settings` |
@@ -1049,7 +1049,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 
 | Space のあと | 割り当て (このうち今の画面で動くものだけを候補に出す) |
 | --- | --- |
-| (Space だけ) | q 質問、c 指示、l ストック、s +送る、r スレッド、a サブエージェント、j 実行中のコマンド、t タイムライン、e ファイル、/ 中身を検索、f 会話を検索、n 会話を始める、, 会話の設定、z 会話を締めくくる、g ターミナル、h 一覧、u 通知、w ワークスペースの選択、p 切り替えの窓、m ツリーを開く・閉じる、x AI を止める、P プロジェクトを登録する、D プロジェクトの登録を解除する |
+| (Space だけ) | q 質問、c 指示、l ストック、s +送る、r スレッド、a サブエージェント、j 実行中のコマンド、t タイムライン、e ファイル、/ 中身を検索、f 会話を検索、n 会話を始める、, 会話の設定、z 会話を取り下げる、g ターミナル、h 一覧、u 通知、w ワークスペースの選択、p 切り替えの窓、m ツリーを開く・閉じる、x AI を止める、P プロジェクトを登録する、D プロジェクトの登録を解除する |
 | `s` | a 全部送る、q 質問だけ送る、c 指示だけ送る |
 
 - 候補の並びは、既定の割り当ての順に、設定で足したものを後ろに続ける。続けて押せるキーの組は「+」を付けた名前で出す
@@ -1070,12 +1070,13 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | `:usage` | 利用量を開く | `project-settings` |
 | `:stats` | 作業の統計を開く | `stats` |
 | `:project <名前>` | プロジェクトを開く | `inbox` |
-| `:status <値>` | 会話のステータスを変える。対象と値は `features/conversation-stage.md`「開発者がステータスを変える」に従う | `conversation-stage` |
+| `:status <値>` | 会話のステータスを変える。`done` は完了の操作と同じく会話を完了にする。終了した会話でも使える。対象と値は `features/conversation-stage.md`「開発者がステータスを変える」に従う | `conversation-stage` |
 | `:merge` | 表示中の会話をマージ待ちの列に並べる。対象は `features/merge-approval.md`「画面 (PC とスマホ)」に従う | `merge-approval` |
 | `:resume` | プロジェクトの会話を探す | `conversation-resume` |
 | `:stop` | AI を止める | `conversation` |
 | `:images clear` | 入力欄に貼った画像をすべて外す | `conversation` |
-| `:close` | 会話を締めくくる | `conversation-lifecycle` |
+| `:withdraw` | 会話を取り下げる | `conversation-lifecycle` |
+| `:done` | 会話を完了にする | `conversation-lifecycle` |
 | `:rg <語>` | ファイルの中身を検索する (`Space /` で `:rg ` が入った状態で開く) | `files` |
 | `:files <語>` | ファイルの名前を検索する | `files` |
 | `:changes` | この会話で AI が変えた箇所の一覧を開く | `files` |
@@ -1146,7 +1147,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 
 | 節 | 動作の名前 |
 | --- | --- |
-| 開く・戻る | `open`、`back`、`view.prev`、`jump.back`、`home`、`conversation.new`、`conversation.close`、`files.open-path`、`link.open`、`question.image.open`、`notifications.open`、`switcher.open` |
+| 開く・戻る | `open`、`back`、`view.prev`、`jump.back`、`home`、`conversation.new`、`conversation.withdraw`、`conversation.done`、`files.open-path`、`link.open`、`question.image.open`、`notifications.open`、`switcher.open` |
 | ウィンドウ | `win.left`、`win.right`、`win.down`、`win.up`、`win.close`、`win.resize`、`win.resize.narrow`、`win.resize.widen`、`win.resize.shorter`、`win.resize.taller`、`win.resize.leave`、`win.move.left`、`win.move.right`、`win.move.up`、`win.move.down`、`right.close`、`workspace.select`、`tree.toggle` |
 | 会話 | `conversation.settings`、`prompt.open`、`prompt.submit`、`prompt.interrupt`、`prompt.prev`、`prompt.next`、`prompt.completion.next`、`prompt.completion.prev`、`prompt.completion.accept`、`prompt.completion.close`、`prompt.ime.` で始まる動作 (`features/prompt-ime.md`「日本語入力のキー」)、`prompt.image.focus`、`prompt.image.prev`、`prompt.image.next`、`prompt.image.delete`、`prompt.image.open`、`prompt.image.leave`、`prompt.image.insert`、`image.row.prev`、`image.row.next`、`image.next`、`image.prev`、`image.close`、`agent.stop`、`diff.expand`、`diff.collapse` |
 | 質問と指示 | `stock.question`、`stock.instruct`、`stock.list`、`item.edit`、`item.delete`、`item.undo`、`stock.quote.expand`、`stock.quote.collapse`、`mark.next`、`mark.prev`、`stock.send.all`、`stock.send.questions`、`stock.send.instructions`、`thread.list`、`subagent.list` |
@@ -1277,7 +1278,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 - 名前の行の右に、キーの案内「Ctrl+h 前の画像」「Ctrl+l 次の画像」「Esc 閉じる」を 12px で出す。画像が 1 枚のときは Ctrl+h と Ctrl+l の案内を省く。説明文がスクロールできる画像では、「j / k 動かす」を「Esc 閉じる」の前に足す。「j / k 動かす」のキーは `image.down` と `image.up` の割り当てから解き、割り当ての無い動作は省く。モーダルはすべてのキーを受け取り `:h` を開けないので、ステータス行ではなくモーダルの中に出す (「ステータス行」)
 - 案内のキーは、`image-modal` の文脈の割り当てから解く。閉じるキーは、割り当てのうち Esc を出す。入力欄の下の段のヒントは変えない (地の下に隠れる)
 - 名前の行は、幅が足りないときは名前を折り返さず、キーの案内を名前の下の段に回して中央にそろえる。名前の行の置き場所と地の重ね方は変えない
-- 確認を出しているあいだは、確認がキーを受け取るので、モーダルは開かない。モーダルを開いているあいだは、確認を出す操作も、もう 1 つのモーダル (会話を始めるモーダル、閉じる前の確認のモーダル) も呼べない
+- 確認を出しているあいだは、確認がキーを受け取るので、モーダルは開かない。モーダルを開いているあいだは、確認を出す操作も、もう 1 つのモーダル (会話を始めるモーダル、完了・取り下げの確認のモーダル) も呼べない
 - 画面の URL が変わったとき (ブラウザの戻るなど) は閉じる。モーダルは画面の URL にもジャンプの履歴にも残さず、再読み込みでは開き直さない
 - 閉じた後: 開く前に操作していたウィンドウへ戻し、カーソルを Enter を押した行の `id` の行へ戻す。開いているあいだに追記で末尾について行く動きがカーソルを動かしても、その行へ戻す。行が消えていれば「位置の記憶」と同じに探す
 - 入力欄の画像の段から開いたときは、閉じると画像の段へ戻り、開く前に選んでいた画像を選ぶ。その画像が外れていれば、同じ位置の画像を選ぶ。画像が無くなっていれば本文の Normal へ、入力欄が閉じていれば主のウィンドウへ戻る
@@ -1322,7 +1323,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 
 - 会話を始めるモーダルは `features/conversation.md`「会話を始めるモーダル」
 - 会話の設定は `features/agent.md`「会話の設定」。題名の欄は `features/conversation.md`「開発者が題名を変える」
-- 会話を閉じる前の確認は `features/conversation-lifecycle.md`「閉じる前の確認」
+- 会話の完了・取り下げの確認は `features/conversation-lifecycle.md`「完了・取り下げの確認」
 - 会話を探すモーダルは `features/conversation-resume.md`
 - 会話検索の fuzzy finder は `features/conversation-lifecycle.md`「会話の検索」
 - 切り替えの窓は `features/switcher.md`
@@ -1800,7 +1801,9 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 左のツリーの会話の行の固定キー (`Ctrl+v` / `Ctrl+x`) をフォーカスのあるボタンに渡し、ヘルプの「設定と左のツリー」に出す | UI (土台) | `src/front/buffer/focus-keys.ts`、`src/front/components/tree.tsx`、`src/front/buffer/help-lines.ts` | 足す |
 | 設定の数と単一選択に値の検査と増減を使う。送信と応答の管理は設定の保存処理で行う | UI | `src/front/items/field-value.ts`、`src/front/components/settings/field-saves.ts` | 足す |
 | 入力欄の送信と編集の優先順、補完、日本語入力の案内 | UI | `src/front/buffer/PromptEditor.tsx`、`src/front/ime/prompt-ime.ts` | 足す |
-| 会話を閉じた後、ストック、ボードのキー案内 | UI | `src/front/lib/lifecycle/closing-worktree.ts`、`src/front/components/stock/StockWindow.tsx`、`src/front/components/board/board-actions.ts` | 足す |
+| 会話を終了した後、ストック、ボードのキー案内 | UI | `src/front/lib/lifecycle/ending-worktree.ts`、`src/front/components/stock/StockWindow.tsx`、`src/front/components/board/board-actions.ts` | 足す |
+| 既定の割り当ての `Space z` の動作の名前を `conversation.withdraw` にし、`conversation.done` を既定のキーなしで足す。ヘルプの開く・戻るの節に `conversation.withdraw` と `conversation.done` を入れる | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/help-lines.ts` | 足す |
+| 会話が要る動作と、会話かプロジェクトが要る動作の印と、それらを開いていない画面でキーの照合と候補から外す判定 | UI (土台) | `src/front/buffer/keymap/registry.ts`、`src/front/buffer/controller.ts` | 足す |
 | 会話が要る動作と、会話かプロジェクトが要る動作の印 (ストックの一覧、スレッドの一覧、ストックを送る操作、サブエージェントの一覧、実行中のコマンドの一覧、ファイルツリー、ファイルの中身の検索) | UI | `src/front/lib/stock/workspace.tsx`、`src/front/lib/subagent/workspace.tsx`、`src/front/lib/commands/workspace.tsx`、`src/front/lib/files/workspace.tsx` | 足す |
 | 行の種類と行の情報、桁の定義、値の欄の定義 | UI (土台) | `src/front/buffer/line.ts` | 足す |
 | 部品のウィンドウの描画 (行の部品、見えている範囲だけを描く、検索の欄、一致した文字の地、`BufferHandle` の操作の受け口、メニューの行のボタンの並びと説明の行) | UI | `src/front/items/ItemWindow.tsx`、`src/front/items/highlighted.tsx` | 作る |
@@ -1929,8 +1932,8 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 
 1. **空・最小データ**: 設定と左のツリーは「設定と左のツリーのキー」で参照する各画面の空の表示に従う。行を持つ画面が空なら、各機能が `note` の行で知らせる。カーソルを置ける行がないバッファでは 1 行目にカーソルを保ち、Enter などの行の動作は何もしない
 2. **上限・境界値**: 1 万行のバッファに追記を続けても、状態を作り直さない作りで応答を保つ。部品のウィンドウは、1 万行でも見えている範囲と前後 100 行だけを描く。数の欄は `min` と `max` の外へ `Ctrl+a` / `Ctrl+x` で出ず、書いた値が外なら保存しない。`replaceAll` で比べるのは、変わった行が 1,000 行までとし、超えたら前後の共通の行を除いた 1 つの範囲を替える (「追記と行の書き換え」)。番号 + Enter の番号は、そのウィンドウのメニューの行の数までとする。入力欄は 10rem を超えたら欄の中でスクロールする。補完のウィンドウは先頭 100 件までを並べ、10 行を超えたらウィンドウの中でスクロールする。補完のウィンドウの上下は、候補の行 10 行と下の段の高さで決める (「補完のウィンドウ」の「出す場所」)。右のウィンドウの幅は 16rem から、主の領域に 30rem を残す幅までとする (「右のウィンドウの幅」)。キーで変えるときも、段の幅からツリーの幅を引いた幅の 5% ずつ変え、この下限と上限のあいだで止める。位置の記憶は新しい方から 200 件、画面の記憶は新しい方から 50 件、ジャンプの履歴は 50 件、コマンドの履歴は 50 件とする。右のウィンドウの表示と積んだ順は表示先ごとに 1 件 (積んだ表示は 20 件) とする。画面を切り替えるあいだに溜めたキーは、画面の移動を始めてから 1 秒で渡せなければ捨てる。渡したキーの操作が 1 秒で終わらなければ、残りのキーを捨てる (「画面を切り替えるあいだのキー」)。ツリーの全文の幅と折り返しは左右で分ける (「ツリーの行の省略」)。画像のモーダルの説明文は、地の高さの 3 割を超えるときは、その高さまでで縦にスクロールして読む (「画像のモーダル」)。マウスのホイールとトラックパッドのほか、j / k でも動かせる。ウィンドウの大きさが変わると、説明文は折り返し直し、画像は収まる範囲に合わせて縮め直す。説明文がスクロールできるかと、その案内を出すかも、そのときの幅と地の高さで決め直す
-3. **エラー時に利用者へ見えるもの**: 無いコマンドと引数の不足はエラーのメッセージを出す。無い番号と、今の画面で使えない動作はエラーのメッセージを出して何もしない。使えない動作の文は、動作を持つ機能が決める (例: 「締めくくる操作は会話の表示で使えます」)。右のウィンドウの表示の対象の会話が消えているときや、表示を読めないときは、その表示の既存の失敗または空の表示に従う。補完のウィンドウの候補を読めないときは、メッセージではなく、ウィンドウに開いた機能の案内を出す。動作の処理が例外を投げたら、エラーのメッセージを出し、ウィンドウの ErrorBoundary が描画の失敗を受ける。画像のモーダルでは、画像や動画を読み込めないときも説明文を出す
-4. **並行操作・二重実行**: AI の出力の追記と、利用者のキーの入力が重なっても、追記は dispatch で入るので、回数の入力・ビジュアルモード・検索の入力は保たれる。メニューの行の動作は、終わるまで同じウィンドウの Enter とボタンのクリックを受け付けない。確認を出しているあいだは、ほかのキーを受け付けない。モーダルを開いている間のキー操作は、画像のモーダルは「画像のモーダル」に、会話を始めるモーダルは `features/conversation.md`「会話を始めるモーダル」に、閉じる前の確認のモーダルは `features/conversation-lifecycle.md`「閉じる前の確認」に従う。画面を切り替えるあいだに押したキーは溜め、移った先のウィンドウの準備が済んだ後に押した順に渡す (「画面を切り替えるあいだのキー」)。値の欄の保存の応答を待つあいだは、その欄の Enter・`Ctrl+a`・`Ctrl+x` を受け付けない。続けて押した `Ctrl+a` / `Ctrl+x` は、最後に押してから 500 ミリ秒後に 1 回だけ保存する。書いている欄の値は、配信で行を読み直しても書き換えない。補完のウィンドウは、候補の読み込みを待つあいだも打てて、読み込みが終わった時点の語で絞る。右のウィンドウの幅をドラッグしているあいだも、キーの入力と追記は同じに受ける。ドラッグのあいだに右のウィンドウが閉じたら、ドラッグを終え、最後に出していた幅を覚える。ドラッグのあいだに Space m でツリーを開け閉めしたら、その時点のツリーの幅で上限を求め直す
+3. **エラー時に利用者へ見えるもの**: 無いコマンドと引数の不足はエラーのメッセージを出す。無い番号と、今の画面で使えない動作はエラーのメッセージを出して何もしない。使えない動作の文は、動作を持つ機能が決める (例: 「完了・取り下げの操作は会話の表示で使えます」)。右のウィンドウの表示の対象の会話が消えているときや、表示を読めないときは、その表示の既存の失敗または空の表示に従う。補完のウィンドウの候補を読めないときは、メッセージではなく、ウィンドウに開いた機能の案内を出す。動作の処理が例外を投げたら、エラーのメッセージを出し、ウィンドウの ErrorBoundary が描画の失敗を受ける。画像のモーダルでは、画像や動画を読み込めないときも説明文を出す
+4. **並行操作・二重実行**: AI の出力の追記と、利用者のキーの入力が重なっても、追記は dispatch で入るので、回数の入力・ビジュアルモード・検索の入力は保たれる。メニューの行の動作は、終わるまで同じウィンドウの Enter とボタンのクリックを受け付けない。確認を出しているあいだは、ほかのキーを受け付けない。モーダルを開いている間のキー操作は、モーダルごとの節に従う。画像のモーダルは「画像のモーダル」、会話を始めるモーダルは `features/conversation.md`「会話を始めるモーダル」、完了・取り下げの確認のモーダルは `features/conversation-lifecycle.md`「完了・取り下げの確認」である。画面を切り替えるあいだに押したキーは溜め、移った先のウィンドウの準備が済んだ後に押した順に渡す (「画面を切り替えるあいだのキー」)。値の欄の保存の応答を待つあいだは、その欄の Enter・`Ctrl+a`・`Ctrl+x` を受け付けない。続けて押した `Ctrl+a` / `Ctrl+x` は、最後に押してから 500 ミリ秒後に 1 回だけ保存する。書いている欄の値は、配信で行を読み直しても書き換えない。補完のウィンドウは、候補の読み込みを待つあいだも打てて、読み込みが終わった時点の語で絞る。右のウィンドウの幅をドラッグしているあいだも、キーの入力と追記は同じに受ける。ドラッグのあいだに右のウィンドウが閉じたら、ドラッグを終え、最後に出していた幅を覚える。ドラッグのあいだに Space m でツリーを開け閉めしたら、その時点のツリーの幅で上限を求め直す
    - 通常の部品のページで確認を出しているあいだは、フォーカスが入力欄・選択欄にないときは確認のキーと確認のボタンの操作だけを受け付け、Tab / Shift+Tab は確認のボタンの間だけを移る。キーの割り当ての動作を呼ばない。キー列を待っているあいだにマウスでページの要素を押すと、待っているキー列と候補を捨てる
 5. **再表示時の整合**: 設定と左のツリーの操作先は「位置の記憶」に従う。画面に戻ると、画面の記憶から操作中のウィンドウを戻し、右のウィンドウの表示を操作中の会話に合わせて切り替える (「画面ごとの操作中のウィンドウ」)。行を持つ画面に戻ると、覚えたカーソルの位置を `id`、記録と本文の行番号の順に探して置く。行が消えていれば同じ行番号に詰める。開いている画面の行を `replaceAll` で読み直したときは、表示の先頭が文字の変わらない行にあれば、表示の位置を動かさない。キーの割り当てが別の端末で変わったら、配信を受けて読み直し、開いている画面のまま新しいキーで動く。ブラウザの窓の大きさが変わると、覚えた幅から右のウィンドウの出す幅を求め直す。ウィンドウの幅か行の文字が変わると、ツリーとファイルツリーの行が切れているかを測り直す。ツリーを閉じて再読み込みすると、ツリーを閉じたまま出し、覚えた操作中のウィンドウがツリーなら主のウィンドウを操作中にする (「左のツリーの開閉」)。補完のウィンドウを置き直すきっかけは「補完のウィンドウ」の「出す場所」に従う
 6. **表示の寿命**: プレフィックスの候補は次のキーか Esc まで出す。割り当てが変わったときも閉じる。値の欄の選択肢は、選ぶか Esc まで出す。部品のウィンドウとターミナルの Normal モードの検索の欄は Enter か Esc まで出し、一致の地は次の検索か Esc まで付ける。ボタンの並びの説明の行は、カーソルが並びの外へ出るか、ウィンドウの操作をやめるまで出す。確認は答えのキーまで出す。コマンド行は Enter か Esc まで出す。分割ウィンドウで開いたときは、別のウィンドウへフォーカスを移しても残す。右のウィンドウから開いたときは、別の分割ウィンドウへ移ると閉じる。コマンド行の補完のウィンドウは、値を入れるか Ctrl+e を押すか、入力が補完の対象でなくなると閉じる。シェルコマンド (`:!` と `:r!`) の補完では、ディレクトリを入れたときは閉じない。メッセージは次のキーか次のメッセージまで出す。画像のモーダルは、閉じるキーを押すか、地を押すか、画面の URL が変わると閉じる。補完の表示と、閉じた後の再表示は「補完のウィンドウ」に従う。AI の書きかけの発言は、同じ発言の保存か番の終わりで消える。通知とメッセージの寿命は `features/notices.md` に従う。ツリーの全文の表示は、出す 2 つの条件のどちらにも当たらなくなるまで出す (「ツリーの行の省略」)
@@ -1981,12 +1984,12 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
     - `src/front/lib/conversation/session.ts` の、送った指示の引用の囲みを付ける条件 (先頭が札の行か) を帯の持ち主を持つ行かに変える。書きかけの区画の AI の札の行も帯の持ち主に置き換える。
     - `src/front/components/lifecycle/lifecycle.test.tsx`、`src/front/lib/subagent/workspace.test.tsx`、`src/front/lib/recap/session.test.tsx`、`src/front/components/files/files-ui.test.tsx` の、札の行の文字を期待するテストも合わせる。
 
-27. **既存への波及**: 改善案と定期タスクの画面、およびこれから作る通常の部品のページに、アプリのキーの割り当てを当てはめる。あわせて直す設計書は `docs/design/DESIGN.md`「画面の共通の作り」と `features/buffer-ui.md` の「ウィンドウの作り分け」「通常の部品のページのキー」「画面を切り替えるあいだのキー」である。`features/improvements.md`「画面 (PC)」、`features/scheduled-tasks.md`「タスクの管理画面 (PC とスマホ)」、`docs/design/USECASES.md` の UC-017・UC-019 のフローと受け入れ基準も合わせる。これにより、US-001 の「Space P で登録の欄が開く」が改善案と定期タスクの画面でも成り立つ。改善案と定期タスクの画面のテストは、ボタンを Enter で押すことと Space のプレフィックス、確認中のキー、入力欄のキーを新しい決まりに合わせる。対象は `src/front/pages/improvements/improvements-page.test.tsx` と `src/front/pages/schedule/schedule-page.test.tsx` で、`src/front/buffer/page-keys.test.tsx` を作る。`docs/design/UI_SKETCH.html` には `pc-improvements--prefix`・`pc-schedule--prefix`・`pc-schedule-task--prefix` を足し、画面の一覧の改善案と定期タスクの説明に Space のキーの割り当てを足す。
+27. **既存への波及**: 会話の終了の操作を完了と取り下げに分ける。動作 `conversation.close` とコマンド `:close` を消し、`Space z` の動作の名前を `conversation.withdraw`「会話を取り下げる」にする。`conversation.done`「会話を完了にする」とコマンド `:done` を足す。`conversation.done` に既定のキーは無い。`:status` は `done` で完了の操作と同じく会話を完了にし、終了した会話でも使える。ヘルプの「開く・戻る」の節の `conversation.close` を `conversation.withdraw` に替え、`conversation.done` を足す。`src/front/buffer/keymap/defaults.ts`、`src/front/buffer/help-lines.ts`、`src/front/buffer/keymap/keymap.test.ts`、`src/front/pages/help.test.tsx` の既定のキーとヘルプの期待を合わせ、`docs/design/UI_SKETCH.html` のヘルプとキーの割り当ての案内も合わせる。保存済みの設定に `conversation.close` を指す行があれば、「設定の `entries` のうち、無い動作を指す行」と同じに飛ばす。`src/front/lib/lifecycle/workspace.tsx` の動作とコマンドの登録を新しい名前に合わせる。
+28. **既存への波及**: 改善案と定期タスクの画面、およびこれから作る通常の部品のページに、アプリのキーの割り当てを当てはめる。あわせて直す設計書は `docs/design/DESIGN.md`「画面の共通の作り」と `features/buffer-ui.md` の「ウィンドウの作り分け」「通常の部品のページのキー」「画面を切り替えるあいだのキー」である。`features/improvements.md`「画面 (PC)」、`features/scheduled-tasks.md`「タスクの管理画面 (PC とスマホ)」、`docs/design/USECASES.md` の UC-017・UC-019 のフローと受け入れ基準も合わせる。これにより、US-001 の「Space P で登録の欄が開く」が改善案と定期タスクの画面でも成り立つ。改善案と定期タスクの画面のテストは、ボタンを Enter で押すことと Space のプレフィックス、確認中のキー、入力欄のキーを新しい決まりに合わせる。対象は `src/front/pages/improvements/improvements-page.test.tsx` と `src/front/pages/schedule/schedule-page.test.tsx` で、`src/front/buffer/page-keys.test.tsx` を作る。`docs/design/UI_SKETCH.html` には `pc-improvements--prefix`・`pc-schedule--prefix`・`pc-schedule-task--prefix` を足し、画面の一覧の改善案と定期タスクの説明に Space のキーの割り当てを足す。
     - 会話が要る動作と、会話かプロジェクトが要る動作の印を付ける。これにより、会話もプロジェクトも開いていない設定・左のツリー・改善案・定期タスクなどの画面の候補から、ストックの一覧・スレッドの一覧・ストックを送る操作が外れる。サブエージェントの一覧・実行中のコマンドの一覧・ファイルツリー・ファイルの中身の検索も外れる。`src/front/buffer/keymap/keymap.test.ts` と `src/front/components/settings/KeymapSettings.test.tsx` の候補のテストを確かめ、必要なら合わせる
     - 統計と改善案の進捗の画面は、キー列を待っているあいだの扱いと候補の判定を新しい節と同じにする。フォーカスとページ独自のキーの決まりは今のままである (`features/stats.md`「統計の画面」、`features/improvements.md`「改善案の進捗の画面 (PC)」)。`src/front/pages/stats/stats-page.tsx`・`src/front/pages/improvements/improvements-progress-page.tsx` とそのテストは変えない
     - キーの割り当ての画面は、キーを記録する独自の操作があるので新しい節の対象にしない。Space はボタンの実行に使うままである (`features/operations.md`「キーの割り当ての設定」)。`src/front/components/settings/KeymapSettings.tsx` とそのテストは変えない
     - 設定と左のツリーは変えない (「設定と左のツリーのキー」)
-
 ## テスト方針
 
 | 確かめること | レベル |
@@ -2040,7 +2043,7 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 | 確認を出した操作で y を押すと実行され、ほかのキーを押すと実行されずに確認が消え、そのウィンドウの下の行が空になる | 単体 |
 | 画像 3 枚の並びの 2 枚目で画像のモーダルを開くと「画像 2 / 3」が出て、Ctrl+l で 3 枚目に替わり、3 枚目の Ctrl+l と 1 枚目の Ctrl+h では替わらない。H / L では替わらない。j・Space・: では何も起きず、Esc・Ctrl+[・q・地を押すことで閉じ、開く前のウィンドウとカーソルの行に戻る。Esc で閉じてもメッセージは残る | 単体 |
 | 画像 1 枚の並びで画像のモーダルを開くと、ヒントは「Esc 閉じる」だけで、読み込めない画像では「画像が見つかりません」が出る | 単体 |
-| （US-077）PC の画像のモーダルでは、WebM か MP4 のファイルを操作付きの動画として自動で繰り返し再生し、読み込めないときも説明文を出す | 単体 |
+| （US-077）PC の画像のモーダルでは、ローカルの WebM か MP4 のファイルを操作付きの動画として自動で繰り返し再生し、読み込めないときも説明文を出す | 単体 |
 | 画像のモーダルの名前の行は、幅が足りないときは名前を折り返さず、キーの案内を名前の下の段に回して中央にそろえる | なし (折り返しは CSS の折り返しに任せる単純な表示で、アプリの分岐が無い。崩れても狭い幅で開けばすぐ分かり、データやほかの画面に及ばない。狭い幅の見え方は実装の動作確認で確かめる) |
 | Mermaid の図 2 つの並びで画像のモーダルを開くと「図 1 / 2」が出て、キーの案内は「Ctrl+h 前の図」「Ctrl+l 次の図」「Esc 閉じる」になり、図は ground の地の上に出る | 単体 |
 | 出す範囲に収まらない図をモーダルで開くと、図の上端が元の大きさで出て、j / l で下と右へ動き、Ctrl+l で次の図に替えると最初の位置に戻る。説明文の無い画像のモーダルでは j / k / h / l で何も起きない | 単体 |
@@ -2059,6 +2062,9 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 | 無いコマンドを打つと、エラーのメッセージに名前とヘルプの案内が出る | 単体 |
 | コマンド行で `:status` の引数を打つと、補完のウィンドウが出て、↑ / ↓ と Ctrl+n / Ctrl+p で候補を移り、Tab で値を入れて閉じ、Enter で値を入れてコマンドを実行する。候補が 0 件ならウィンドウを出さない。ウィンドウを閉じた後は、↑ / ↓ でコマンドの履歴を呼び戻す | 単体 |
 | 設定でキーの割り当てを変えると、新しいキーで動作が呼ばれ、外したキーでは呼ばれず、ヘルプの行のキーも変わる | 単体 |
+| `Space z` の動作の名前は `conversation.withdraw`「会話を取り下げる」で、ヘルプの開く・戻るの節に「会話を取り下げる」と、既定のキーの無い `conversation.done`「会話を完了にする」が出る。`:withdraw` と `:done` のコマンドが登録され、`:close` は無い | 単体 |
+| 完了・取り下げの確認の確かめ中は、機能が始める溜めるあいだでキーを溜め、Esc か Ctrl+[ は溜めずに確かめをやめる | 単体 |
+
 | 組み込みの Vim の移動と選択のキーと、`:map` で Vim のキー列に割り当てたキーはヘルプに出ず、プレフィックスで始まる割り当ては使える場所のプレフィックスの候補に出て、プレフィックスで始まらない割り当ては候補に出ない | 単体 |
 | ステータス行のモードの札は、リサイズモードのあいだ RESIZE (地は accent) になり、終わると前のモードに戻る | 単体 |
 | `window-resize` の文脈に `h` / `l` / `k` / `j` と `Esc` / `Enter` の既定のキーがあり、`Esc` は `win.resize.leave` にだけ割り当てられ、解除しても `Esc` で抜けられる | 単体 |

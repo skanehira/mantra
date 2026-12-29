@@ -322,6 +322,7 @@ export function createIpcRoutes(
       runtime.releases.reserve(id, {
         callerCancelled,
         onlyIdle: input.only_idle,
+        workingMessage: input.working_message,
         beforeRelease: input.idle_only
           ? () => extensions.threadFinishRefusal?.(id) ?? null
           : undefined,

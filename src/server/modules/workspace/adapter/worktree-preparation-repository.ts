@@ -2,6 +2,7 @@ import { and, eq, inArray, ne, or } from "drizzle-orm";
 import { Result } from "neverthrow";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
+  conversationPullRequests,
   conversations,
   projects,
   queuedInstructions,
@@ -65,20 +66,43 @@ export function createWorktreePreparationRepository(
       return result.map((row) => (row ? toRecord(row) : null));
     },
     conversation(id) {
-      return safe(
-        () =>
+      return safe(() => {
+        const row =
           database()
             .select({
               id: conversations.id,
               projectId: conversations.projectId,
-              closedAt: conversations.closedAt,
+              kind: conversations.kind,
+              stage: conversations.stage,
+              stageChangedAt: conversations.stageChangedAt,
+              stageManual: conversations.stageManual,
               cwd: conversations.cwd,
               worktreeId: conversations.worktreeId,
             })
             .from(conversations)
             .where(eq(conversations.id, id))
-            .get() ?? null,
-      );
+            .get() ?? null;
+        if (!row) return null;
+        const pullRequests = database()
+          .select({
+            state: conversationPullRequests.state,
+            mergedAt: conversationPullRequests.mergedAt,
+          })
+          .from(conversationPullRequests)
+          .where(eq(conversationPullRequests.conversationId, id))
+          .all()
+          .map((pr) => ({
+            number: 0,
+            state: pr.state,
+            isDraft: false,
+            reviewDecision: "",
+            reviewRequested: false,
+            checks: null,
+            mergedAt: pr.mergedAt,
+            fetchError: "",
+          }));
+        return { ...row, pullRequests };
+      });
     },
     project(id) {
       return safe(

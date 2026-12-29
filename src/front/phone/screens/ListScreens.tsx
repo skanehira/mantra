@@ -10,7 +10,11 @@ import type { ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox
 import { cardStatus } from "../../components/board/inbox-board";
 import { NfIcon } from "../../components/NfIcon";
 import { WorkingMark, type MotionPreference, type Schedule } from "../../components/working-line";
-import { formatStageElapsed } from "../../../shared/activity/stage";
+import {
+  conversationStageLabels,
+  formatStageElapsed,
+  isEndedStage,
+} from "../../../shared/activity/stage";
 import { mergeElapsed, mergePhaseText } from "../../../shared/conversation/merge-status";
 import { formatWorkTime } from "../../../shared/activity/work-time";
 import type { Timeline } from "../../../shared/progress/schema";
@@ -265,7 +269,9 @@ function rowStatus(
     };
   if (column === "done") {
     const secondary = [
-      card.status === "PR を残して閉じた会話" ? card.status : null,
+      card.status === "PR を残して取り下げの会話" || card.status === "PR を残して完了にした会話"
+        ? card.status
+        : null,
       card.pullRequests,
     ]
       .filter((value): value is string => value !== null)
@@ -443,7 +449,7 @@ function CardRow({
         }
         withProgress={shown !== null}
         scheduleMark={
-          card.closedAt === null && (card.scheduleTaskCount ?? 0) > 0 ? (
+          card.sign !== "done" && (card.scheduleTaskCount ?? 0) > 0 ? (
             <span
               role="img"
               aria-label={`定期タスク ${card.scheduleTaskCount} 件`}
@@ -804,7 +810,9 @@ export function ProjectScreen({
 
 function searchKind(result: SearchResult): string {
   if (result.kind === "thread") return "スレッド";
-  return result.closedAt === null ? "会話" : "会話 · 閉じた";
+  if (result.stage !== null && isEndedStage(result.stage))
+    return `会話 · ${conversationStageLabels[result.stage]}`;
+  return "会話";
 }
 
 function searchUrl(result: SearchResult): string {
@@ -815,7 +823,7 @@ function searchUrl(result: SearchResult): string {
 
 function searchScheduleMark(result: SearchResult) {
   const count = result.scheduleTaskCount ?? 0;
-  if (result.kind !== "chat" || result.closedAt !== null || count <= 0) return null;
+  if (result.kind !== "chat" || isEndedStage(result.stage) || count <= 0) return null;
   return (
     <span
       role="img"

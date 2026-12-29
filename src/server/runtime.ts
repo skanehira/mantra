@@ -276,6 +276,23 @@ export async function initializeRuntime(
       notice: (notice) => {
         if (notice.kind === "conversation")
           conversationDependencies?.repository.reconcileSecretAnswers(notice.conversation_id);
+        if (
+          notice.kind === "conversation_parts" &&
+          (notice.parts.includes("stage") ||
+            notice.parts.includes("merge") ||
+            notice.parts.includes("pull_requests"))
+        ) {
+          const cleanup = getLifecycleDependencies().endCleanup;
+          void cleanup?.processConversation(notice.conversation_id).catch((error) => {
+            writeRuntimeLog({
+              level: "warn",
+              component: "server.conversation",
+              conversation_id: notice.conversation_id,
+              message: "終了した会話の後始末に失敗しました。",
+              error,
+            });
+          });
+        }
         if (notice.kind === "merge_completed") {
           const cleanup = getLifecycleDependencies().mergeCleanup;
           void cleanup?.processConversation(notice.conversation_id).catch((error) => {
@@ -308,6 +325,16 @@ export async function initializeRuntime(
     });
     runner.start();
     getWorktreePreparationRunner().recover();
+    void getLifecycleDependencies()
+      .endCleanup?.processPending()
+      .catch((error) => {
+        writeRuntimeLog({
+          level: "warn",
+          component: "server.conversation",
+          message: "終了した会話の通知の取り下げを試し直せませんでした。",
+          error,
+        });
+      });
     const mergeCleanup = getLifecycleDependencies().mergeCleanup;
     void mergeCleanup?.processPending().catch((error) => {
       writeRuntimeLog({

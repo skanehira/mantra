@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import {
   decideConversationStage,
+  isEndedStage,
   nextStageEvent,
   type ConversationStage,
   type ConversationStageEventStage,
@@ -111,7 +112,6 @@ export function createPrMergeStore(sqlite: Database.Database): PrMergeStore {
         kind: row.kind,
         stage: row.stage,
         stageChangedAt: row.stageChangedAt,
-        closedAt: row.closedAt,
         stageManual: row.stageManual === 1,
       },
       pullRequests: stagePullRequests(conversationId),
@@ -162,6 +162,17 @@ export function createPrMergeStore(sqlite: Database.Database): PrMergeStore {
         ...rest,
         projectRemoved: row.projectRemoved === 1,
         stageManual: row.stageManual === 1,
+        ended: isEndedStage(
+          decideConversationStage({
+            conversation: {
+              kind: row.kind,
+              stage: row.stage,
+              stageChangedAt: row.stageChangedAt,
+              stageManual: row.stageManual === 1,
+            },
+            pullRequests: stagePullRequests(id),
+          }).stage,
+        ),
         backgroundAlive: wait?.tasks.some((task) => task.alive) ?? false,
       };
     },
@@ -355,10 +366,31 @@ export function createPrMergeStore(sqlite: Database.Database): PrMergeStore {
         if (!row) return false;
         const conversation = sqlite
           .prepare(
-            "SELECT stage_manual AS stageManual, closed_at AS closedAt FROM conversations WHERE id = ?",
+            "SELECT kind, stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual FROM conversations WHERE id = ?",
           )
-          .get(conversationId) as { stageManual: number; closedAt: number | null } | undefined;
-        if (!conversation || conversation.stageManual === 1 || conversation.closedAt !== null)
+          .get(conversationId) as
+          | {
+              kind: string;
+              stage: ConversationStage | null;
+              stageChangedAt: number | null;
+              stageManual: number;
+            }
+          | undefined;
+        if (
+          !conversation ||
+          conversation.stageManual === 1 ||
+          isEndedStage(
+            decideConversationStage({
+              conversation: {
+                kind: conversation.kind,
+                stage: conversation.stage,
+                stageChangedAt: conversation.stageChangedAt,
+                stageManual: conversation.stageManual === 1,
+              },
+              pullRequests: stagePullRequests(conversationId),
+            }).stage,
+          )
+        )
           return false;
         const approval = sqlite
           .prepare("SELECT 1 AS ok FROM conversation_merge_approvals WHERE conversation_id = ?")

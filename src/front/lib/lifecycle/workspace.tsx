@@ -6,7 +6,7 @@ import type {
   ReturnPoint,
 } from "../../buffer/controller";
 import type { RightView } from "../../buffer/right-window";
-import { createCloseConfirmModal } from "../../components/lifecycle/CloseConfirmModal";
+import { createEndConfirmModal } from "../../components/lifecycle/EndConfirmModal";
 import { ThreadPreview, threadView } from "../../components/lifecycle/ThreadPreview";
 import type { LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
 import { ConversationApiError } from "../conversation/api";
@@ -15,35 +15,45 @@ import { parseRoute } from "../routes";
 import type { LifecycleApi } from "./api";
 import {
   checkingMessage,
-  closeFailureMessage,
-  closingMessage,
+  completeMessage,
+  endFailureMessage,
+  executingMessage,
   hasRemaining,
-  initialCloseFlow,
-  stepCloseFlow,
-  type CloseFlowEffect,
-  type CloseFlowEvent,
-  type CloseFlowState,
-} from "./close-flow";
-import { closedMessage } from "./closing-worktree";
+  initialEndFlow,
+  stepEndFlow,
+  withdrawMessage,
+  type EndFlowEffect,
+  type EndFlowEvent,
+  type EndFlowState,
+  type EndOperation,
+} from "./end-flow";
+import { endingMessage } from "./ending-worktree";
 
 export type LifecycleOptions = {
   api: LifecycleApi;
-  closing?: ReturnType<typeof createCloseRunner>;
+  ending?: ReturnType<typeof createEndRunner>;
 };
 
-type CloseRequest = { id: string; title: string; projectId: string; back: ReturnPoint };
+type EndRequest = {
+  id: string;
+  title: string;
+  projectId: string;
+  operation: EndOperation;
+  openList: boolean;
+  back: ReturnPoint;
+};
 
 function failureOf(error: unknown): { status: number | null; message: string } {
   if (error instanceof ConversationApiError)
     return { status: error.status, message: error.message };
   return {
     status: null,
-    message: error instanceof Error ? error.message : "会話を閉じられませんでした",
+    message: error instanceof Error ? error.message : "会話を終了できませんでした",
   };
 }
 
-type CloseScreen = {
-  api: Pick<LifecycleApi, "closingSummary" | "close">;
+type EndScreen = {
+  api: Pick<LifecycleApi, "remaining" | "complete" | "withdraw">;
   controller: BufferController;
   reloadListings?: () => Promise<void>;
 };
@@ -84,11 +94,11 @@ function restoreBoardCursor(controller: BufferController, place: BoardPlace) {
   }
 }
 
-export function createCloseRunner() {
-  let screen: CloseScreen | undefined;
+export function createEndRunner() {
+  let screen: EndScreen | undefined;
   let suspended = false;
   const waiting: (() => void)[] = [];
-  const sent = new Set<CloseRequest>();
+  const sent = new Set<EndRequest>();
   function deliver(action: () => void) {
     if (suspended || !screen) waiting.push(action);
     else action();
@@ -100,28 +110,28 @@ export function createCloseRunner() {
     suspended = false;
     flush();
   }
-  let state: CloseFlowState<CloseRequest> = initialCloseFlow;
+  let state: EndFlowState<EndRequest> = initialEndFlow;
   let hold: KeyHold | null = null;
   let heldKeys: HeldKey[] | undefined;
   let modal: FeatureModal | null = null;
   const pending = (request: number) =>
-    (state.kind === "checking" || state.kind === "closing") && state.request === request;
-  const dispatch = (event: CloseFlowEvent<CloseRequest>) => {
+    (state.kind === "checking" || state.kind === "executing") && state.request === request;
+  const dispatch = (event: EndFlowEvent<EndRequest>) => {
     const owner =
       event.type === "failed" && state.kind !== "idle" ? state.target.projectId : undefined;
-    const step = stepCloseFlow(state, event);
+    const step = stepEndFlow(state, event);
     state = step.state;
     step.effects.forEach((effect) => perform(effect, owner));
   };
   const clearMessage = () => {
     const shown = screen?.controller.snapshot().notice?.message;
-    if (shown === checkingMessage || shown === closingMessage)
+    if (shown === checkingMessage || shown === completeMessage || shown === withdrawMessage)
       screen?.controller.update({ notice: null });
   };
   const check = async (id: string, request: number) => {
     if (!screen) return;
     try {
-      const summary = await screen.api.closingSummary(id);
+      const summary = await screen.api.remaining(id);
       const checked = () => {
         if (!pending(request) || !screen) return;
         if (!hasRemaining(summary) && hold?.waiting()) {
@@ -142,22 +152,25 @@ export function createCloseRunner() {
       });
     }
   };
-  function report(target: CloseRequest, message: string, level: "info" | "error" = "info") {
+  function report(target: EndRequest, message: string, level: "info" | "error" = "info") {
     if (sent.delete(target))
       screen?.controller.notify(message, level, { projectId: target.projectId });
   }
-  const notifyClosed = (target: CloseRequest, worktree: Parameters<typeof closedMessage>[1]) => {
+  const notifyEnded = (target: EndRequest, worktree: Parameters<typeof endingMessage>[2]) => {
     if (!screen) return;
-    report(target, closedMessage(target.title, worktree));
+    report(target, endingMessage(target.operation, target.title, worktree));
   };
-  const close = async (target: CloseRequest, stopIfWorking: boolean, request: number) => {
+  const end = async (target: EndRequest, stopIfWorking: boolean, request: number) => {
     if (!screen) return;
     sent.add(target);
     try {
-      const { worktree } = await screen.api.close(target.id, stopIfWorking);
+      const { worktree } =
+        target.operation === "complete"
+          ? await screen.api.complete(target.id, stopIfWorking)
+          : await screen.api.withdraw(target.id, stopIfWorking);
       deliver(() => {
-        if (pending(request)) dispatch({ type: "closed", worktree });
-        else notifyClosed(target, worktree);
+        if (pending(request)) dispatch({ type: "finished", worktree });
+        else notifyEnded(target, worktree);
       });
     } catch (error) {
       const { status, message } = failureOf(error);
@@ -165,30 +178,34 @@ export function createCloseRunner() {
         if (pending(request)) {
           sent.delete(target);
           dispatch({ type: "failed", status, message });
-        } else report(target, closeFailureMessage(status, message), "error");
+        } else report(target, endFailureMessage(status, message), "error");
       });
     }
   };
-  const finish = async (target: CloseRequest, worktree: Parameters<typeof closedMessage>[1]) => {
+  const finish = async (target: EndRequest, worktree: Parameters<typeof endingMessage>[2]) => {
     if (!screen) return;
     const { controller, reloadListings } = screen;
     const route = parseRoute(controller.options.url ?? "/");
-    if (route.kind === "conversation" && route.id === target.id) await controller.navigate("/");
+    if (
+      target.openList ||
+      (target.operation === "withdraw" && route.kind === "conversation" && route.id === target.id)
+    )
+      await controller.navigate("/");
     else {
       const place = boardPlace(controller, target.back);
       await reloadListings?.();
       if (place) restoreBoardCursor(controller, place);
     }
-    deliver(() => notifyClosed(target, worktree));
+    deliver(() => notifyEnded(target, worktree));
   };
-  function perform(effect: CloseFlowEffect<CloseRequest>, projectId?: string) {
+  function perform(effect: EndFlowEffect<EndRequest>, projectId?: string) {
     switch (effect.kind) {
       case "check":
         void check(effect.id, effect.request);
         return;
-      case "close":
-        if (state.kind === "closing")
-          void close(state.target, effect.stopIfWorking, effect.request);
+      case "end":
+        if (state.kind === "executing")
+          void end(state.target, effect.stopIfWorking, effect.request);
         return;
       case "holdKeys":
         hold = screen!.controller.holdKeys(
@@ -205,7 +222,8 @@ export function createCloseRunner() {
         hold = null;
         return;
       case "openModal":
-        modal = createCloseConfirmModal({
+        modal = createEndConfirmModal({
+          operation: effect.target.operation,
           title: effect.target.title,
           summary: effect.summary,
           confirm: () =>
@@ -236,23 +254,32 @@ export function createCloseRunner() {
         return;
     }
   }
+  const open = (
+    id: string,
+    title: string,
+    projectId: string,
+    operation: EndOperation,
+    openList: boolean,
+  ) => {
+    if (!screen || suspended) return;
+    if ([...sent].some((target) => target.id === id)) {
+      screen.controller.notify(executingMessage(operation));
+      return;
+    }
+    dispatch({
+      type: "open",
+      target: {
+        id,
+        title: title || "(題名なし)",
+        projectId,
+        operation,
+        openList,
+        back: screen.controller.returnPoint(),
+      },
+    });
+  };
   return {
-    open(id: string, title: string, projectId: string) {
-      if (!screen || suspended) return;
-      if ([...sent].some((target) => target.id === id)) {
-        screen.controller.notify(closingMessage);
-        return;
-      }
-      dispatch({
-        type: "open",
-        target: {
-          id,
-          title: title || "(題名なし)",
-          projectId,
-          back: screen.controller.returnPoint(),
-        },
-      });
-    },
+    open,
     suspend() {
       suspended = true;
     },
@@ -262,11 +289,11 @@ export function createCloseRunner() {
         if (projectIds && !projectIds.includes(target.projectId)) sent.delete(target);
       if (
         state.kind !== "idle" &&
-        (!sameScreen || state.kind === "closing" || !projectIds?.includes(state.target.projectId))
+        (!sameScreen || state.kind === "executing" || !projectIds?.includes(state.target.projectId))
       )
         dispatch({ type: "navigate" });
     },
-    start(next: CloseScreen) {
+    start(next: EndScreen) {
       screen = next;
       const { controller } = next;
       const unsubscribe = controller.onLeave(() => dispatch({ type: "navigate" }));
@@ -291,7 +318,7 @@ export function createCloseRunner() {
 
 export function createLifecycleWorkspace({
   api,
-  closing = createCloseRunner(),
+  ending = createEndRunner(),
   controller,
   conversations,
   subscribe,
@@ -306,38 +333,58 @@ export function createLifecycleWorkspace({
   lookup: (id: string) => Conversation | undefined;
   reloadListings?: () => Promise<void>;
 }) {
-  const openClose = () => {
+  const openEnd = (operation: EndOperation) => {
     const route = parseRoute(controller.options.url ?? "/");
     const conversation = route.id ? lookup(route.id) : undefined;
     if (route.kind === "conversation" && !route.view && conversation?.kind === "chat") {
-      closing.open(conversation.id, conversation.title, conversation.projectId);
+      ending.open(
+        conversation.id,
+        conversation.title,
+        conversation.projectId,
+        operation,
+        operation === "withdraw",
+      );
       return;
     }
-    controller.notify("締めくくる操作は会話の表示で使えます", "error");
+    controller.notify("完了・取り下げの操作は会話の表示で使えます", "error");
   };
   return {
-    closeFromRow(id: string, title: string, projectId: string) {
-      closing.open(id, title, projectId);
+    withdrawFromRow(id: string, title: string, projectId: string) {
+      ending.open(id, title, projectId, "withdraw", false);
     },
     deleteConversation(id: string) {
       return api.remove(id);
     },
     start() {
       const unregister = [
-        closing.start({ api, controller, reloadListings }),
+        ending.start({ api, controller, reloadListings }),
         controller.actions.register({
-          name: "conversation.close",
-          label: "会話を締めくくる",
+          name: "conversation.withdraw",
+          label: "会話を取り下げる",
           group: "開く・戻る",
           where: "会話",
           views: ["conversation"],
-          run: openClose,
+          run: () => openEnd("withdraw"),
+        }),
+        controller.actions.register({
+          name: "conversation.done",
+          label: "会話を完了にする",
+          group: "開く・戻る",
+          where: "会話",
+          views: ["conversation"],
+          run: () => openEnd("complete"),
         }),
         controller.commands.register({
-          name: "close",
-          label: "会話を締めくくる",
+          name: "withdraw",
+          label: "会話を取り下げる",
           where: "会話",
-          run: openClose,
+          run: () => openEnd("withdraw"),
+        }),
+        controller.commands.register({
+          name: "done",
+          label: "会話を完了にする",
+          where: "会話",
+          run: () => openEnd("complete"),
         }),
       ];
       return () => unregister.forEach((remove) => remove());

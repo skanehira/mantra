@@ -22,6 +22,7 @@ import type { ConversationRepository, PendingAnswerDraft } from "../domain/ports
 import {
   decideConversationStage,
   type ConversationStage,
+  type ConversationStageEventStage,
   type ConversationStatus,
 } from "../../../../shared/activity/stage";
 import {
@@ -276,67 +277,6 @@ export function createConversationRepository(sqlite: Database.Database): Convers
     discardSecretAnswers: (id, questionSeq) => {
       if (secretDrafts.get(id)?.questionSeq === questionSeq) secretDrafts.delete(id);
     },
-    reopen: (id) => {
-      const row = sqlite
-        .prepare(
-          "SELECT parent_conversation_id AS parent FROM conversations WHERE id=? AND kind='thread'",
-        )
-        .get(id) as { parent: string | null } | undefined;
-      const reopened: string[] = [];
-      const stageCleared: string[] = [];
-      const queueChanged: string[] = [];
-      for (const target of [id, ...(row?.parent ? [row.parent] : [])]) {
-        const before = sqlite
-          .prepare(
-            "SELECT stage FROM conversations WHERE id=? AND closed_at IS NOT NULL AND stage IS NOT NULL AND (stage_changed_at IS NULL OR stage_changed_at <= closed_at)",
-          )
-          .get(target) as { stage: string } | undefined;
-        if (
-          sqlite
-            .prepare(
-              "UPDATE conversations SET stage=NULL, stage_changed_at=NULL, stage_manual=0 WHERE id=? AND closed_at IS NOT NULL AND stage IS NOT NULL AND (stage_changed_at IS NULL OR stage_changed_at <= closed_at)",
-            )
-            .run(target).changes
-        ) {
-          stageCleared.push(target);
-          if (before?.stage === "merge_approval") {
-            sqlite
-              .prepare(
-                "DELETE FROM conversation_merge_approvals WHERE conversation_id=? AND merged_at IS NULL",
-              )
-              .run(target);
-            if (
-              sqlite
-                .prepare("DELETE FROM conversation_merge_queue WHERE conversation_id=?")
-                .run(target).changes > 0
-            ) {
-              const project = sqlite
-                .prepare("SELECT project_id AS projectId FROM conversations WHERE id=?")
-                .get(target) as { projectId: string } | undefined;
-              if (project)
-                for (const other of sqlite
-                  .prepare(
-                    `SELECT q.conversation_id AS id FROM conversation_merge_queue q
-                     JOIN conversations c ON c.id = q.conversation_id
-                     WHERE c.project_id = ? AND q.queued_at IS NOT NULL AND q.conversation_id <> ?
-                     ORDER BY q.queued_at, q.rowid`,
-                  )
-                  .all(project.projectId, target) as { id: string }[])
-                  queueChanged.push(other.id);
-            }
-          }
-        }
-        if (
-          sqlite
-            .prepare("UPDATE conversations SET closed_at=NULL WHERE id=? AND closed_at IS NOT NULL")
-            .run(target).changes
-        ) {
-          reopened.push(target);
-          sqlite.prepare("DELETE FROM conversation_pr_merges WHERE conversation_id=?").run(target);
-        }
-      }
-      return { reopened, stageCleared, queueChanged };
-    },
     pullRequestState: (id) =>
       sqlite
         .prepare(
@@ -352,7 +292,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
     currentStage: (id) => {
       const row = sqlite
         .prepare(
-          "SELECT kind, stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual, closed_at AS closedAt FROM conversations WHERE id = ?",
+          "SELECT kind, stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual FROM conversations WHERE id = ?",
         )
         .get(id) as
         | {
@@ -360,7 +300,6 @@ export function createConversationRepository(sqlite: Database.Database): Convers
             stage: ConversationStage | null;
             stageChangedAt: number | null;
             stageManual: number;
-            closedAt: number | null;
           }
         | undefined;
       if (!row || row.kind !== "chat") return null;
@@ -385,11 +324,10 @@ export function createConversationRepository(sqlite: Database.Database): Convers
           kind: row.kind,
           stage: row.stage,
           stageChangedAt: row.stageChangedAt,
-          closedAt: row.closedAt,
           stageManual: row.stageManual === 1,
         },
         pullRequests,
-      }).stage;
+      }).stage as ConversationStageEventStage;
     },
     mergeStatus: (id) => {
       const row = sqlite
@@ -553,7 +491,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
     conversationStageState: (id) => {
       const row = sqlite
         .prepare(
-          "SELECT project_id AS projectId, kind, stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual, closed_at AS closedAt FROM conversations WHERE id = ?",
+          "SELECT project_id AS projectId, kind, stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual FROM conversations WHERE id = ?",
         )
         .get(id) as
         | {
@@ -562,7 +500,6 @@ export function createConversationRepository(sqlite: Database.Database): Convers
             stage: string | null;
             stageChangedAt: number | null;
             stageManual: number;
-            closedAt: number | null;
           }
         | undefined;
       return row ? { ...row, stageManual: row.stageManual === 1 } : null;

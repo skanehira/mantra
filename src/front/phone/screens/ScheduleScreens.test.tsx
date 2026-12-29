@@ -32,7 +32,7 @@ function taskView(overrides: Partial<ScheduleTaskView> = {}): ScheduleTaskView {
       projectName: "shop-api",
       conversationTitle: "デプロイの確認",
       conversationExists: true,
-      conversationClosed: false,
+      conversationEnded: false,
       projectRemoved: false,
     },
     agent: null,
@@ -464,7 +464,7 @@ describe("スマホの定期タスク", () => {
           id: "failed",
           title: "失敗したタスク",
           nextRunAt: NOW + 3600_000,
-          lastError: "配達先の会話が閉じています",
+          lastError: "配達先の会話が終了しています",
         }),
       ]),
     });
@@ -748,7 +748,7 @@ describe("スマホの定期タスク", () => {
       status: "paused",
       timing: { kind: "once", at: "2026-12-27T09:00:00+09:00" },
       nextRunAt: null,
-      lastError: "配達先の会話が閉じています",
+      lastError: "配達先の会話が終了しています",
     });
     renderSwr(
       <ScheduleDetailScreen
@@ -911,7 +911,7 @@ it("作成・詳細画面でエージェントと API プロバイダーとモ�
     projectName: "shop-api",
     conversationTitle: null,
     conversationExists: false,
-    conversationClosed: false,
+    conversationEnded: false,
     projectRemoved: false,
   };
   renderSwr(

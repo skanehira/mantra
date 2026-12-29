@@ -7,6 +7,7 @@ import {
   conversationMergeApprovals,
   conversationMergeQueue,
   conversationPrMerges,
+  conversationStageEvents,
   conversations,
   designCompletions,
   notifications,
@@ -17,15 +18,28 @@ import {
   worktrees,
 } from "../../../../shared/db/schema";
 import {
-  closeWithdrawalKeyPrefix,
+  endWithdrawalKeyPrefix,
   releaseReservationKey,
   retiredUsageTimerKey,
 } from "../../../../shared/ipc";
 import type { SearchResult } from "../../../../shared/lifecycle";
-import type { ConversationRecord, LifecycleRepository } from "../domain/lifecycle";
+import {
+  decideConversationStage,
+  type ConversationStage,
+  type StagePullRequest,
+} from "../../../../shared/activity/stage";
+import { conversationEndedSql } from "../../../../shared/activity/stage-sql";
+import type {
+  ConversationRecord,
+  LifecycleRepository,
+  PendingWithdrawal,
+} from "../domain/lifecycle";
 
-const pendingWithdrawalKey = (id: string) => closeWithdrawalKeyPrefix + id;
-const withdrawalSchema = z.object({ closedAt: z.number(), notificationIds: z.array(z.string()) });
+const pendingWithdrawalKey = (id: string) => endWithdrawalKeyPrefix + id;
+const withdrawalSchema = z.object({
+  stageChangedAt: z.number(),
+  notificationIds: z.array(z.string()),
+});
 const conversationFields = {
   id: conversations.id,
   projectId: conversations.projectId,
@@ -35,15 +49,53 @@ const conversationFields = {
   cwd: conversations.cwd,
   runState: conversations.runState,
   lastActivityAt: conversations.lastActivityAt,
+  stage: conversations.stage,
+  stageChangedAt: conversations.stageChangedAt,
+  stageManual: conversations.stageManual,
   closedAt: conversations.closedAt,
 };
-type NullableRecord = Omit<ConversationRecord, "title" | "lastActivityAt"> & {
+type NullableRecord = Omit<
+  ConversationRecord,
+  "title" | "lastActivityAt" | "stageManual" | "pullRequests"
+> & {
   title: string | null;
   lastActivityAt: number | null;
+  stageManual: boolean;
 };
 
-function conversationRow(row: NullableRecord): ConversationRecord {
-  return { ...row, title: row.title ?? "", lastActivityAt: row.lastActivityAt ?? 0 };
+function conversationRow(
+  row: NullableRecord,
+  pullRequests: StagePullRequest[] = [],
+): ConversationRecord {
+  return {
+    ...row,
+    title: row.title ?? "",
+    lastActivityAt: row.lastActivityAt ?? 0,
+    stageManual: row.stageManual,
+    pullRequests,
+  };
+}
+
+function pullRequestsFor(
+  sqlite: OpenedDatabase["sqlite"],
+  conversationId: string,
+): StagePullRequest[] {
+  return (
+    sqlite
+      .prepare(
+        "SELECT state, merged_at AS mergedAt FROM conversation_pull_requests WHERE conversation_id = ? ORDER BY number, url",
+      )
+      .all(conversationId) as { state: string | null; mergedAt: number | null }[]
+  ).map((pr) => ({
+    number: 0,
+    state: pr.state,
+    isDraft: false,
+    reviewDecision: "",
+    reviewRequested: false,
+    checks: null,
+    mergedAt: pr.mergedAt,
+    fetchError: "",
+  }));
 }
 
 export function createLifecycleRepository(database: () => OpenedDatabase): LifecycleRepository {
@@ -53,9 +105,23 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
       .from(conversations)
       .where(eq(conversations.id, id))
       .get();
-    return row && conversationRow(row);
+    return row && conversationRow(row, pullRequestsFor(database().sqlite, id));
   };
   const transaction = <T>(run: () => T) => database().sqlite.transaction(run).immediate();
+  const pendingRecord = (key: string): PendingWithdrawal | null => {
+    const row = database()
+      .db.select({ value: settings.value })
+      .from(settings)
+      .where(eq(settings.key, key))
+      .get();
+    const parsed = withdrawalSchema.safeParse(row?.value);
+    if (!parsed.success) return null;
+    return {
+      conversationId: key.slice(endWithdrawalKeyPrefix.length),
+      stageChangedAt: parsed.data.stageChangedAt,
+      notificationIds: parsed.data.notificationIds,
+    };
+  };
   return {
     conversation,
     threads(id) {
@@ -65,9 +131,9 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
         .where(and(eq(conversations.parentConversationId, id), eq(conversations.kind, "thread")))
         .orderBy(asc(conversations.id))
         .all()
-        .map(conversationRow);
+        .map((row) => conversationRow(row));
     },
-    summary(id) {
+    remainingSource(id) {
       const current = conversation(id);
       if (!current) return;
       const { db } = database();
@@ -83,7 +149,7 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
       };
     },
     project(id) {
-      const { db } = database();
+      const { db, sqlite } = database();
       if (
         !db
           .select({ id: projects.id })
@@ -92,14 +158,36 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
           .get()
       )
         return;
+      const rows = db
+        .select(conversationFields)
+        .from(conversations)
+        .where(eq(conversations.projectId, id))
+        .orderBy(asc(conversations.id))
+        .all();
+      const prs = new Map<string, StagePullRequest[]>();
+      for (const row of sqlite
+        .prepare(
+          `SELECT pr.conversation_id AS conversationId, pr.state AS state, pr.merged_at AS mergedAt
+           FROM conversation_pull_requests pr
+           JOIN conversations c ON c.id = pr.conversation_id
+           WHERE c.project_id = ? ORDER BY pr.number, pr.url`,
+        )
+        .all(id) as { conversationId: string; state: string | null; mergedAt: number | null }[]) {
+        const list = prs.get(row.conversationId) ?? [];
+        list.push({
+          number: 0,
+          state: row.state,
+          isDraft: false,
+          reviewDecision: "",
+          reviewRequested: false,
+          checks: null,
+          mergedAt: row.mergedAt,
+          fetchError: "",
+        });
+        prs.set(row.conversationId, list);
+      }
       return {
-        conversations: db
-          .select(conversationFields)
-          .from(conversations)
-          .where(eq(conversations.projectId, id))
-          .orderBy(asc(conversations.id))
-          .all()
-          .map(conversationRow),
+        conversations: rows.map((row) => conversationRow(row, prs.get(row.id) ?? [])),
       };
     },
     search(query, limit, workspaceId) {
@@ -116,13 +204,21 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
         Boolean(reservation.get(releaseReservationKey(id), token)),
       );
     },
-    close(id, at, conversationIds) {
+    end(id, { at, stage, conversationIds }) {
       const { db } = database();
       const project = db
         .select({ projectId: conversations.projectId })
         .from(conversations)
         .where(eq(conversations.id, id))
         .get();
+      db.delete(conversationMergeApprovals)
+        .where(
+          and(
+            inArray(conversationMergeApprovals.conversationId, conversationIds),
+            isNull(conversationMergeApprovals.mergedAt),
+          ),
+        )
+        .run();
       const removed = db
         .delete(conversationMergeQueue)
         .where(inArray(conversationMergeQueue.conversationId, conversationIds))
@@ -153,7 +249,27 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
               .map((row) => row.id)
               .filter((other) => !conversationIds.includes(other))
           : [];
-      db.update(conversations).set({ closedAt: at }).where(eq(conversations.id, id)).run();
+      db.update(conversations)
+        .set({ stage, stageChangedAt: at, stageManual: true })
+        .where(eq(conversations.id, id))
+        .run();
+      const lastEvent = db
+        .select({ stage: conversationStageEvents.stage })
+        .from(conversationStageEvents)
+        .where(eq(conversationStageEvents.conversationId, id))
+        .orderBy(sql`${conversationStageEvents.seq} DESC`)
+        .limit(1)
+        .get();
+      if ((lastEvent?.stage ?? "reply") !== stage) {
+        const seq = db
+          .select({ seq: sql<number>`COALESCE(MAX(${conversationStageEvents.seq}), 0) + 1` })
+          .from(conversationStageEvents)
+          .where(eq(conversationStageEvents.conversationId, id))
+          .get()!.seq;
+        db.insert(conversationStageEvents)
+          .values({ conversationId: id, seq, stage, trigger: "manual", at })
+          .run();
+      }
       const usageLimited = db
         .select({ id: conversations.id, seq: conversations.lastSeq })
         .from(conversations)
@@ -182,7 +298,7 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
         .orderBy(asc(notifications.id))
         .all()
         .map(({ id }) => id);
-      const value = { closedAt: at, notificationIds };
+      const value = { stageChangedAt: at, notificationIds };
       db.insert(settings)
         .values({ key: pendingWithdrawalKey(id), value })
         .onConflictDoUpdate({ target: settings.key, set: { value } })
@@ -190,17 +306,29 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
       return { queueChanged };
     },
     pendingWithdrawal(id, at) {
-      const row = database()
-        .db.select({ value: settings.value })
+      const pending = pendingRecord(pendingWithdrawalKey(id));
+      return pending && pending.stageChangedAt === at ? pending.notificationIds : undefined;
+    },
+    pendingWithdrawalRecord(id) {
+      return pendingRecord(pendingWithdrawalKey(id));
+    },
+    pendingWithdrawals() {
+      return database()
+        .db.select({ key: settings.key })
         .from(settings)
-        .where(eq(settings.key, pendingWithdrawalKey(id)))
-        .get();
-      const parsed = withdrawalSchema.safeParse(row?.value);
-      if (parsed.success && parsed.data.closedAt === at) return parsed.data.notificationIds;
+        .where(sql`${settings.key} LIKE ${endWithdrawalKeyPrefix + "%"}`)
+        .orderBy(asc(settings.key))
+        .all()
+        .flatMap(({ key }) => {
+          const pending = pendingRecord(key);
+          return pending ? [pending] : [];
+        });
     },
     completeWithdrawal(id, at) {
       database()
-        .sqlite.prepare("DELETE FROM settings WHERE key=? AND json_extract(value,'$.closedAt')=?")
+        .sqlite.prepare(
+          "DELETE FROM settings WHERE key=? AND json_extract(value,'$.stageChangedAt')=?",
+        )
         .run(pendingWithdrawalKey(id), at);
     },
     preparationState(id) {
@@ -300,6 +428,9 @@ type SqlSearchRow = {
   kind: "chat" | "thread";
   parentId: string | null;
   runState: ConversationRecord["runState"];
+  stage: ConversationStage | null;
+  stageChangedAt: number | null;
+  stageManual: number;
   closedAt: number | null;
   scheduleTaskCount: number;
 };
@@ -355,8 +486,9 @@ function search(
     .prepare(`
     SELECT 'conversation' AS type, c.id AS id, c.project_id AS projectId, COALESCE(c.title,'') AS title,
       COALESCE(c.last_activity_at,0) AS lastActivityAt, c.kind, c.parent_conversation_id AS parentId,
-      c.run_state AS runState, c.closed_at AS closedAt,
-      CASE WHEN c.closed_at IS NOT NULL OR c.kind <> 'chat' THEN 0 ELSE (
+      c.run_state AS runState, c.stage AS stage, c.stage_changed_at AS stageChangedAt,
+      c.stage_manual AS stageManual, c.closed_at AS closedAt,
+      CASE WHEN c.kind <> 'chat' OR ${conversationEndedSql("c")} THEN 0 ELSE (
         SELECT COUNT(*) FROM scheduled_tasks t
         WHERE t.status = 'active' AND (
           t.target_conversation_id = c.id
@@ -376,19 +508,66 @@ function search(
     LIMIT ?
   `)
     .all(workspaceId ?? null, workspaceId ?? null, ...values, limit) as SqlSearchRow[];
+  const pullRequests = new Map<string, StagePullRequest[]>();
+  if (rows.length > 0) {
+    const placeholders = rows.map(() => "?").join(", ");
+    for (const row of sqlite
+      .prepare(
+        `SELECT conversation_id AS conversationId, state, merged_at AS mergedAt
+         FROM conversation_pull_requests WHERE conversation_id IN (${placeholders}) ORDER BY number, url`,
+      )
+      .all(...rows.map((row) => row.id)) as {
+      conversationId: string;
+      state: string | null;
+      mergedAt: number | null;
+    }[]) {
+      const list = pullRequests.get(row.conversationId) ?? [];
+      list.push({
+        number: 0,
+        state: row.state,
+        isDraft: false,
+        reviewDecision: "",
+        reviewRequested: false,
+        checks: null,
+        mergedAt: row.mergedAt,
+        fetchError: "",
+      });
+      pullRequests.set(row.conversationId, list);
+    }
+  }
   return rows.map((row) => {
-    const conversation = {
+    if (row.kind === "thread" && row.parentId !== null)
+      return {
+        type: "conversation" as const,
+        id: row.id,
+        projectId: row.projectId,
+        kind: "thread" as const,
+        parentId: row.parentId,
+        title: row.title,
+        lastActivityAt: row.lastActivityAt,
+        closedAt: row.closedAt,
+        runState: row.runState,
+        scheduleTaskCount: row.scheduleTaskCount,
+      };
+    const stage = decideConversationStage({
+      conversation: {
+        kind: row.kind,
+        stage: row.stage,
+        stageChangedAt: row.stageChangedAt,
+        stageManual: row.stageManual === 1,
+      },
+      pullRequests: pullRequests.get(row.id) ?? [],
+    }).stage;
+    return {
+      type: "conversation" as const,
       id: row.id,
       projectId: row.projectId,
+      kind: "chat" as const,
       title: row.title,
       lastActivityAt: row.lastActivityAt,
-      type: "conversation" as const,
-      closedAt: row.closedAt,
+      stage,
       runState: row.runState,
       scheduleTaskCount: row.scheduleTaskCount,
     };
-    return row.kind === "thread" && row.parentId !== null
-      ? { ...conversation, kind: "thread", parentId: row.parentId }
-      : { ...conversation, kind: "chat" };
   });
 }

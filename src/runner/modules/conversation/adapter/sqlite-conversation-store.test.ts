@@ -250,6 +250,11 @@ it("会話を作ると、作業時間の行を 0 で作る", () => {
     lastActivityAt: null,
     backgroundTasks: 0,
     closedAt: null,
+    stage: null,
+    stageChangedAt: null,
+    stageManual: false,
+    ended: false,
+    completed: false,
   });
   expect(workRow("created")).toEqual({ workTimeMs: 0, growingSince: null });
 });

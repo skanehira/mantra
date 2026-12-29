@@ -64,7 +64,7 @@ test.beforeAll(() =>
     ).run("resume-deleted", projectId, join(home, "resume-deleted-worktree"), "deleted", 1);
     const at = Date.now();
     const chat = db.prepare(
-      "INSERT INTO conversations (id, project_id, kind, title, cwd, run_state, last_seq, last_activity_at, closed_at) VALUES (?, ?, 'chat', ?, ?, 'idle', 1, ?, ?)",
+      "INSERT INTO conversations (id, project_id, kind, title, cwd, run_state, last_seq, last_activity_at, stage, stage_changed_at, stage_manual) VALUES (?, ?, 'chat', ?, ?, 'idle', 1, ?, ?, ?, ?)",
     );
     const record = db.prepare(
       "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES (?, 1, 'assistant_text', ?, ?)",
@@ -74,10 +74,28 @@ test.beforeAll(() =>
       [ids.local, titles.local, "在庫データの読み方をまとめました。"],
       [ids.closed, titles.closed, "支払いの調査を終えました。"],
     ] as const) {
-      chat.run(id, projectId, title, cwd, at, id === ids.closed ? at : null);
+      chat.run(
+        id,
+        projectId,
+        title,
+        cwd,
+        at,
+        id === ids.closed ? "done" : null,
+        id === ids.closed ? at : null,
+        id === ids.closed ? 1 : 0,
+      );
       record.run(id, JSON.stringify({ text, parent_tool_use_id: null }), at);
     }
-    chat.run(ids.stillClosed, projectId, titles.stillClosed, cwd, at - 60_000, at - 60_000);
+    chat.run(
+      ids.stillClosed,
+      projectId,
+      titles.stillClosed,
+      cwd,
+      at - 60_000,
+      "done",
+      at - 60_000,
+      1,
+    );
     record.run(
       ids.stillClosed,
       JSON.stringify({ text: "配送の調査を終えました。", parent_tool_use_id: null }),
@@ -112,7 +130,7 @@ test.beforeAll(() =>
       }),
       at,
     );
-    chat.run(ids.other, "e2e-shop-api", titles.local, join(home, "shop-api"), at, null);
+    chat.run(ids.other, "e2e-shop-api", titles.local, join(home, "shop-api"), at, null, null, 0);
     record.run(
       ids.other,
       JSON.stringify({ text: "別プロジェクトの履歴です。", parent_tool_use_id: null }),
@@ -228,8 +246,8 @@ test("（US-048）プロジェクトの CLI と Mantra の履歴を見て会話�
   await expect(board.getByRole("listbox")).toBeFocused();
   await expect(done.getByText(titles.closed, { exact: true })).toBeVisible();
   await expect(done.getByText(titles.stillClosed, { exact: true })).toBeVisible();
-  await expect(done.getByText(/^閉じた/).first()).toBeVisible();
-  await capture(page, "閉じた会話が完了のカラムに並ぶ一覧");
+  await expect(done.getByText(/^完了/).first()).toBeVisible();
+  await capture(page, "終了した会話が完了のカラムに並ぶ一覧");
   const projects = await resume(page, false);
   await expect(projects.getByRole("option", { name: "resume-project", exact: true })).toBeVisible();
   await capture(page, "一覧から会話検索を開いた時のプロジェクト候補");
@@ -240,16 +258,14 @@ test("（US-048）プロジェクトの CLI と Mantra の履歴を見て会話�
   await expect(page).toHaveURL(new RegExp(`/conversations/${ids.closed}$`));
   const chat = page.getByRole("region", { name: titles.closed });
   await expect(chat.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  const notice = page.getByRole("status", { name: "メッセージ" });
-  await expect(notice).toHaveText(/閉じた会話です/);
-  await capture(page, "閉じた会話を開いた状態");
+  await expect(page.getByRole("status", { name: "メッセージ" })).toHaveCount(0);
+  await capture(page, "終了した会話を開いた状態");
 
   await page.keyboard.press("i");
   await page.keyboard.insertText("続きの指示を送ります。");
   await page.keyboard.press("Control+Enter");
   await expect(chat.getByText("続きの指示を送ります。", { exact: true })).toBeVisible();
-  await expect(notice).toBeVisible();
-  await capture(page, "続きの送信を受け付け、会話の再開を知らせる");
+  await capture(page, "続きの送信を受け付けた状態");
   await page.keyboard.press("Space");
   await page.keyboard.press("h");
   await expect(reopeningCard).toBeVisible();

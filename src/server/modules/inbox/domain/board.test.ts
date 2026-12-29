@@ -5,50 +5,50 @@ describe("ボードのカラムと記号", () => {
   it.each([
     [
       { section: "decision", reason: "question" },
-      { category: "reply", closed: false },
+      { category: "reply", ended: false },
       "urgent",
       "decision",
     ],
     [
       { section: "decision", reason: "restarted" },
-      { category: "implement", closed: false },
+      { category: "implement", ended: false },
       "urgent",
       "decision",
     ],
     [
       { section: "instruction", reason: "turn_ended" },
-      { category: "design", closed: false },
+      { category: "design", ended: false },
       "urgent",
       "instruction",
     ],
     [
       { section: "working", reason: "pr_waiting" },
-      { category: "pr", closed: false },
+      { category: "pr", ended: false },
       "pr",
       "waiting",
     ],
     [
       { section: "working", reason: "working" },
-      { category: "design", closed: false },
+      { category: "design", ended: false },
       "design",
       "working",
     ],
     [
       { section: "working", reason: "working" },
-      { category: "implement", closed: false },
+      { category: "implement", ended: false },
       "implement",
       "working",
     ],
-    [{ section: "working", reason: "working" }, { category: "pr", closed: false }, "pr", "working"],
+    [{ section: "working", reason: "working" }, { category: "pr", ended: false }, "pr", "working"],
     [
       { section: "working", reason: "working" },
-      { category: "pending", closed: false },
+      { category: "pending", ended: false },
       "pending",
       "working",
     ],
     [
       { section: "working", reason: "working" },
-      { category: "done", closed: false },
+      { category: "done", ended: false },
       "done",
       "working",
     ],
@@ -62,7 +62,7 @@ describe("ボードのカラムと記号", () => {
     expect(
       boardPlacement(
         { section: "instruction", reason: "turn_ended" },
-        { category: "implement", closed: false, merge: { state: "queued", position: 2 } },
+        { category: "implement", ended: false, merge: { state: "queued", position: 2 } },
       ),
     ).toEqual({ column: "merge", sign: "waiting" });
     expect(
@@ -70,14 +70,14 @@ describe("ボードのカラムと記号", () => {
         { section: "working", reason: "working" },
         {
           category: "done",
-          closed: false,
+          ended: false,
           merge: { state: "merging", startedAt: 1000, phase: "preparing", issue: null },
         },
       ),
     ).toEqual({ column: "merge", sign: "working" });
   });
-  it("セクションが無い開いた会話は、工程の分類が完了なら完了のカラムに完了として出す", () => {
-    expect(boardPlacement(null, { category: "done", closed: false })).toEqual({
+  it("セクションが無い終了していない会話は、工程の分類が完了なら完了のカラムに完了として出す", () => {
+    expect(boardPlacement(null, { category: "done", ended: false })).toEqual({
       column: "done",
       sign: "done",
     });
@@ -90,16 +90,16 @@ describe("ボードのカラムと記号", () => {
   ] as const)(
     "セクションが無い開いた会話は、工程の分類が %s なら %s のカラムに待ちとして出す",
     (category, column) => {
-      expect(boardPlacement(null, { category, closed: false })).toEqual({
+      expect(boardPlacement(null, { category, ended: false })).toEqual({
         column,
         sign: "waiting",
       });
     },
   );
   it.each(["reply", "design", "implement", "pr", "pending", "done"] as const)(
-    "閉じた会話は、工程の分類が %s でも完了のカラムに完了として出す",
+    "終了した会話は、工程の分類が %s でも完了のカラムに完了として出す",
     (category) => {
-      expect(boardPlacement(null, { category, closed: true })).toEqual({
+      expect(boardPlacement(null, { category, ended: true })).toEqual({
         column: "done",
         sign: "done",
       });

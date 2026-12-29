@@ -144,7 +144,7 @@ describe("マージが済んだときの片付け", () => {
   });
 
   it.each([
-    { label: "会話が閉じている", patch: { closedAt: 1 } },
+    { label: "会話が取り下げになっている", patch: { stage: "withdrawn" } },
     { label: "工程が完了でない", patch: { stage: "implement" } },
     { label: "会話の worktree_id が承認の行と違う", patch: { worktreeId: "other" } },
   ])("$label ときは、何もせずに依頼を空にする", async ({ patch }) => {

@@ -165,6 +165,7 @@ export function createApp(options: AppOptions): Hono {
         options.conversations,
         options.worktrees &&
           createConversationWorktrees(options.worktrees, options.worktreePreparation),
+        options.lifecycle,
       ),
     );
   if (options.messages)

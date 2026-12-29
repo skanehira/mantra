@@ -286,7 +286,9 @@ describe("マイグレーション", () => {
     const { sqlite } = opened;
     try {
       const before = migrations.findIndex(({ tag }) => tag.startsWith("0035_"));
+      const end = migrations.findIndex(({ tag }) => tag.startsWith("0066_"));
       expect(before).toBeGreaterThan(0);
+      expect(end).toBeGreaterThan(before);
       applyMigrations(sqlite, migrations.slice(0, before))._unsafeUnwrap();
       sqlite.exec(`
         INSERT INTO workspaces (id, name, created_at) VALUES ('w', '仕事', 0);
@@ -307,7 +309,9 @@ describe("マイグレーション", () => {
                  ('i1', 'p1', 'impl', NULL, NULL, '/one', 3, 'implement', 30, NULL, 9),
                  ('ts1', 'p1', 'thread', NULL, 't1', '/one', 2, NULL, NULL, NULL, NULL),
                  ('c1', 'p1', 'chat', NULL, NULL, '/one', 4, 'pr', 40, NULL, 10),
-                 ('c2', 'p1', 'chat', NULL, NULL, '/one', 6, NULL, NULL, NULL, NULL);
+                 ('c2', 'p1', 'chat', NULL, NULL, '/one', 6, NULL, NULL, NULL, NULL),
+                 ('c3', 'p1', 'chat', NULL, NULL, '/one', 8, 'design_completed', 50, 300, 11),
+                 ('ts2', 'p1', 'thread', NULL, 'c1', '/one', 2, NULL, NULL, 300, NULL);
         INSERT INTO lesson_scans (conversation_id, through_seq, scanned_at)
           VALUES ('d1', 1, 5), ('c1', 4, 6);
         INSERT INTO lessons (id, kind, statement, applies_when, rule_status, direction, first_failed_stage, target, created_at, updated_at)
@@ -330,36 +334,153 @@ describe("マイグレーション", () => {
                  ('n3', 'conversation', 'ts1', 'r', 't', 'b', 1, NULL),
                  ('n4', 'conversation', 'd1', 'r', 't', 'b', 1, 10),
                  ('n5', 'conversation', 'c1', 'r', 't', 'b', 1, NULL);
-        INSERT INTO settings (key, value) VALUES ('flow_paused', '1'), ('sukuna_project', '"p1"'), ('theme', 'dark');
+        INSERT INTO settings (key, value) VALUES ('flow_paused', '1'), ('sukuna_project', '"p1"'), ('theme', 'dark'), ('conversation-close-withdraw:c1', '1');
       `);
       const start = Math.floor(Date.now() / 1000) * 1000;
-      applyMigrations(sqlite, migrations)._unsafeUnwrap();
-      const end = Date.now();
+      applyMigrations(sqlite, migrations.slice(before, end))._unsafeUnwrap();
+      sqlite.exec(`
+        INSERT INTO conversation_stage_events (conversation_id, seq, stage, trigger, at)
+          VALUES ('d1', 1, 'design', 'report', 100), ('d1', 2, 'done', 'report', 150),
+                 ('i1', 1, 'implement', 'report', 10), ('i1', 2, 'impl_review', 'report', 20);
+        INSERT INTO conversation_merge_approvals (conversation_id, worktree_id, branch, "commit", issues, created_at, merged_at, merge_commit)
+          VALUES ('c3', 'wt2', 'b', 'sha', '[]', 1, 400, 'merge-sha'),
+                 ('d1', 'wt2', 'b', 'sha', '[]', 1, NULL, NULL);
+        INSERT INTO conversation_merge_queue (conversation_id, queued_at, resolving_since, auto_merges)
+          VALUES ('d1', 1, NULL, 0), ('c1', 1, NULL, 0);
+        INSERT INTO conversation_pr_merges (conversation_id, url, number, state, auto_fixes, created_at)
+          VALUES ('c3', 'https://github.com/o/r/pull/1', 1, 'waiting_ci', 0, 1),
+                 ('c1', 'https://github.com/o/r/pull/2', 2, 'waiting_ci', 0, 1);
+      `);
+      applyMigrations(sqlite, migrations.slice(end))._unsafeUnwrap();
+      const finish = Date.now();
       const now = (value: number | null) =>
-        value !== null && value >= start && value <= end ? "now" : value;
+        value !== null && value >= start && value <= finish ? "now" : value;
 
       expect(
         (
           sqlite
             .prepare(
-              "SELECT id, kind, stage, stage_changed_at, closed_at FROM conversations ORDER BY id",
+              "SELECT id, kind, stage, stage_changed_at, stage_manual, closed_at FROM conversations ORDER BY id",
             )
             .all() as {
             id: string;
             kind: string;
             stage: string | null;
             stage_changed_at: number | null;
+            stage_manual: number;
             closed_at: number | null;
           }[]
-        ).map((row) => ({ ...row, closed_at: now(row.closed_at) })),
+        ).map((row) => ({
+          ...row,
+          stage_changed_at: now(row.stage_changed_at),
+          closed_at: now(row.closed_at),
+        })),
       ).toEqual([
-        { id: "c1", kind: "chat", stage: "pr", stage_changed_at: 40, closed_at: null },
-        { id: "c2", kind: "chat", stage: null, stage_changed_at: null, closed_at: null },
-        { id: "d1", kind: "chat", stage: null, stage_changed_at: null, closed_at: 200 },
-        { id: "i1", kind: "chat", stage: null, stage_changed_at: null, closed_at: "now" },
-        { id: "t1", kind: "chat", stage: null, stage_changed_at: null, closed_at: "now" },
-        { id: "ts1", kind: "thread", stage: null, stage_changed_at: null, closed_at: null },
+        {
+          id: "c1",
+          kind: "chat",
+          stage: "pr",
+          stage_changed_at: 40,
+          stage_manual: 0,
+          closed_at: null,
+        },
+        {
+          id: "c2",
+          kind: "chat",
+          stage: null,
+          stage_changed_at: null,
+          stage_manual: 0,
+          closed_at: null,
+        },
+        {
+          id: "c3",
+          kind: "chat",
+          stage: "design_completed",
+          stage_changed_at: 300,
+          stage_manual: 1,
+          closed_at: null,
+        },
+        {
+          id: "d1",
+          kind: "chat",
+          stage: "done",
+          stage_changed_at: 200,
+          stage_manual: 1,
+          closed_at: null,
+        },
+        {
+          id: "i1",
+          kind: "chat",
+          stage: "done",
+          stage_changed_at: "now",
+          stage_manual: 1,
+          closed_at: null,
+        },
+        {
+          id: "t1",
+          kind: "chat",
+          stage: "done",
+          stage_changed_at: "now",
+          stage_manual: 1,
+          closed_at: null,
+        },
+        {
+          id: "ts1",
+          kind: "thread",
+          stage: null,
+          stage_changed_at: null,
+          stage_manual: 0,
+          closed_at: null,
+        },
+        {
+          id: "ts2",
+          kind: "thread",
+          stage: null,
+          stage_changed_at: null,
+          stage_manual: 0,
+          closed_at: 300,
+        },
       ]);
+      expect(
+        (
+          sqlite
+            .prepare(
+              "SELECT conversation_id, seq, stage, trigger, at FROM conversation_stage_events ORDER BY conversation_id, seq",
+            )
+            .all() as {
+            conversation_id: string;
+            seq: number;
+            stage: string;
+            trigger: string;
+            at: number;
+          }[]
+        ).map((row) => ({ ...row, at: now(row.at) })),
+      ).toEqual([
+        { conversation_id: "c3", seq: 1, stage: "design_completed", trigger: "manual", at: 300 },
+        { conversation_id: "d1", seq: 1, stage: "design", trigger: "report", at: 100 },
+        { conversation_id: "d1", seq: 2, stage: "done", trigger: "report", at: 150 },
+        { conversation_id: "i1", seq: 1, stage: "implement", trigger: "report", at: 10 },
+        { conversation_id: "i1", seq: 2, stage: "impl_review", trigger: "report", at: 20 },
+        { conversation_id: "i1", seq: 3, stage: "done", trigger: "manual", at: "now" },
+        { conversation_id: "t1", seq: 1, stage: "done", trigger: "manual", at: "now" },
+      ]);
+      expect(
+        sqlite
+          .prepare(
+            "SELECT conversation_id, merged_at FROM conversation_merge_approvals ORDER BY conversation_id",
+          )
+          .all(),
+      ).toEqual([{ conversation_id: "c3", merged_at: 400 }]);
+      expect(
+        sqlite
+          .prepare("SELECT conversation_id FROM conversation_merge_queue ORDER BY conversation_id")
+          .all(),
+      ).toEqual([{ conversation_id: "c1" }]);
+      expect(
+        sqlite
+          .prepare("SELECT conversation_id FROM conversation_pr_merges ORDER BY conversation_id")
+          .all(),
+      ).toEqual([{ conversation_id: "c1" }]);
       expect(
         (
           sqlite

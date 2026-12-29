@@ -54,17 +54,23 @@ export function evaluateConversation(
       kind: conversation.kind,
       stage: conversation.stage,
       stageChangedAt: conversation.stageChangedAt,
-      closedAt: conversation.closedAt,
       stageManual: conversation.stageManual,
     },
     pullRequests: conversation.pullRequests,
   });
-  const basePlacement =
-    conversation.closedAt !== null
-      ? null
-      : conversationSection(conversationFacts(conversation), attention !== undefined);
-  const closed = conversation.closedAt !== null;
   const prMerge = conversation.prMerge ?? null;
+  const closed =
+    conversation.ended === true &&
+    !(
+      (conversation.merge?.state === "merging" || prMerge?.state === "merging") &&
+      !conversation.stageManual
+    );
+  const basePlacement = closed
+    ? null
+    : conversationSection(
+        { ...conversationFacts(conversation), ended: false },
+        attention !== undefined,
+      );
   const waitingHuman = prMerge?.state === "waiting_human" && !conversation.stageManual && !closed;
   const prMergeWorking =
     prMerge !== null &&
@@ -92,7 +98,7 @@ export function evaluateConversation(
           });
   const cardPlacement = boardPlacement(placement, {
     category: decided.classification,
-    closed,
+    ended: closed,
     merge: conversation.merge ?? null,
     prMerge,
   });
@@ -106,6 +112,8 @@ export function evaluateConversation(
       conversation.stageManual);
   const pullRequests = showPullRequests ? pullRequestStageLine(counted) : null;
   const closedRemaining = closed && counted.some((pr) => pr.state !== "merged");
+  const remainingStatus =
+    decided.stage === "withdrawn" ? "PR を残して取り下げの会話" : "PR を残して完了にした会話";
   const threadAnswers = threadAnswerCount(conversation, relations);
   const context = conversationStatus(conversation, deps);
   const preparation = conversation.worktreePreparation ?? null;
@@ -140,9 +148,6 @@ export function evaluateConversation(
     placement.section !== "working" &&
     (unreadConversation(conversation) || threadAnswers > 0);
   const lastActivityAt = lastActivity(conversation, relations);
-  const doneAt = !closed && decided.stage === "done" ? conversation.stageChangedAt : null;
-  const designCompletedAt =
-    !closed && decided.stage === "design_completed" ? conversation.stageChangedAt : null;
   let activity: InboxRow["activity"] = null;
   const waiting = placement?.reason === "background_waiting";
   if ((placement?.reason === "working" || waiting) && decided !== null) {
@@ -176,7 +181,6 @@ export function evaluateConversation(
           threadAnswers,
           activity,
           pullRequests,
-          doneAt,
         };
   let card: InboxCard | null = null;
   if (cardPlacement !== null) {
@@ -189,7 +193,7 @@ export function evaluateConversation(
           : row !== null
             ? row.status.slice(threadAnswersPrefix(row.threadAnswers, row.reason).length)
             : closedRemaining
-              ? "PR を残して閉じた会話"
+              ? remainingStatus
               : "";
     card = {
       key: `conversation:${conversation.id}`,
@@ -211,11 +215,8 @@ export function evaluateConversation(
       pullRequests,
       unread,
       lastActivityAt,
-      closedAt: closed ? conversation.closedAt : null,
-      designCompletedAt,
-      doneAt,
-      stageLabel: !closed && placement === null ? conversationStageLabels[decided.stage] : null,
-      stageChangedAt: !closed && placement === null ? conversation.stageChangedAt : null,
+      stageLabel: closed || placement === null ? conversationStageLabels[decided.stage] : null,
+      stageChangedAt: closed || placement === null ? conversation.stageChangedAt : null,
       workDurationMs: null,
       workTime: closed ? null : conversation.workTime,
       threadAnswers,

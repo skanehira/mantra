@@ -95,7 +95,7 @@ const undeliveredMessage = "届く前の指示があります。作成を保留�
 const wrongSource = "新しい会話は、この開発者が始めた会話からだけ作れます。";
 const endedExecution =
   "終了した実行からは新しい会話を作れません。開いている会話の実行から呼んでください。";
-const closedSource = "閉じた会話では新しい会話を作れません。";
+const closedSource = "終了した会話では新しい会話を作れません。";
 const notWorking = "作業中の会話から新しい会話を作ってください。";
 const removedProject = "プロジェクトの登録が解除されています。新しい会話を作れません。";
 const sourceStateChanged = "元の会話の状態が変わりました。読み直してから、もう一度お願いします。";
@@ -170,7 +170,7 @@ async function createSerialized(
   if (!source || source.kind !== "chat" || source.projectId !== context.projectId)
     return fail(wrongSource);
   if (deps.isActiveExecution && !deps.isActiveExecution(source.id)) return fail(endedExecution);
-  if (source.closedAt !== null) return fail(closedSource);
+  if (source.ended) return fail(closedSource);
   if (source.runState !== "working") return fail(notWorking);
   const project = store.project(source.projectId);
   if (!project || project.removed) return fail(removedProject);
@@ -353,7 +353,7 @@ async function launchConversation(
             const current = runtime.store.get(source.id);
             if (
               !current ||
-              current.closedAt !== null ||
+              current.ended ||
               current.runState !== "working" ||
               current.projectId !== source.projectId ||
               turnChangedAfter(runtime.store.events(source.id), startSeq)

@@ -10,6 +10,7 @@ export type StageReportResult =
   | "recorded"
   | "unchanged"
   | "input_arrived"
+  | "withdrawn"
   | "auto_merged"
   | "auto_merge_limit"
   | "auto_merge_unavailable";
@@ -37,10 +38,21 @@ export const conversationStages = [
   ...reportedConversationStages,
   "pending",
   "design_completed",
+  "withdrawn",
 ] as const;
 export type ConversationStage = (typeof conversationStages)[number];
 export const conversationStageEventStages = [...conversationStages, "pr", "merged"] as const;
 export type ConversationStageEventStage = (typeof conversationStageEventStages)[number];
+export function isEndedStage(
+  stage: ConversationStage | ConversationStageEventStage | null,
+): boolean {
+  return stage === "done" || stage === "design_completed" || stage === "withdrawn";
+}
+export function isCompletedStage(
+  stage: ConversationStage | ConversationStageEventStage | null,
+): boolean {
+  return stage === "done" || stage === "design_completed";
+}
 export const stages = conversationStageEventStages;
 export type Stage = ConversationStageEventStage;
 export const stageTriggers = [
@@ -71,6 +83,7 @@ export const conversationStageLabels: Record<ConversationStageEventStage, string
   done: "完了",
   pending: "ペンディング",
   design_completed: "設計完了",
+  withdrawn: "取り下げ",
   pr: "PR",
   merged: "merge 済み",
 };
@@ -105,7 +118,6 @@ export type StageConversation = {
   kind: string;
   stage: ConversationStage | null;
   stageChangedAt: number | null;
-  closedAt: number | null;
   stageManual: boolean;
 };
 
@@ -139,6 +151,7 @@ export function decideConversationStage(input: {
   const own = (conversation.stage ?? "reply") as ConversationStageValue;
   if (conversation.kind !== "chat") return { stage: own, classification: classifyStage(own) };
   if (conversation.stageManual) return { stage: own, classification: classifyStage(own) };
+  if (conversation.stage === "withdrawn") return { stage: "withdrawn", classification: "done" };
   const counted = pullRequests.filter(countsPullRequest);
   if (counted.length === 0) return { stage: own, classification: classifyStage(own) };
   const allMerged = counted.every((pr) => pr.state === "merged");
@@ -171,7 +184,6 @@ export function normalizedStage(stage: ConversationStage | null): ConversationSt
 export function shouldWriteReportedStage(input: {
   current: {
     stage: ConversationStage | null;
-    closedAt: number | null;
     stageChangedAt: number | null;
     stageManual: boolean;
   };
@@ -185,11 +197,7 @@ export function shouldWriteReportedStage(input: {
       pr.state === "merged" &&
       (current.stageChangedAt === null || (pr.mergedAt ?? 0) > current.stageChangedAt),
   );
-  return !(
-    normalizedStage(current.stage) === reported &&
-    current.closedAt === null &&
-    !mergedAfter
-  );
+  return !(normalizedStage(current.stage) === reported && !mergedAfter);
 }
 
 export function nextStageEvent(
@@ -216,7 +224,6 @@ export function resolveStage(input: {
         kind: "chat",
         stage: conversation.stage,
         stageChangedAt: conversation.changedAt,
-        closedAt: null,
         stageManual: false,
       },
       pullRequests: [],

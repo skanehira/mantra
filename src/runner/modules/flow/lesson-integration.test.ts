@@ -75,9 +75,22 @@ const groupFromPrompt = (p: { prompt: string }) => {
 };
 
 function seed(id: string, options: Partial<typeof conversations.$inferInsert> = {}, text = id) {
+  const { closedAt, ...rest } = options;
+  const values =
+    rest.kind === "thread"
+      ? { ...options }
+      : closedAt != null
+        ? {
+            ...rest,
+            closedAt: null,
+            stage: "done" as const,
+            stageChangedAt: closedAt,
+            stageManual: true,
+          }
+        : { ...options };
   f.db
     .insert(conversations)
-    .values({ id, kind: "chat", projectId: "p", cwd: f.home, title: id, lastSeq: 3, ...options })
+    .values({ id, kind: "chat", projectId: "p", cwd: f.home, title: id, lastSeq: 3, ...values })
     .run();
   append(id, 0, text);
 }
@@ -196,7 +209,20 @@ async function close(id: string) {
   const base = "/conversations/" + id + "/release/";
   const reserved = await f.link.forward("POST", base + "reserve");
   expect(reserved.status).toBe(200);
-  f.db.update(conversations).set({ closedAt: 1000 }).where(eq(conversations.id, id)).run();
+  const kind = f.db
+    .select({ kind: conversations.kind })
+    .from(conversations)
+    .where(eq(conversations.id, id))
+    .get()?.kind;
+  f.db
+    .update(conversations)
+    .set(
+      kind === "thread"
+        ? { closedAt: 1000 }
+        : { stage: "done", stageChangedAt: 1000, stageManual: true },
+    )
+    .where(eq(conversations.id, id))
+    .run();
   expect((await f.link.forward("POST", base + "complete", await reserved.json())).status).toBe(200);
   await f.runner.lessons.idle();
 }
@@ -205,7 +231,10 @@ it("（US-089）閉じるたびに続きだけを読み、範囲内か直後の�
   const complete = vi.spyOn(f.agent, "complete");
   seed("a", {}, "最初の発言");
   await close("a");
-  f.db.update(conversations).set({ closedAt: null, lastSeq: 6, title: "新しい題名" }).run();
+  f.db
+    .update(conversations)
+    .set({ stage: null, stageChangedAt: null, stageManual: false, lastSeq: 6, title: "新しい題名" })
+    .run();
   append("a", 3, "追加分");
   await close("a");
   const sample = {
@@ -287,9 +316,22 @@ it("（US-089）閉じたときに番が動いていて番の終わりを待っ�
   )._unsafeUnwrap();
   (await runtime.send(id, { origin: "developer", text: "確認して", images: [] }))._unsafeUnwrap();
   await f.until(() => runtime.store.get(id)?.runState === "waiting_permission");
-  f.db.update(conversations).set({ closedAt: 1000 }).where(eq(conversations.id, id)).run();
+  const kind = f.db
+    .select({ kind: conversations.kind })
+    .from(conversations)
+    .where(eq(conversations.id, id))
+    .get()?.kind;
+  f.db
+    .update(conversations)
+    .set(
+      kind === "thread"
+        ? { closedAt: 1000 }
+        : { stage: "done", stageChangedAt: 1000, stageManual: true },
+    )
+    .where(eq(conversations.id, id))
+    .run();
   f.notices.length = 0;
-  lessons.conversationClosed(id);
+  lessons.conversationCompleted(id);
   await new Promise<void>((resolve) => setImmediate(resolve));
   const extracts = () =>
     complete.mock.calls.filter(([params]) => params.purpose === "lesson_extract");
@@ -654,7 +696,9 @@ it("閉じた親から始めたスレッドは、回が途中に来ても番が�
       kind: "chat",
       projectId: "p",
       cwd: f.home,
-      closedAt: 1,
+      stage: "done",
+      stageChangedAt: 1,
+      stageManual: true,
     })
     .run();
   runtime.options.agent = new ScriptedAgent({
@@ -846,11 +890,11 @@ it("（US-089）手動の回に拾う会話の件数を指定すると、件数�
     }
     return complete(params);
   };
-  for (const id of ["q1", "q2", "q3", "q4"]) f.runner.lessons.conversationClosed(id);
+  for (const id of ["q1", "q2", "q3", "q4"]) f.runner.lessons.conversationCompleted(id);
   await vi.waitFor(() => expect(extractPrompts).toHaveLength(3), { interval: 1 });
   expect(f.runner.lessons.manual(1)).toBe(true);
   await new Promise<void>((resolve) => setImmediate(resolve));
-  f.runner.lessons.conversationClosed("c2");
+  f.runner.lessons.conversationCompleted("c2");
   for (const match of ["hold-one", "hold-two", "hold-three"]) f.agent.releaseCompletion(match);
   await vi.waitFor(
     () => expect(extractPrompts.some((prompt) => prompt.includes("hold-four"))).toBe(true),
@@ -1138,7 +1182,7 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
     },
   ]);
   seed("c", { closedAt: 3 });
-  f.runner.lessons.conversationClosed("c");
+  f.runner.lessons.conversationCompleted("c");
   await reach(3, "lesson_extract");
   expect(progress()).toEqual([true, { step: "pick", done: 0, total: 2 }]);
   calls[0]!.release();
@@ -1224,7 +1268,7 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
     ]),
   );
   seed("d", { closedAt: 4 });
-  f.runner.lessons.conversationClosed("d");
+  f.runner.lessons.conversationCompleted("d");
   await vi.waitFor(() => expect(scanned().map((row) => row.conversationId)).toContain("d"), {
     interval: 1,
   });
@@ -1768,7 +1812,7 @@ it("（US-089）利用枠切れで列が止まった後に会話が足されて�
   await bStarted.promise;
   await new Promise<void>((resolve) => setImmediate(resolve));
   seed("c", { closedAt: 3 }, "あとから");
-  f.runner.lessons.conversationClosed("c");
+  f.runner.lessons.conversationCompleted("c");
   releaseB.resolve();
   await f.runner.lessons.idle();
   expect({
@@ -1893,7 +1937,7 @@ it("進行中の抽出を回で二重に登録せず、形が合わなければ�
     await release.promise;
     return reply({ kind: "bad" });
   };
-  f.runner.lessons.conversationClosed("a");
+  f.runner.lessons.conversationCompleted("a");
   await first.promise;
   f.runner.lessons.manual();
   release.resolve();
@@ -2086,12 +2130,15 @@ it("読み取り中に開き直して発言し、再び閉じても列に重ね�
     await resume.promise;
     return original(params);
   };
-  f.runner.lessons.conversationClosed("again");
+  f.runner.lessons.conversationCompleted("again");
   await started.promise;
-  f.db.update(conversations).set({ closedAt: null, lastSeq: 6 }).run();
+  f.db
+    .update(conversations)
+    .set({ stage: null, stageChangedAt: null, stageManual: false, lastSeq: 6 })
+    .run();
   append("again", 3, "追加分");
-  f.db.update(conversations).set({ closedAt: 10 }).run();
-  f.runner.lessons.conversationClosed("again");
+  f.db.update(conversations).set({ stage: "done", stageChangedAt: 10, stageManual: true }).run();
+  f.runner.lessons.conversationCompleted("again");
   resume.resolve();
   await f.runner.lessons.idle();
   expect({ active: [...active], through: scanned().map((row) => row.throughSeq) }).toEqual({
@@ -2115,12 +2162,15 @@ it.each(["削除", "期限切れ"] as const)(
     seed("busy");
     const signals: string[] = [];
     f.runner.runtime.subscribe((event) => {
-      if (event.type === "conversationClosed") signals.push(event.conversationId);
+      if (event.type === "conversationCompleted") signals.push(event.conversationId);
     });
     const base = "/conversations/busy/release/";
     const reserved = await f.link.forward("POST", base + "reserve");
     const token = await reserved.json();
-    f.db.update(conversations).set({ closedAt: 1000 }).run();
+    f.db
+      .update(conversations)
+      .set({ stage: "done", stageChangedAt: 1000, stageManual: true })
+      .run();
     f.opened.sqlite.exec(
       "CREATE TRIGGER block_delete BEFORE DELETE ON settings WHEN OLD.key='runner-release:busy' BEGIN SELECT RAISE(ABORT, 'busy'); END",
     );
@@ -2145,7 +2195,7 @@ it("閉鎖済みでも異なるトークンのまま終了予約が満了した�
   seed("unused");
   const base = "/conversations/unused/release/";
   expect((await f.link.forward("POST", base + "reserve")).status).toBe(200);
-  f.db.update(conversations).set({ closedAt: 1000 }).run();
+  f.db.update(conversations).set({ stage: "done", stageChangedAt: 1000, stageManual: true }).run();
   expect((await f.link.forward("POST", base + "complete", { token: "other" })).status).toBe(409);
   await f.advanceTo(1010000);
   await f.runner.lessons.idle();
@@ -2304,7 +2354,7 @@ it.each(["成功", "形式不備"])(
     f.runner.lessons.manual();
     await merging.promise;
     seed("late", { closedAt: 2 });
-    f.runner.lessons.conversationClosed("late");
+    f.runner.lessons.conversationCompleted("late");
     await exhausted.promise;
     await new Promise<void>((resolve) => setImmediate(resolve));
     resume.resolve();
@@ -2342,7 +2392,7 @@ it.each(["会話を削除", "プロジェクトの登録を解除"])(
       await resume.promise;
       return reply([flagged]);
     });
-    f.runner.lessons.conversationClosed("a");
+    f.runner.lessons.conversationCompleted("a");
     await started.promise;
     if (change === "会話を削除") f.db.delete(conversations).where(eq(conversations.id, "a")).run();
     else f.db.update(projects).set({ removedAt: 2 }).where(eq(projects.id, "p")).run();
@@ -2876,7 +2926,10 @@ it("（US-089）見送りにした会話に新しい記録が足されて閉じ�
     })
     .run();
   append("a", 3, "追加分");
-  f.db.update(conversations).set({ lastSeq: 6, closedAt: null }).run();
+  f.db
+    .update(conversations)
+    .set({ lastSeq: 6, stage: null, stageChangedAt: null, stageManual: false })
+    .run();
   const cut = '[{"kind"';
   const complete = vi
     .spyOn(f.agent, "complete")
@@ -2899,7 +2952,7 @@ it("（US-089）見送りにした会話に新しい記録が足されて閉じ�
       lastFailedAt: 1000000,
     },
   ]);
-  f.runner.lessons.conversationClosed("a");
+  f.runner.lessons.conversationCompleted("a");
   await f.runner.lessons.idle();
   expect(complete.mock.calls.map(([p]) => p.purpose)).toEqual(["lesson_extract"]);
 });
@@ -2930,7 +2983,7 @@ it("（US-089）再試行待ちの会話は、会話を閉じた直後と急ぎ�
   await f.runner.lessons.idle();
   expect(aCalls).toBe(1);
   expect(failures()[0]!.lastKind).toBe("truncated");
-  f.runner.lessons.conversationClosed("a");
+  f.runner.lessons.conversationCompleted("a");
   await f.runner.lessons.idle();
   expect(aCalls).toBe(1);
   f.runner.lessons.manual();
@@ -3012,8 +3065,8 @@ it("（US-089）急ぎの回は、読んでいない会話の抽出が終わる�
       return reply([{ op: "create", ...fields, candidates: candidates().map((item) => item.id) }]);
     return original(params);
   };
-  f.runner.lessons.conversationClosed("slow");
-  f.runner.lessons.conversationClosed("fast");
+  f.runner.lessons.conversationCompleted("slow");
+  f.runner.lessons.conversationCompleted("fast");
   await vi.waitFor(() => expect(candidates()).toHaveLength(1), { interval: 1 });
   expect(f.db.select().from(improvements).all()).toEqual([]);
   await f.advanceTo(1300000);

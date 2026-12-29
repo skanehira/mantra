@@ -4,7 +4,7 @@ import type { BufferController } from "../../buffer/controller";
 import type { ActionContext } from "../../buffer/keymap/registry";
 
 export type CardActions = {
-  closeConversation: (id: string, title: string, projectId: string) => void;
+  withdrawConversation: (id: string, title: string, projectId: string) => void;
   deleteConversation: (id: string) => Promise<void>;
   setStatus?: (id: string, status: ConversationStatus) => Promise<unknown>;
 };
@@ -65,7 +65,7 @@ export function registerCardActions(
         if (!found) return true;
         const { card } = found;
         const title = card.title;
-        if (card.closedAt !== null)
+        if (card.sign === "done")
           controller.confirm(
             "「" + title + "」とそのスレッドを削除しますか? 取り消せません",
             context,
@@ -74,7 +74,7 @@ export function registerCardActions(
               await options.reload();
             },
           );
-        else actions.closeConversation(card.id, title, card.project.id);
+        else actions.withdrawConversation(card.id, title, card.project.id);
         return true;
       },
     }),

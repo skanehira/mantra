@@ -1,5 +1,5 @@
-import type { ClosingSummary } from "../../../shared/lifecycle";
-import { isAiWorking } from "./close-flow";
+import type { RemainingSummary } from "../../../shared/lifecycle";
+import { isAiWorking } from "./end-flow";
 
 export type RemainingRow = [string, string];
 
@@ -7,15 +7,15 @@ const unchecked = (error: string) => `確かめられませんでした (${error
 const withOthers = (count: number, first: string) =>
   `${count} 件 (${first}${count > 1 ? ` ほか ${count - 1} 件` : ""})`;
 
-export function remainingRows({ runState, remaining }: ClosingSummary): RemainingRow[] {
+export function remainingRows({ runState, remaining }: RemainingSummary): RemainingRow[] {
   const { uncommitted, unpushed, stock, runningThreads } = remaining;
   const rows: RemainingRow[] = [];
   if (isAiWorking(runState))
     rows.push([
       "AI の作業",
       runState === "working"
-        ? "作業中です。閉じると止めます"
-        : "判断を待っています。閉じると止めます",
+        ? "作業中です。完了にするか取り下げると止めます"
+        : "判断を待っています。完了にするか取り下げると止めます",
     ]);
   if (uncommitted && !uncommitted.ok) rows.push(["未コミットの変更", unchecked(uncommitted.error)]);
   else if (uncommitted && uncommitted.items.length > 0)
@@ -39,7 +39,7 @@ export function remainingRows({ runState, remaining }: ClosingSummary): Remainin
   if (runningThreads.length > 0)
     rows.push([
       "動いているスレッド",
-      `${withOthers(runningThreads.length, runningThreads[0]!.title)}。閉じると止めます`,
+      `${withOthers(runningThreads.length, runningThreads[0]!.title)}。完了にするか取り下げると止めます`,
     ]);
   return rows;
 }

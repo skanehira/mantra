@@ -567,7 +567,7 @@ export function createLessonRound(options: Dependencies) {
         begin("daily");
       else if (repo.hasHigh()) scheduleUrgent();
     },
-    conversationClosed(id: string) {
+    conversationCompleted(id: string) {
       queue.add(repo.conversationIds(id));
     },
     turnFinished: queue.turnFinished,

@@ -6,12 +6,12 @@ export const agentFirstPromptMessage =
   "切り替え後の最初のやり取りは、スラッシュコマンド以外の文で送ってください。";
 export const agentFirstThreadMessage = "切り替え先で一度やり取りしてから、質問を送ってください。";
 
-export const agentSwitchClosed = "開いている会話で切り替えられます。";
+export const agentSwitchEnded = "終了していない会話で切り替えられます。";
 export const agentSwitchBusy = "AI の作業や回答待ちが終わると切り替えられます。";
 
 export function agentSwitchBlocked(input: {
   kind: string;
-  closedAt: number | null;
+  ended: boolean;
   projectRemoved: boolean;
   runState: RunState;
   backgroundTasks: number;
@@ -20,7 +20,7 @@ export function agentSwitchBlocked(input: {
 }): string | null {
   if (input.kind !== "chat") return "この会話ではエージェントを切り替えられません。";
   if (input.projectRemoved) return "プロジェクトの登録が解除されています。";
-  if (input.closedAt !== null) return agentSwitchClosed;
+  if (input.ended) return agentSwitchEnded;
   if (
     input.liveWork ||
     input.backgroundTasks > 0 ||

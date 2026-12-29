@@ -499,7 +499,7 @@ describe("既存の会話への配達と預かり", () => {
 });
 
 describe("配達できないときと再試行", () => {
-  it("閉じた会話には配達せず理由を残し、タイマーがすぐに何度も起きず、開き直すと配達される", async () => {
+  it("終了した会話には配達せず理由を残し、タイマーがすぐに何度も起きず、開き直すと配達される", async () => {
     const f = await scheduleFixture();
     const task = await f.createTask({});
     await f.clock.advance(60 * 60 * 1000);
@@ -507,7 +507,7 @@ describe("配達できないときと再試行", () => {
     const conversationId = f.taskRow(task.id).targetConversationId!;
     f.db
       .update(conversations)
-      .set({ closedAt: T0 })
+      .set({ stage: "done", stageChangedAt: T0, stageManual: true })
       .where(eq(conversations.id, conversationId))
       .run();
     await f.clock.advance(24 * 60 * 60 * 1000);
@@ -516,7 +516,7 @@ describe("配達できないときと再試行", () => {
     expect(f.taskRow(task.id)).toMatchObject({
       status: "active",
       revision: 3,
-      lastError: "配達先の会話が閉じています",
+      lastError: "配達先の会話が終了しています",
       nextRunAt: Date.parse("2026-12-28T09:00:00+09:00"),
     });
     await f.clock.advance(2 * 60 * 60 * 1000);
@@ -524,7 +524,7 @@ describe("配達できないときと再試行", () => {
     expect(f.taskRow(task.id).revision).toBe(3);
     f.db
       .update(conversations)
-      .set({ closedAt: null })
+      .set({ stage: "reply", stageManual: false })
       .where(eq(conversations.id, conversationId))
       .run();
     const retried = await f.call("POST", "/schedule/retry", { conversation_id: conversationId });
@@ -610,15 +610,15 @@ describe("配達できないときと再試行", () => {
     const conversationId = f.taskRow(task.id).targetConversationId!;
     f.db
       .update(conversations)
-      .set({ closedAt: T0 })
+      .set({ stage: "done", stageChangedAt: T0, stageManual: true })
       .where(eq(conversations.id, conversationId))
       .run();
     await f.clock.advance(24 * 60 * 60 * 1000);
     await f.settle();
-    expect(f.taskRow(task.id).lastError).toBe("配達先の会話が閉じています");
+    expect(f.taskRow(task.id).lastError).toBe("配達先の会話が終了しています");
     f.db
       .update(conversations)
-      .set({ closedAt: null })
+      .set({ stage: "reply", stageManual: false })
       .where(eq(conversations.id, conversationId))
       .run();
     const run = await f.call("POST", `/schedule/tasks/${task.id}/run`, {
@@ -1738,13 +1738,13 @@ describe("会話の削除による紐付けの解除", () => {
     const oldConversation = f.taskRow(task.id).targetConversationId!;
     f.db
       .update(conversations)
-      .set({ closedAt: T0 })
+      .set({ stage: "done", stageChangedAt: T0, stageManual: true })
       .where(eq(conversations.id, oldConversation))
       .run();
     await f.clock.advance(60 * 1000);
     await f.settle();
     expect(f.taskRow(task.id)).toMatchObject({
-      lastError: "配達先の会話が閉じています",
+      lastError: "配達先の会話が終了しています",
       revision: 3,
     });
     expect(f.deliveryRows(task.id)).toHaveLength(1);
@@ -1916,7 +1916,7 @@ describe("会話の削除による紐付けの解除", () => {
       .get()!;
     f.db
       .update(conversations)
-      .set({ closedAt: T0 })
+      .set({ stage: "done", stageChangedAt: T0, stageManual: true })
       .where(eq(conversations.id, oldConversation))
       .run();
     f.opened.sqlite

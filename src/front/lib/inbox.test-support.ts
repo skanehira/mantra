@@ -26,9 +26,6 @@ export function card(patch: Partial<InboxCard> = {}): InboxCard {
     pullRequests: null,
     unread: true,
     lastActivityAt: 60000,
-    closedAt: null,
-    designCompletedAt: null,
-    doneAt: null,
     stageLabel: null,
     stageChangedAt: null,
     workDurationMs: null,
@@ -108,7 +105,7 @@ export function pageOptions(store: InboxStore, controller: BufferController): Bo
     store,
     controller,
     rows: {
-      closeConversation: () => {
+      withdrawConversation: () => {
         throw Error("not used");
       },
       deleteConversation: async () => {

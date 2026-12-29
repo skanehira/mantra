@@ -22,6 +22,8 @@ import {
 } from "../../../../shared/conversation/api";
 import { invalidConversationStatusMessage } from "../../../../shared/activity/stage";
 import { setStatus } from "../usecase/set-status";
+import { completeConversation } from "../usecase/complete";
+import type { LifecycleDependencies } from "../domain/lifecycle";
 import { validateTitle } from "../../../../shared/conversation/title";
 import {
   emptyDraft,
@@ -81,6 +83,7 @@ function wire(
 export function createConversationRoutes(
   deps: ConversationDependencies,
   worktrees?: ConversationWorktrees,
+  lifecycle?: LifecycleDependencies,
 ) {
   const app = new Hono();
   app.onError((_error, c) =>
@@ -240,6 +243,34 @@ export function createConversationRoutes(
         { error: { code: "invalid_input", message: invalidConversationStatusMessage } },
         400,
       );
+    if (input.data.status === "done") {
+      if (deps.repository.conversationStageState(c.req.param("id"))?.kind === "thread")
+        return c.json(
+          {
+            error: {
+              code: "invalid_input",
+              message: "スレッドのステータスは変えられません",
+            },
+          },
+          400,
+        );
+      if (!lifecycle)
+        return c.json(
+          {
+            error: {
+              code: "runner_unavailable",
+              message:
+                "AI を動かすプロセスにつながりません。少し待ってから、もう一度操作してください。",
+            },
+          },
+          503,
+        );
+      const id = c.req.param("id");
+      const completed = await completeConversation(id, true, lifecycle);
+      if (completed.isErr()) return respond(c, completed);
+      if (completed.value.worktree) lifecycle.logWorktreeKept(id, completed.value.worktree);
+      return Response.json({ status: "done", worktree: completed.value.worktree });
+    }
     return respond(c, setStatus(c.req.param("id"), input.data.status, deps));
   });
   app.get("/conversations/:id", (c) =>

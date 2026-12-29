@@ -124,9 +124,6 @@ describe("一覧のカードの時計の印", () => {
     pullRequests: null,
     unread: false,
     lastActivityAt: NOW - 60_000,
-    closedAt: null,
-    designCompletedAt: null,
-    doneAt: null,
     stageLabel: null,
     stageChangedAt: null,
     workDurationMs: null,
@@ -190,13 +187,17 @@ describe("一覧のカードの時計の印", () => {
   });
 
   it("完了の列でも閉じていない会話に結び付いた有効なタスクがあれば印を出す", () => {
-    const item = cardItem(card({ closedAt: null }), "done", env);
+    const item = cardItem(card(), "done", env);
     render(<>{item.content(false)}</>);
     expect(screen.getByRole("img", { name: "定期タスク 3 件" })).toBeInTheDocument();
   });
 
   it("閉じた会話と結び付いたタスクが無い会話には印を出さない", () => {
-    const closed = cardItem(card({ closedAt: NOW }), "done", env);
+    const closed = cardItem(
+      card({ sign: "done", stageLabel: "完了", stageChangedAt: NOW }),
+      "done",
+      env,
+    );
     const first = render(<>{closed.content(false)}</>);
     expect(screen.queryByRole("img", { name: /定期タスク/ })).not.toBeInTheDocument();
     first.unmount();

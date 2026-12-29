@@ -205,23 +205,29 @@ async function fixture(
       parentId?: string;
       runState?: string;
       closedAt?: number;
+      stage?: string;
       lastActivityAt?: number;
       cwd?: string;
     } = {},
   ) {
+    const thread = input.parentId !== undefined;
+    const stage = input.stage ?? (!thread && input.closedAt !== undefined ? "done" : null);
     sqlite
       .prepare(
-        `INSERT INTO conversations (id,project_id,kind,parent_conversation_id,title,cwd,run_state,closed_at,last_activity_at)
-       VALUES (?, 'p', ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO conversations (id,project_id,kind,parent_conversation_id,title,cwd,run_state,closed_at,stage,stage_changed_at,stage_manual,last_activity_at)
+       VALUES (?, 'p', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
-        input.parentId ? "thread" : "chat",
+        thread ? "thread" : "chat",
         input.parentId ?? null,
         input.title ?? id,
         input.cwd ?? project,
         input.runState ?? "idle",
-        input.closedAt ?? null,
+        thread ? (input.closedAt ?? null) : null,
+        thread ? null : stage,
+        thread ? null : (input.closedAt ?? null),
+        thread ? 0 : stage === null ? 0 : 1,
         input.lastActivityAt ?? startedAt,
       );
   }
@@ -302,7 +308,7 @@ async function fixture(
   };
 }
 
-it("閉じる前の確認に、会話の AI の状態と、未コミット・未 push・未送信のストック・動いているスレッドの残りを返す", async () => {
+it("取り下げ前の確認に、会話の AI の状態と、未コミット・未 push・未送信のストック・動いているスレッドの残りを返す", async () => {
   const f = await fixture();
   f.fake.setOrigin(f.project, "https://example.test/project.git");
   f.addConversation("chat", { runState: "working" });
@@ -312,7 +318,7 @@ it("閉じる前の確認に、会話の AI の状態と、未コミット・未
   f.stock("q", "chat", "question");
   f.stock("sent", "chat", "instruction", "sent");
 
-  expect(await f.request("GET", "/conversations/chat/closing-summary")).toEqual({
+  expect(await f.request("GET", "/conversations/chat/remaining")).toEqual({
     status: 200,
     body: {
       runState: "working",
@@ -329,7 +335,7 @@ it("閉じる前の確認に、会話の AI の状態と、未コミット・未
   });
 });
 
-it("閉じる前の確認の未 push の数に、その worktree を作業ディレクトリにする会話のマージ承認済みのコミットだけを渡す", async () => {
+it("取り下げ前の確認の未 push の数に、その worktree を作業ディレクトリにする会話のマージ承認済みのコミットだけを渡す", async () => {
   const calls: { cwd: string; merged: readonly string[] | undefined }[] = [];
   const f = await fixture({
     closing: async (cwd, merged) => {
@@ -364,10 +370,10 @@ it("閉じる前の確認の未 push の数に、その worktree を作業ディ
               ('moved','w','merged-wt','moved-c','[]',0,100)`,
     )
     .run();
-  expect(await f.request("GET", "/conversations/chat/closing-summary")).toMatchObject({
+  expect(await f.request("GET", "/conversations/chat/remaining")).toMatchObject({
     status: 200,
   });
-  expect(await f.request("GET", "/conversations/moved/closing-summary")).toMatchObject({
+  expect(await f.request("GET", "/conversations/moved/remaining")).toMatchObject({
     status: 200,
   });
   expect(calls).toEqual([
@@ -376,7 +382,7 @@ it("閉じる前の確認の未 push の数に、その worktree を作業ディ
   ]);
 });
 
-it("閉じた会話を一覧の完了に載せ、ツリーからは外し、開いて読んだあと送って再開すると戻す", async () => {
+it("取り下げた会話を一覧の完了に載せ、ツリーからは外し、開いて読んだあと送って再開すると戻す", async () => {
   const f = await fixture();
   f.addConversation("chat", { title: "会話の題名" });
   f.addConversation("thread", { parentId: "chat" });
@@ -407,10 +413,10 @@ it("閉じた会話を一覧の完了に載せ、ツリーからは外し、開�
   for (const path of ["/inbox", "/projects"]) {
     expect(JSON.stringify((await f.request("GET", path)).body)).toContain('"chat"');
   }
-  const close = () => f.request("POST", "/conversations/chat/close", { stopIfWorking: false });
+  const close = () => f.request("POST", "/conversations/chat/withdraw", { stopIfWorking: false });
   expect(await Promise.all([close(), close()])).toEqual([
-    { status: 200, body: { closedAt, worktree: null } },
-    { status: 200, body: { closedAt, worktree: null } },
+    { status: 200, body: { stageChangedAt: closedAt, worktree: null } },
+    { status: 200, body: { stageChangedAt: closedAt, worktree: null } },
   ]);
   expect(f.withdrawals).toEqual([
     { ids: ["chat", "thread"], present: [{ id: "chat" }, { id: "thread" }] },
@@ -434,7 +440,7 @@ it("閉じた会話を一覧の完了に載せ、ツリーからは外し、開�
   ).toEqual({ text: "質問あり", answered: 0 });
   expect(await f.request("GET", "/conversations/chat")).toMatchObject({
     status: 200,
-    body: { conversation: { closedAt } },
+    body: { conversation: { ended: true } },
   });
   expect(await f.request("GET", "/conversations/chat/events?after=0")).toMatchObject({
     status: 200,
@@ -444,8 +450,18 @@ it("閉じた会話を一覧の完了に載せ、ツリーからは外し、開�
     await f.request("POST", "/conversations/chat/read", { readSeq: 1, position: 1 }),
   ).toMatchObject({ status: 204 });
   expect(
-    f.sqlite.prepare("SELECT closed_at,last_read_seq FROM conversations WHERE id='chat'").get(),
-  ).toEqual({ closed_at: closedAt, last_read_seq: 1 });
+    f.sqlite
+      .prepare(
+        "SELECT stage,stage_changed_at AS stageChangedAt,stage_manual AS stageManual,closed_at,last_read_seq FROM conversations WHERE id='chat'",
+      )
+      .get(),
+  ).toEqual({
+    stage: "withdrawn",
+    stageChangedAt: closedAt,
+    stageManual: 1,
+    closed_at: null,
+    last_read_seq: 1,
+  });
   expect(JSON.stringify((await f.request("GET", "/inbox")).body)).toContain(
     '"name":"done","total":1,"cards":[{"key":"conversation:chat"',
   );
@@ -453,13 +469,15 @@ it("閉じた会話を一覧の完了に載せ、ツリーからは外し、開�
   expect(await f.request("GET", "/projects/p/conversations")).toMatchObject({
     status: 200,
     body: {
-      conversations: [{ id: "chat", closedAt, threads: [{ id: "thread", closedAt: null }] }],
+      conversations: [
+        { id: "chat", stage: "withdrawn", threads: [{ id: "thread", closedAt: null }] },
+      ],
     },
   });
   expect(await f.send("chat", "続き")).toMatchObject({ status: 202 });
   expect(await f.request("GET", "/conversations/chat")).toMatchObject({
     status: 200,
-    body: { conversation: { closedAt: null } },
+    body: { conversation: { ended: false } },
   });
   expect(JSON.stringify((await f.request("GET", "/inbox")).body)).toContain('"id":"chat"');
   expect(f.sqlite.prepare("SELECT state FROM stock_items WHERE id='stock'").get()).toEqual({
@@ -478,19 +496,69 @@ it("作業中に止める指定がないと拒み、指定があると会話と�
       .toEqual({ run_state: "working" });
   }
   expect(
-    await f.request("POST", "/conversations/chat/close", { stopIfWorking: false }),
+    await f.request("POST", "/conversations/chat/withdraw", { stopIfWorking: false }),
   ).toMatchObject({ status: 409, body: { error: { code: "conflict" } } });
-  expect(await f.request("POST", "/conversations/chat/close", { stopIfWorking: true })).toEqual({
+  expect(await f.request("POST", "/conversations/chat/withdraw", { stopIfWorking: true })).toEqual({
     status: 200,
-    body: { closedAt, worktree: null },
+    body: { stageChangedAt: closedAt, worktree: null },
   });
   expect(
-    f.sqlite.prepare("SELECT id,run_state,closed_at FROM conversations ORDER BY id").all(),
+    f.sqlite
+      .prepare(
+        "SELECT id,run_state,stage,stage_changed_at AS stageChangedAt FROM conversations ORDER BY id",
+      )
+      .all(),
   ).toEqual([
-    { id: "chat", run_state: "stopped", closed_at: closedAt },
-    { id: "thread", run_state: "stopped", closed_at: null },
+    { id: "chat", run_state: "stopped", stage: "withdrawn", stageChangedAt: closedAt },
+    { id: "thread", run_state: "stopped", stage: null, stageChangedAt: null },
   ]);
   expect(f.sdk.closed).toEqual([0, 1]);
+});
+
+it(":status done は完了の操作として、作業中の会話とスレッドを止めて完了にする", async () => {
+  const f = await fixture();
+  f.addConversation("chat");
+  f.addConversation("thread", { parentId: "chat" });
+  for (const id of ["chat", "thread"]) {
+    expect(await f.send(id, "first-hold")).toMatchObject({ status: 202 });
+    await expect
+      .poll(() => f.sqlite.prepare("SELECT run_state FROM conversations WHERE id=?").get(id))
+      .toEqual({ run_state: "working" });
+  }
+  expect(await f.request("PUT", "/conversations/chat/status", { status: "done" })).toEqual({
+    status: 200,
+    body: { status: "done", worktree: null },
+  });
+  expect(
+    f.sqlite
+      .prepare(
+        "SELECT id,run_state,stage,stage_changed_at AS stageChangedAt,stage_manual AS stageManual FROM conversations ORDER BY id",
+      )
+      .all(),
+  ).toEqual([
+    { id: "chat", run_state: "stopped", stage: "done", stageChangedAt: closedAt, stageManual: 1 },
+    { id: "thread", run_state: "stopped", stage: null, stageChangedAt: null, stageManual: 0 },
+  ]);
+  expect(f.sdk.closed).toEqual([0, 1]);
+});
+
+it("完了にするとランナーが完了の合図を出し、取り下げでは出さない", async () => {
+  const f = await fixture();
+  const completed: string[] = [];
+  f.runtime.subscribe((signal) => {
+    if (signal.type === "conversationCompleted") completed.push(signal.conversationId);
+  });
+  f.addConversation("complete-chat");
+  f.addConversation("complete-thread", { parentId: "complete-chat" });
+  f.addConversation("withdraw-chat");
+  expect(
+    await f.request("POST", "/conversations/complete-chat/complete", { stopIfWorking: false }),
+  ).toEqual({ status: 200, body: { stageChangedAt: closedAt, worktree: null } });
+  expect(completed).toEqual(["complete-chat"]);
+  expect(
+    await f.request("POST", "/conversations/withdraw-chat/withdraw", { stopIfWorking: false }),
+  ).toEqual({ status: 200, body: { stageChangedAt: closedAt, worktree: null } });
+  expect(completed).toEqual(["complete-chat"]);
 });
 
 it("通知を先に取り下げて会話と子のデータと画像を消し、作業ファイルを残す", async () => {
@@ -625,7 +693,14 @@ it("会話と閉じたスレッドをまとめる", async () => {
   f.addConversation("newer", { closedAt, lastActivityAt: startedAt + 1 });
   f.addConversation("t2", { parentId: "newer" });
   f.addConversation("t1", { parentId: "newer", closedAt });
-  const row = (id: string, lastActivityAt = startedAt, end: number | null = null) => ({
+  const chatRow = (id: string, stage: string, lastActivityAt = startedAt) => ({
+    id,
+    title: id,
+    runState: "idle",
+    stage,
+    lastActivityAt,
+  });
+  const threadRow = (id: string, lastActivityAt = startedAt, end: number | null = null) => ({
     id,
     title: id,
     runState: "idle",
@@ -637,10 +712,10 @@ it("会話と閉じたスレッドをまとめる", async () => {
     body: {
       conversations: [
         {
-          ...row("newer", startedAt + 1, closedAt),
-          threads: [row("t1", startedAt, closedAt), row("t2")],
+          ...chatRow("newer", "done", startedAt + 1),
+          threads: [threadRow("t1", startedAt, closedAt), threadRow("t2")],
         },
-        { ...row("older"), threads: [] },
+        { ...chatRow("older", "reply"), threads: [] },
       ],
     },
   });
@@ -648,7 +723,7 @@ it("会話と閉じたスレッドをまとめる", async () => {
   expect(await f.request("GET", "/projects/p/conversations")).toMatchObject({ status: 404 });
 });
 
-it("空白で語を分け、閉じた会話とスレッドを含める", async () => {
+it("空白で語を分け、終了した会話とスレッドを含める", async () => {
   const f = await fixture();
   f.addConversation("c", { title: "ALPHA 100%_match", closedAt, lastActivityAt: startedAt + 2 });
   f.addConversation("t", {
@@ -670,7 +745,7 @@ it("空白で語を分け、閉じた会話とスレッドを含める", async (
           projectId: "p",
           kind: "chat",
           title: "ALPHA 100%_match",
-          closedAt,
+          stage: "done",
           runState: "idle",
           lastActivityAt: startedAt + 2,
           scheduleTaskCount: 0,
@@ -956,7 +1031,7 @@ it("会話を新しい順に100件を返し、101件目だけを打ち切る", a
   );
 });
 
-it("閉じる直前に別の送信で作業中になった会話を、停止指定なしで止めない", async () => {
+it("取り下げる直前に別の送信で作業中になった会話を、停止指定なしで止めない", async () => {
   const f = await fixture();
   f.addConversation("chat");
   f.beforeReserve(async () => {
@@ -965,21 +1040,77 @@ it("閉じる直前に別の送信で作業中になった会話を、停止指�
       .poll(() => f.sqlite.prepare("SELECT run_state FROM conversations WHERE id='chat'").get())
       .toEqual({ run_state: "working" });
   });
-  expect(await f.request("POST", "/conversations/chat/close", {})).toEqual({
+  expect(await f.request("POST", "/conversations/chat/withdraw", {})).toEqual({
     status: 409,
     body: {
-      error: { code: "conflict", message: "AI が作業中です。止めて閉じるか、やめてください" },
+      error: { code: "conflict", message: "AI が作業中です。止めて取り下げるか、やめてください" },
     },
   });
   expect(
-    f.sqlite.prepare("SELECT run_state,closed_at FROM conversations WHERE id='chat'").get(),
-  ).toEqual({ run_state: "working", closed_at: null });
+    f.sqlite.prepare("SELECT run_state,stage FROM conversations WHERE id='chat'").get(),
+  ).toEqual({ run_state: "working", stage: null });
   expect(f.sdk.closed).toEqual([]);
-  expect(await f.request("POST", "/conversations/chat/close", { stopIfWorking: true })).toEqual({
+  expect(await f.request("POST", "/conversations/chat/withdraw", { stopIfWorking: true })).toEqual({
     status: 200,
-    body: { closedAt, worktree: null },
+    body: { stageChangedAt: closedAt, worktree: null },
   });
   expect(f.sdk.closed).toEqual([0]);
+});
+
+it("完了した会話は取り下げられず 409 を返す", async () => {
+  const f = await fixture();
+  f.addConversation("c", { closedAt: 100 });
+  expect(await f.request("POST", "/conversations/c/withdraw", { stopIfWorking: false })).toEqual({
+    status: 409,
+    body: {
+      error: {
+        code: "conflict",
+        message:
+          "完了した会話は取り下げられません。続きを送るか、ステータスを変えてから取り下げてください",
+      },
+    },
+  });
+  expect(
+    f.sqlite
+      .prepare(
+        "SELECT stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual FROM conversations WHERE id='c'",
+      )
+      .get(),
+  ).toEqual({ stage: "done", stageChangedAt: 100, stageManual: 1 });
+});
+
+it("完了済みの会話をもう一度完了にすると、保存した工程の時刻を返す", async () => {
+  const f = await fixture();
+  f.addConversation("c", { closedAt: 100 });
+  expect(await f.request("POST", "/conversations/c/complete", { stopIfWorking: false })).toEqual({
+    status: 200,
+    body: { stageChangedAt: 100, worktree: null },
+  });
+  expect(
+    f.sqlite
+      .prepare(
+        "SELECT stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual FROM conversations WHERE id='c'",
+      )
+      .get(),
+  ).toEqual({ stage: "done", stageChangedAt: 100, stageManual: 1 });
+});
+
+it("作業中の会話を止める指定なしで完了にすると 409 を返し、工程を変えない", async () => {
+  const f = await fixture();
+  f.addConversation("c");
+  expect(await f.send("c", "first-hold")).toMatchObject({ status: 202 });
+  await expect
+    .poll(() => f.sqlite.prepare("SELECT run_state FROM conversations WHERE id='c'").get())
+    .toEqual({ run_state: "working" });
+  expect(await f.request("POST", "/conversations/c/complete", { stopIfWorking: false })).toEqual({
+    status: 409,
+    body: {
+      error: { code: "conflict", message: "AI が作業中です。止めて完了にするか、やめてください" },
+    },
+  });
+  expect(f.sqlite.prepare("SELECT run_state, stage FROM conversations WHERE id='c'").get()).toEqual(
+    { run_state: "working", stage: null },
+  );
 });
 
 it("ランナーに接続できない場合は閉じず、削除の前処理にも進まない", async () => {
@@ -989,7 +1120,7 @@ it("ランナーに接続できない場合は閉じず、削除の前処理に�
   f.notice("chat");
   f.notice("thread");
   f.link.stop();
-  expect(await f.request("POST", "/conversations/chat/close", {})).toMatchObject({
+  expect(await f.request("POST", "/conversations/chat/withdraw", {})).toMatchObject({
     status: 503,
     body: { error: { code: "runner_unavailable" } },
   });
@@ -997,9 +1128,9 @@ it("ランナーに接続できない場合は閉じず、削除の前処理に�
     status: 503,
     body: { error: { code: "runner_unavailable" } },
   });
-  expect(f.sqlite.prepare("SELECT id,closed_at FROM conversations ORDER BY id").all()).toEqual([
-    { id: "chat", closed_at: null },
-    { id: "thread", closed_at: null },
+  expect(f.sqlite.prepare("SELECT id,stage FROM conversations ORDER BY id").all()).toEqual([
+    { id: "chat", stage: null },
+    { id: "thread", stage: null },
   ]);
   expect(f.sqlite.prepare("SELECT id,dismissed_at FROM notifications ORDER BY id").all()).toEqual([
     { id: "chat", dismissed_at: null },
@@ -1011,7 +1142,7 @@ it("ランナーに接続できない場合は閉じず、削除の前処理に�
 it("Git 管理外の会話には Git の 2 項目を返さない", async () => {
   const f = await fixture();
   f.addConversation("plain", { cwd: f.home });
-  expect(await f.request("GET", "/conversations/plain/closing-summary")).toEqual({
+  expect(await f.request("GET", "/conversations/plain/remaining")).toEqual({
     status: 200,
     body: {
       runState: "idle",
@@ -1033,7 +1164,7 @@ it("Git の取得が締切を越えても他の項目を返し、会話を閉じ
   });
   f.addConversation("chat");
   f.event("chat", 1, "user_message", { text: "確認", images: [], origin: "developer" });
-  expect(await f.request("GET", "/conversations/chat/closing-summary")).toMatchObject({
+  expect(await f.request("GET", "/conversations/chat/remaining")).toMatchObject({
     status: 200,
     body: {
       git: true,
@@ -1043,9 +1174,9 @@ it("Git の取得が締切を越えても他の項目を返し、会話を閉じ
       },
     },
   });
-  expect(await f.request("POST", "/conversations/chat/close", {})).toEqual({
+  expect(await f.request("POST", "/conversations/chat/withdraw", {})).toEqual({
     status: 200,
-    body: { closedAt, worktree: null },
+    body: { stageChangedAt: closedAt, worktree: null },
   });
 });
 
@@ -1068,13 +1199,13 @@ it("ランナーを起動しても、閉じた会話のスレッドへ利用枠�
     clock,
     seed(sqlite, project) {
       const root = sqlite.prepare(
-        "INSERT INTO conversations(id,project_id,kind,cwd,closed_at) VALUES(?,'p','chat',?,?)",
+        "INSERT INTO conversations(id,project_id,kind,cwd,stage,stage_changed_at,stage_manual) VALUES(?,'p','chat',?,?,?,1)",
       );
       const thread = sqlite.prepare(
         "INSERT INTO conversations(id,project_id,kind,cwd,parent_conversation_id,run_state,resets_at) VALUES(?,'p','thread',?,?,'usage_limited',?)",
       );
-      root.run("closed-chat", project, closedAt);
-      root.run("open-chat", project, null);
+      root.run("closed-chat", project, "done", closedAt);
+      root.run("open-chat", project, null, null);
       thread.run("closed-child", project, "closed-chat", resetAt);
       thread.run("open-child", project, "open-chat", resetAt);
     },
@@ -1128,7 +1259,7 @@ it("会話の削除を予約している間に分岐を頼んでも、削除済�
   }
 });
 
-it.each(["close", "delete", "untouched", "successful-close"] as const)(
+it.each(["withdraw", "delete", "untouched", "successful-withdraw"] as const)(
   "会話とスレッドの終了予約の結果に応じて利用枠の自動再開を続ける %s",
   async (operation) => {
     const clock = new WorkspaceClock();
@@ -1147,34 +1278,34 @@ it.each(["close", "delete", "untouched", "successful-close"] as const)(
           .run(project, clock.now() + 100, project, clock.now() + 100);
       },
     });
-    if (operation === "close" || operation === "delete") {
+    if (operation === "withdraw" || operation === "delete") {
       const other = await f.link.forward("POST", "/conversations/b/release/reserve", {
         only_idle: false,
       });
       expect(other.status).toBe(200);
       const request =
-        operation === "close"
-          ? f.request("POST", "/conversations/parent/close", { stopIfWorking: false })
+        operation === "withdraw"
+          ? f.request("POST", "/conversations/parent/withdraw", { stopIfWorking: false })
           : f.request("DELETE", "/conversations/parent");
       expect(await request).toMatchObject({ status: 409, body: { error: { code: "conflict" } } });
       expect(
         (await f.link.forward("POST", "/conversations/b/release/complete", await other.json()))
           .status,
       ).toBe(200);
-      expect(f.sqlite.prepare("SELECT id,closed_at FROM conversations ORDER BY id").all()).toEqual([
-        { id: "a", closed_at: null },
-        { id: "b", closed_at: null },
-        { id: "parent", closed_at: null },
+      expect(f.sqlite.prepare("SELECT id,stage FROM conversations ORDER BY id").all()).toEqual([
+        { id: "a", stage: null },
+        { id: "b", stage: null },
+        { id: "parent", stage: null },
       ]);
     }
-    if (operation === "successful-close") {
+    if (operation === "successful-withdraw") {
       expect(
-        await f.request("POST", "/conversations/parent/close", { stopIfWorking: false }),
-      ).toMatchObject({ status: 200, body: { closedAt, worktree: null } });
-      expect(f.sqlite.prepare("SELECT id,closed_at FROM conversations ORDER BY id").all()).toEqual([
-        { id: "a", closed_at: null },
-        { id: "b", closed_at: null },
-        { id: "parent", closed_at: closedAt },
+        await f.request("POST", "/conversations/parent/withdraw", { stopIfWorking: false }),
+      ).toMatchObject({ status: 200, body: { stageChangedAt: closedAt, worktree: null } });
+      expect(f.sqlite.prepare("SELECT id,stage FROM conversations ORDER BY id").all()).toEqual([
+        { id: "a", stage: null },
+        { id: "b", stage: null },
+        { id: "parent", stage: "withdrawn" },
       ]);
     }
     await clock.advance(60_100);
@@ -1187,13 +1318,13 @@ it.each(["close", "delete", "untouched", "successful-close"] as const)(
     expect(seen).toEqual(
       Array.from({ length: 2 }, () => ({
         status: 200,
-        resumed: operation !== "successful-close",
+        resumed: operation !== "successful-withdraw",
       })),
     );
   },
 );
 
-it.each(["close", "delete"] as const)(
+it.each(["withdraw", "delete"] as const)(
   "手放す途中で期限切れになった %s でも利用枠が戻れば再開する",
   async (operation) => {
     const clock = new WorkspaceClock();
@@ -1211,8 +1342,8 @@ it.each(["close", "delete"] as const)(
       }),
     );
     const reviewed =
-      operation === "close"
-        ? f.request("POST", "/conversations/parent/close", { stopIfWorking: false })
+      operation === "withdraw"
+        ? f.request("POST", "/conversations/parent/withdraw", { stopIfWorking: false })
         : f.request("DELETE", "/conversations/parent");
     await entered;
     try {
@@ -1224,8 +1355,8 @@ it.each(["close", "delete"] as const)(
         body: { error: { code: "runner_unavailable" } },
       });
       expect(
-        f.sqlite.prepare("SELECT run_state,closed_at FROM conversations WHERE id='parent'").get(),
-      ).toEqual({ run_state: "usage_limited", closed_at: null });
+        f.sqlite.prepare("SELECT run_state,stage FROM conversations WHERE id='parent'").get(),
+      ).toEqual({ run_state: "usage_limited", stage: null });
       await clock.advance(100_000);
       const after = await f.request("GET", "/conversations/parent/events");
       const resumed = hasUsageResume(after.body);
@@ -1237,7 +1368,7 @@ it.each(["close", "delete"] as const)(
   },
 );
 
-it.each(["close", "delete"] as const)(
+it.each(["withdraw", "delete"] as const)(
   "SDK が手放せず %s が失敗しても利用枠が戻れば再開する",
   async (operation) => {
     const clock = new WorkspaceClock();
@@ -1251,13 +1382,13 @@ it.each(["close", "delete"] as const)(
       throw new Error("review fake SDK close failure");
     });
     try {
-      const result = await (operation === "close"
-        ? f.request("POST", "/conversations/parent/close", { stopIfWorking: false })
+      const result = await (operation === "withdraw"
+        ? f.request("POST", "/conversations/parent/withdraw", { stopIfWorking: false })
         : f.request("DELETE", "/conversations/parent"));
       expect(result.status).toBe(500);
       expect(
-        f.sqlite.prepare("SELECT run_state,closed_at FROM conversations WHERE id='parent'").get(),
-      ).toEqual({ run_state: "usage_limited", closed_at: null });
+        f.sqlite.prepare("SELECT run_state,stage FROM conversations WHERE id='parent'").get(),
+      ).toEqual({ run_state: "usage_limited", stage: null });
       f.sdk.delayClose((finish) => finish());
       await clock.advance(100_000);
       const after = await f.request("GET", "/conversations/parent/events");
@@ -1269,7 +1400,7 @@ it.each(["close", "delete"] as const)(
   },
 );
 
-it("閉じた親がスレッドへの通常の返信で開く", async () => {
+it("取り下げた親がスレッドへの通常の返信で開く", async () => {
   const f = await fixture();
   f.addConversation("parent");
   f.addConversation("child", { parentId: "parent" });
@@ -1277,20 +1408,22 @@ it("閉じた親がスレッドへの通常の返信で開く", async () => {
   await expect
     .poll(() => f.sqlite.prepare("SELECT run_state FROM conversations WHERE id='child'").get())
     .toEqual({ run_state: "working" });
-  expect(await f.request("POST", "/conversations/parent/close", { stopIfWorking: true })).toEqual({
+  expect(
+    await f.request("POST", "/conversations/parent/withdraw", { stopIfWorking: true }),
+  ).toEqual({
     status: 200,
-    body: { closedAt, worktree: null },
+    body: { stageChangedAt: closedAt, worktree: null },
   });
   expect(
-    f.sqlite.prepare("SELECT id,run_state,closed_at FROM conversations ORDER BY id").all(),
+    f.sqlite.prepare("SELECT id,run_state,stage FROM conversations ORDER BY id").all(),
   ).toEqual([
-    { id: "child", run_state: "stopped", closed_at: null },
-    { id: "parent", run_state: "idle", closed_at: closedAt },
+    { id: "child", run_state: "stopped", stage: null },
+    { id: "parent", run_state: "idle", stage: "withdrawn" },
   ]);
   expect(await f.send("child", "返信")).toMatchObject({ status: 202 });
-  expect(f.sqlite.prepare("SELECT id,closed_at FROM conversations ORDER BY id").all()).toEqual([
-    { id: "child", closed_at: null },
-    { id: "parent", closed_at: null },
+  expect(f.sqlite.prepare("SELECT id,stage FROM conversations ORDER BY id").all()).toEqual([
+    { id: "child", stage: null },
+    { id: "parent", stage: "reply" },
   ]);
 });
 it.each(["start", "fork"] as const)(
@@ -1338,7 +1471,7 @@ it.each(["start", "fork"] as const)(
 );
 
 it.each(["start", "fork"] as const)(
-  "閉じる途中で届いた別スレッドの作成は409になる %s",
+  "取り下げる途中で届いた別スレッドの作成は409になる %s",
   async (entry) => {
     const f = await fixture();
     f.addConversation("parent");
@@ -1352,7 +1485,7 @@ it.each(["start", "fork"] as const)(
       release = resolve;
     });
     const blocked = f.runtime.serial("existing", async () => ok(await blocking));
-    const closing = f.request("POST", "/conversations/parent/close", { stopIfWorking: true });
+    const closing = f.request("POST", "/conversations/parent/withdraw", { stopIfWorking: true });
     await expect.poll(() => f.runtime.releases.has("existing")).toBe(true);
     try {
       const path = entry === "start" ? "/conversations" : "/conversations/parent/fork";
@@ -1371,29 +1504,32 @@ it.each(["start", "fork"] as const)(
       await expect.poll(() => f.runnerRequests.includes("POST " + path)).toBe(true);
       release();
       await blocked;
-      expect(await closing).toEqual({ status: 200, body: { closedAt, worktree: null } });
+      expect(await closing).toEqual({
+        status: 200,
+        body: { stageChangedAt: closedAt, worktree: null },
+      });
       expect((await append).status).toBe(409);
-      expect(f.sqlite.prepare("SELECT id,closed_at FROM conversations ORDER BY id").all()).toEqual([
-        { id: "existing", closed_at: null },
-        { id: "parent", closed_at: closedAt },
+      expect(f.sqlite.prepare("SELECT id,stage FROM conversations ORDER BY id").all()).toEqual([
+        { id: "existing", stage: null },
+        { id: "parent", stage: "withdrawn" },
       ]);
       expect(await f.send("existing", "通常の返信")).toMatchObject({ status: 202 });
-      expect(
-        f.sqlite.prepare("SELECT closed_at FROM conversations WHERE id='parent'").get(),
-      ).toEqual({ closed_at: null });
+      expect(f.sqlite.prepare("SELECT stage FROM conversations WHERE id='parent'").get()).toEqual({
+        stage: "reply",
+      });
     } finally {
       release();
     }
   },
 );
 
-it("閉鎖後に取り下げが失敗しても一覧へ配信し、再試行で未処理の通知だけを取り下げる", async () => {
+it("取り下げ後に通知の取り下げが失敗しても一覧へ配信し、再試行で未処理の通知だけを取り下げる", async () => {
   const f = await fixture();
   f.addConversation("chat");
   f.addConversation("thread", { parentId: "chat" });
   f.notice("chat");
   f.notice("thread");
-  const close = () => f.request("POST", "/conversations/chat/close", {});
+  const close = () => f.request("POST", "/conversations/chat/withdraw", {});
   const notices = () =>
     f.sqlite.prepare("SELECT id,dismissed_at FROM notifications ORDER BY id").all();
   let shouldFail = true;
@@ -1404,14 +1540,14 @@ it("閉鎖後に取り下げが失敗しても一覧へ配信し、再試行で�
     }
   });
   const first = await close();
-  expect(f.sqlite.prepare("SELECT closed_at FROM conversations WHERE id='chat'").get()).toEqual({
-    closed_at: closedAt,
+  expect(f.sqlite.prepare("SELECT stage FROM conversations WHERE id='chat'").get()).toEqual({
+    stage: "withdrawn",
   });
   expect(notices()).toEqual([
     { id: "chat", dismissed_at: null },
     { id: "thread", dismissed_at: null },
   ]);
-  expect(first).toEqual({ status: 200, body: { closedAt, worktree: null } });
+  expect(first).toEqual({ status: 200, body: { stageChangedAt: closedAt, worktree: null } });
   expect(f.inboxChanges).toEqual([["chat"]]);
   expect(await Promise.all([close(), close()])).toEqual([first, first]);
   expect(notices()).toEqual([
@@ -1507,27 +1643,30 @@ it.each(["start", "fork"] as const)(
   },
 );
 
-it("閉鎖の保存に失敗した場合は通知を取り下げず、一覧に閉鎖を配信しない", async () => {
+it("終了の保存に失敗した場合は通知を取り下げず、一覧に終了を配信しない", async () => {
   const f = await fixture();
   f.addConversation("chat");
   f.notice("chat");
   f.sqlite.exec(
-    "CREATE TRIGGER fail_chat_close BEFORE UPDATE OF closed_at ON conversations BEGIN SELECT RAISE(ABORT,'unavailable'); END",
+    "CREATE TRIGGER fail_chat_close BEFORE UPDATE OF stage ON conversations BEGIN SELECT RAISE(ABORT,'unavailable'); END",
   );
-  const close = () => f.request("POST", "/conversations/chat/close", {});
+  const close = () => f.request("POST", "/conversations/chat/withdraw", {});
   expect(await close()).toMatchObject({ status: 500, body: { error: { code: "internal" } } });
-  expect(f.sqlite.prepare("SELECT closed_at FROM conversations WHERE id='chat'").get()).toEqual({
-    closed_at: null,
+  expect(f.sqlite.prepare("SELECT stage FROM conversations WHERE id='chat'").get()).toEqual({
+    stage: null,
   });
   expect(f.withdrawals).toEqual([]);
   expect(f.inboxChanges).toEqual([]);
   f.sqlite.exec("DROP TRIGGER fail_chat_close");
-  expect(await close()).toEqual({ status: 200, body: { closedAt, worktree: null } });
+  expect(await close()).toEqual({
+    status: 200,
+    body: { stageChangedAt: closedAt, worktree: null },
+  });
   expect(f.inboxChanges).toEqual([["chat"]]);
 });
 
 it.each(["現行ランナー", "再起動したランナー"])(
-  "閉鎖を確定したあと予約解除前にスレッドから開き直しても、親の古い利用枠タイマーは戻さない %s",
+  "終了を確定したあと予約解除前にスレッドから開き直しても、親の古い利用枠タイマーは戻さない %s",
   async (backend) => {
     const clock = new WorkspaceClock();
     const f = await fixture({
@@ -1551,18 +1690,21 @@ it.each(["現行ランナー", "再起動したランナー"])(
         });
       }),
     );
-    const closed = f.request("POST", "/conversations/parent/close", {});
+    const closed = f.request("POST", "/conversations/parent/withdraw", {});
     await entered;
     try {
-      expect(
-        f.sqlite.prepare("SELECT closed_at FROM conversations WHERE id='parent'").get(),
-      ).toEqual({ closed_at: closedAt });
+      expect(f.sqlite.prepare("SELECT stage FROM conversations WHERE id='parent'").get()).toEqual({
+        stage: "withdrawn",
+      });
       expect(await f.send("child", "スレッドへの返信")).toMatchObject({ status: 202 });
-      expect(
-        f.sqlite.prepare("SELECT closed_at FROM conversations WHERE id='parent'").get(),
-      ).toEqual({ closed_at: null });
+      expect(f.sqlite.prepare("SELECT stage FROM conversations WHERE id='parent'").get()).toEqual({
+        stage: "reply",
+      });
       proceed();
-      expect(await closed).toEqual({ status: 200, body: { closedAt, worktree: null } });
+      expect(await closed).toEqual({
+        status: 200,
+        body: { stageChangedAt: closedAt, worktree: null },
+      });
       if (backend === "再起動したランナー") await f.restartRunner();
       await clock.advance(60_100);
       expect(await f.request("GET", "/conversations/parent/events")).toMatchObject({
@@ -1579,7 +1721,7 @@ function failWrites(f: { connections: OpenedDatabase["sqlite"][] }) {
   return failWritesAsBusy(f.connections);
 }
 
-it.each(["failed-close", "failed-delete", "successful-close", "successful-delete"] as const)(
+it.each(["failed-withdraw", "failed-delete", "successful-withdraw", "successful-delete"] as const)(
   "親の終了予約解除が別プロセスの書き込みと競合した場合に、確定結果に従って自動再開する %s",
   async (mode) => {
     const clock = new WorkspaceClock();
@@ -1612,7 +1754,7 @@ it.each(["failed-close", "failed-delete", "successful-close", "successful-delete
     try {
       const result = mode.endsWith("delete")
         ? await f.request("DELETE", "/conversations/parent")
-        : await f.request("POST", "/conversations/parent/close", {});
+        : await f.request("POST", "/conversations/parent/withdraw", {});
       expect(result.status).toBe(failed ? 409 : 200);
       expect(f.releaseReplies.filter(({ path }) => path === completePath)).toEqual([
         { path: completePath, status: 500 },
@@ -1702,7 +1844,7 @@ it.each([false, true])(
 );
 
 it.each([false, true])(
-  "古い閉鎖の通知を再試行し、新しい番の通知を保つ 開き直し=%s",
+  "古い終了の通知を再試行し、新しい番の通知を保つ 開き直し=%s",
   async (reopened) => {
     const f = await fixture();
     f.addConversation("parent");
@@ -1711,12 +1853,12 @@ it.each([false, true])(
     f.notice("old-child", "child");
     f.notice("dismissed", "child");
     f.sqlite.prepare("UPDATE notifications SET dismissed_at=? WHERE id='dismissed'").run(startedAt);
-    const close = () => f.request("POST", "/conversations/parent/close", {});
+    const close = () => f.request("POST", "/conversations/parent/withdraw", {});
     f.beforeWithdraw(async () => {
       throw new Error("一時的な通知保存失敗");
     });
     const first = await close();
-    expect(first).toEqual({ status: 200, body: { closedAt, worktree: null } });
+    expect(first).toEqual({ status: 200, body: { stageChangedAt: closedAt, worktree: null } });
     let release = () => {};
     const holding = new Promise<void>((resolve) => {
       release = resolve;
@@ -1732,9 +1874,9 @@ it.each([false, true])(
     try {
       if (reopened) {
         expect(await f.send("parent", "新しい番を始める")).toMatchObject({ status: 202 });
-        expect(
-          f.sqlite.prepare("SELECT closed_at FROM conversations WHERE id='parent'").get(),
-        ).toEqual({ closed_at: null });
+        expect(f.sqlite.prepare("SELECT stage FROM conversations WHERE id='parent'").get()).toEqual(
+          { stage: "reply" },
+        );
         f.notice("new-parent", "parent");
         f.notice("new-child", "child");
       }
@@ -1825,7 +1967,7 @@ function pendingStock(f: Awaited<ReturnType<typeof fixture>>) {
 const sendStockInTest = (f: Awaited<ReturnType<typeof fixture>>, kinds: StockSendKind) =>
   f.request("POST", "/conversations/parent/stock/send", { kinds });
 
-it("親に先に届いたストックは後から並んだ閉鎖より先に受け付ける", async () => {
+it("親に先に届いたストックは後から並んだ終了より先に受け付ける", async () => {
   const f = await fixture();
   await seedStockParent(f);
   let unblock = () => {};
@@ -1840,16 +1982,19 @@ it("親に先に届いたストックは後から並んだ閉鎖より先に受�
     sending = sendStockInTest(f, "questions");
     await expect.poll(() => serial.mock.calls.map(([id]) => id)).toEqual(["parent"]);
     expect(f.runtime.releases.has("parent")).toBe(false);
-    expect(f.runtime.store.get("parent")?.closedAt).toBeNull();
+    expect(f.runtime.store.get("parent")?.ended).toBe(false);
 
-    closing = f.request("POST", "/conversations/parent/close", { stopIfWorking: false });
+    closing = f.request("POST", "/conversations/parent/withdraw", { stopIfWorking: false });
     await expect.poll(() => serial.mock.calls.map(([id]) => id)).toEqual(["parent", "parent"]);
     expect(f.runtime.releases.has("parent")).toBe(true);
-    expect(f.runtime.store.get("parent")?.closedAt).toBeNull();
+    expect(f.runtime.store.get("parent")?.ended).toBe(false);
     unblock();
 
     expect(await sending).toMatchObject({ status: 200, body: { questions: [{ ok: true }] } });
-    expect(await closing).toEqual({ status: 200, body: { closedAt, worktree: null } });
+    expect(await closing).toEqual({
+      status: 200,
+      body: { stageChangedAt: closedAt, worktree: null },
+    });
     expect(pendingStock(f)).toEqual([
       { kind: "instruction", state: "stocked" },
       { kind: "question", state: "sent" },
@@ -1878,9 +2023,9 @@ it("親に先に届いたストックは後から並んだ閉鎖より先に受�
 }, 15_000);
 
 const endingCases = [
-  { operation: "close", kinds: "questions" },
-  { operation: "close", kinds: "instructions" },
-  { operation: "close", kinds: "all" },
+  { operation: "withdraw", kinds: "questions" },
+  { operation: "withdraw", kinds: "instructions" },
+  { operation: "withdraw", kinds: "all" },
   { operation: "delete", kinds: "all" },
   { operation: "conflict", kinds: "all" },
   { operation: "deadline", kinds: "all" },
@@ -1924,7 +2069,7 @@ it.each(endingCases)(
     const ending =
       operation === "delete"
         ? f.request("DELETE", "/conversations/parent")
-        : f.request("POST", "/conversations/parent/close", { stopIfWorking: true });
+        : f.request("POST", "/conversations/parent/withdraw", { stopIfWorking: true });
     try {
       if (childPending) {
         await expect.poll(() => f.runtime.releases.has("existing")).toBe(true);
@@ -1932,7 +2077,7 @@ it.each(endingCases)(
         await waiting;
       }
       expect(f.runtime.releases.has("parent")).toBe(true);
-      expect(f.runtime.store.get("parent")?.closedAt).toBeNull();
+      expect(f.runtime.store.get("parent")?.ended).toBe(false);
       const sending = sendStockInTest(f, kinds);
       await expect
         .poll(() => f.runnerRequests.includes("POST /conversations/parent/stock/send"))
@@ -1947,13 +2092,15 @@ it.each(endingCases)(
         expect(sent).toMatchObject({ status: 404, body: { error: { code: "not_found" } } });
         expect(f.sqlite.prepare("SELECT id FROM conversations ORDER BY id").all()).toEqual([]);
       } else {
-        expect(end.status).toBe(operation === "close" ? 200 : operation === "deadline" ? 503 : 409);
+        expect(end.status).toBe(
+          operation === "withdraw" ? 200 : operation === "deadline" ? 503 : 409,
+        );
         expect(sent).toMatchObject({
           status: operation === "deadline" ? 503 : 409,
           body: { error: { code: operation === "deadline" ? "runner_unavailable" : "conflict" } },
         });
         expect(f.runtime.store.get("parent")).toMatchObject({
-          closedAt: operation === "close" ? closedAt : null,
+          ended: operation === "withdraw",
           lastSeq,
         });
         expect(
@@ -2008,14 +2155,14 @@ const ordinaryCases = [
 ] as const;
 
 it.each(ordinaryCases)(
-  "終了予約との競合がないストックを送る 閉鎖済み=$closed $kinds",
+  "終了予約との競合がないストックを送る 取り下げ済み=$closed $kinds",
   async ({ closed, kinds }) => {
     const f = await fixture();
     await seedStockParent(f);
     if (closed) {
       expect(
-        await f.request("POST", "/conversations/parent/close", { stopIfWorking: true }),
-      ).toEqual({ status: 200, body: { closedAt, worktree: null } });
+        await f.request("POST", "/conversations/parent/withdraw", { stopIfWorking: true }),
+      ).toEqual({ status: 200, body: { stageChangedAt: closedAt, worktree: null } });
     }
     const sendQuestions = kinds !== "instructions";
     const sendInstructions = kinds !== "questions";
@@ -2029,9 +2176,7 @@ it.each(ordinaryCases)(
         },
       },
     });
-    expect(f.runtime.store.get("parent")?.closedAt).toBe(
-      closed && !sendInstructions ? closedAt : null,
-    );
+    expect(f.runtime.store.get("parent")?.ended).toBe(closed && !sendInstructions);
     expect(
       f.sqlite
         .prepare(
@@ -2095,13 +2240,16 @@ it("（US-093）会話を手動のステータスに変えたり閉じたり開�
   });
 
   seedRows(f.sqlite, f.project);
-  expect(await f.request("POST", "/conversations/c/close", { stopIfWorking: false })).toMatchObject(
-    { status: 200 },
-  );
   expect(
-    f.sqlite.prepare("SELECT closed_at AS closedAt FROM conversations WHERE id='c'").get(),
+    await f.request("POST", "/conversations/c/withdraw", { stopIfWorking: false }),
+  ).toMatchObject({ status: 200 });
+  expect(
+    f.sqlite
+      .prepare("SELECT stage, stage_changed_at AS stageChangedAt FROM conversations WHERE id='c'")
+      .get(),
   ).toEqual({
-    closedAt: closedAt,
+    stage: "withdrawn",
+    stageChangedAt: closedAt,
   });
   expect({
     approval: count("conversation_merge_approvals"),
@@ -2109,7 +2257,7 @@ it("（US-093）会話を手動のステータスに変えたり閉じたり開�
     prMerge: count("conversation_pr_merges"),
     pullRequests: count("conversation_pull_requests"),
   }).toEqual({
-    approval: { count: 1 },
+    approval: { count: 0 },
     queue: { count: 0 },
     prMerge: { count: 0 },
     pullRequests: { count: 1 },
@@ -2118,9 +2266,11 @@ it("（US-093）会話を手動のステータスに変えたり閉じたり開�
   expect((await f.send("c", "開き直して")).status).toBe(202);
   await expect
     .poll(() =>
-      f.sqlite.prepare("SELECT closed_at AS closedAt, stage FROM conversations WHERE id='c'").get(),
+      f.sqlite
+        .prepare("SELECT stage, stage_manual AS stageManual FROM conversations WHERE id='c'")
+        .get(),
     )
-    .toEqual({ closedAt: null, stage: "implement" });
+    .toEqual({ stage: "reply", stageManual: 0 });
   expect({
     approval: count("conversation_merge_approvals"),
     prMerge: count("conversation_pr_merges"),

@@ -564,9 +564,9 @@ export function WorkingActivity({
   const preparation = data?.worktreePreparation ?? null;
   if (preparation?.state === "preparing")
     return <WorktreePreparationProgress preparation={preparation} monitor={monitor} />;
-  const merge = data?.conversation.closedAt === null ? data?.merge : null;
+  const merge = data && !data.conversation.ended ? data.merge : null;
   if (merge?.state === "merging") return <MergeProgress merge={merge} monitor={monitor} />;
-  const prMerge = data?.conversation.closedAt === null ? (data?.prMerge ?? null) : null;
+  const prMerge = data && !data.conversation.ended ? (data.prMerge ?? null) : null;
   if (prMerge && prMerge.state !== "waiting_human")
     return <PrMergeProgress prMerge={prMerge} monitor={monitor} />;
   if (data?.conversation.runState !== "working") return null;

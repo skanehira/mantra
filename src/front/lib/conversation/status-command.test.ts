@@ -30,9 +30,6 @@ const conversationCard = (values: Partial<InboxCard> = {}): InboxCard => ({
   pullRequests: null,
   unread: false,
   lastActivityAt: 100,
-  closedAt: null,
-  designCompletedAt: null,
-  doneAt: null,
   stageLabel: null,
   stageChangedAt: null,
   workDurationMs: null,
@@ -394,13 +391,11 @@ describe(":status の失敗", () => {
   it("API がエラーを返したら、そのメッセージを出して成功のメッセージは出さない", async () => {
     const f = setup();
     f.main("conversation");
-    f.setStatus.mockRejectedValue(
-      new Error("閉じた会話のステータスは変えられません。開き直してから変更してください"),
-    );
+    f.setStatus.mockRejectedValue(new Error("AI が作業中です。止めて完了にするか、やめてください"));
     await f.run(["pending"]);
     expect(f.notices).toEqual([
       {
-        message: "閉じた会話のステータスは変えられません。開き直してから変更してください",
+        message: "AI が作業中です。止めて完了にするか、やめてください",
         kind: "error",
       },
     ]);

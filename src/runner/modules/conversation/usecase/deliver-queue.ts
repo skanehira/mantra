@@ -29,7 +29,7 @@ export function deliverQueue(
       return err(conflict(worktreePreparationBlockedMessage(preparation.state, "use")));
     if (
       options.fromPreparation &&
-      (conversation.closedAt !== null || this.releases.has(id) || preparation?.state !== "ready")
+      (conversation.ended || this.releases.has(id) || preparation?.state !== "ready")
     )
       return err(conflict());
     const input = { text: "", images: [], origin: "queued" as const };

@@ -6,7 +6,7 @@ import type { PrMergeStatus } from "../../../../shared/conversation/pr-merge-sta
 export type CardPlacement = { column: ColumnName; sign: CardSign };
 export type ConversationPlacement = {
   category: StageCategory;
-  closed: boolean;
+  ended: boolean;
   merge?: MergeStatus | null;
   prMerge?: PrMergeStatus | null;
 };
@@ -25,7 +25,7 @@ export function boardPlacement(
   placement: RowPlacement | null,
   conversation: ConversationPlacement,
 ): CardPlacement | null {
-  if (conversation.closed) return { column: "done", sign: "done" };
+  if (conversation.ended) return { column: "done", sign: "done" };
   if (conversation.merge?.state === "merging") return { column: "merge", sign: "working" };
   if (conversation.merge?.state === "queued") return { column: "merge", sign: "waiting" };
   if (placement === null) {

@@ -38,7 +38,7 @@ beforeEach(() => {
     (tx) => {
       const receipt = stockSendReceipt(tx, attempt, "c");
       receipt.start([]);
-      receipt.instructions(instruction, 1);
+      receipt.instructions(instruction, true);
     },
     { behavior: "immediate" },
   );
@@ -112,7 +112,7 @@ it("書き込みの制約違反は待たずに内部エラーを返し、その�
     },
   });
   runner.sqlite.exec(
-    "CREATE TRIGGER unsettled BEFORE UPDATE OF closed_at ON conversations BEGIN SELECT RAISE(FAIL, 'fixture'); END",
+    "CREATE TRIGGER unsettled BEFORE UPDATE ON settings BEGIN SELECT RAISE(FAIL, 'fixture'); END",
   );
   expect((await reconcile("c", attempt, true))._unsafeUnwrapErr()).toEqual(unresolved);
   expect(waits).toEqual([]);

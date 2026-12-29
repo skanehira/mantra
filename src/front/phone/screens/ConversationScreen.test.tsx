@@ -3642,7 +3642,7 @@ it("（US-020）スマホのストックのシートで 2 件を続けて押す�
   expect(screen.getAllByRole("button", { expanded: false })).toHaveLength(2);
 });
 
-it("残りの無い会話を締めくくると、確かめずに閉じて一覧へ戻り、「会話を閉じました。検索から開き直せます」を出す", async () => {
+it("残りの無い会話を取り下げると、確かめずに取り下げて一覧へ戻り、「会話を取り下げました。一覧の完了のカラムから開けます」を出す", async () => {
   const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
   const navigation = createMemoryNavigation("/conversations/c1");
   await act(async () => {
@@ -3660,24 +3660,83 @@ it("残りの無い会話を締めくくると、確かめずに閉じて一覧�
 
   fireEvent.click(await screen.findByRole("button", { name: "この会話" }));
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "会話を締めくくる" }));
+    fireEvent.click(screen.getByRole("button", { name: "会話を取り下げる" }));
   });
 
-  expect(fixture.lifecycle.close.mock.calls).toEqual([["c1", false]]);
+  expect(fixture.lifecycle.withdraw.mock.calls).toEqual([["c1", false]]);
   expect(vi.mocked(fixture.services.flash).mock.calls).toEqual([
-    ["会話を閉じました。検索から開き直せます"],
+    ["会話を取り下げました。一覧の完了のカラムから開けます"],
   ]);
   expect(navigation.current()).toBe("/");
 });
 
-it("会話を締めくくるときに残りを確かめられないと、「この会話」のシートを閉じて失敗の文を出し、会話に留まる", async () => {
+it.each([
+  {
+    label: "worktree を消した",
+    worktree: {
+      name: "chat-1",
+      result: "removed" as const,
+      message: null,
+      keptBranch: null,
+    },
+    expected: "会話を取り下げ、worktree chat-1 を消しました。一覧の完了のカラムから開けます",
+  },
+  {
+    label: "worktree を消してブランチを残した",
+    worktree: {
+      name: "chat-1",
+      result: "removed" as const,
+      message: null,
+      keptBranch: { name: "chat-1", message: "取り下げではブランチを残します" },
+    },
+    expected:
+      "会話を取り下げ、worktree chat-1 を消しました。ブランチ chat-1 は残しました: 取り下げではブランチを残します。一覧の完了のカラムから開けます",
+  },
+  {
+    label: "worktree を残した",
+    worktree: {
+      name: "chat-1",
+      result: "blocked" as const,
+      message: "未コミットの変更があるため消していません (a.ts)",
+      keptBranch: null,
+    },
+    expected:
+      "会話を取り下げました。worktree chat-1 は残しました: 未コミットの変更があるため消していません (a.ts)",
+  },
+  {
+    label: "worktree を消せるか確かめられなかった",
+    worktree: {
+      name: "chat-1",
+      result: "unknown" as const,
+      message: null,
+      keptBranch: null,
+    },
+    expected: "会話を取り下げました。worktree chat-1 を消せるか確かめられなかったので残しました",
+  },
+])(
+  "（US-076）取り下げの結果が $label のとき、メッセージを変える",
+  async ({ worktree, expected }) => {
+    const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
+    fixture.lifecycle.withdraw.mockResolvedValueOnce({ stageChangedAt: 1, worktree });
+    await open(fixture);
+
+    fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "会話を取り下げる" }));
+    });
+
+    expect(vi.mocked(fixture.services.flash).mock.calls).toEqual([[expected]]);
+  },
+);
+
+it("会話を取り下げるときに残りを確かめられないと、「この会話」のシートを閉じて失敗の文を出し、会話に留まる", async () => {
   const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
-  fixture.lifecycle.closingSummary.mockRejectedValueOnce(new Error("サーバーにつながりません"));
+  fixture.lifecycle.remaining.mockRejectedValueOnce(new Error("サーバーにつながりません"));
   await open(fixture);
 
   fireEvent.click(screen.getByRole("button", { name: "この会話" }));
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "会話を締めくくる" }));
+    fireEvent.click(screen.getByRole("button", { name: "会話を取り下げる" }));
   });
 
   expect({
@@ -3686,11 +3745,11 @@ it("会話を締めくくるときに残りを確かめられないと、「こ�
   }).toEqual({ sheets: 0, message: "サーバーにつながりません" });
 });
 
-it("作業中で残りのある会話を締めくくると、残りを並べたシートを出し、「AI を止めて、この会話を閉じる」で止めて閉じる", async () => {
+it("作業中で残りのある会話を取り下げると、残りを並べたシートを出し、「AI を止めて、この会話を取り下げる」で止めて取り下げる", async () => {
   const fixture = conversationFixture(snapshot({ runState: "working" }), [
     userMessage(1, "始めて"),
   ]);
-  fixture.lifecycle.closingSummary.mockResolvedValue({
+  fixture.lifecycle.remaining.mockResolvedValue({
     runState: "working",
     remaining: {
       uncommitted: { ok: true, items: ["src/a.ts", "src/b.ts"], more: 1 },
@@ -3704,25 +3763,27 @@ it("作業中で残りのある会話を締めくくると、残りを並べた�
 
   fireEvent.click(screen.getByRole("button", { name: "この会話" }));
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "会話を締めくくる" }));
+    fireEvent.click(screen.getByRole("button", { name: "会話を取り下げる" }));
   });
-  const sheet = screen.getByRole("dialog", { name: "会話を閉じますか?" });
+  const sheet = screen.getByRole("dialog", { name: "会話を取り下げますか?" });
   expect(
     within(within(sheet).getByRole("list", { name: "残っているもの" }))
       .getAllByRole("listitem")
       .map((row) => row.textContent),
   ).toEqual([
-    "AI の作業作業中です。閉じると止めます",
+    "AI の作業作業中です。完了にするか取り下げると止めます",
     "未コミットの変更3 件 (src/a.ts ほか 2 件)",
     "未 push のコミット2 件 (上流のブランチなし)",
     "未送信のストック質問 1 件、指示 2 件",
-    "動いているスレッド1 件 (期限の質問)。閉じると止めます",
+    "動いているスレッド1 件 (期限の質問)。完了にするか取り下げると止めます",
   ]);
   await act(async () => {
-    fireEvent.click(within(sheet).getByRole("button", { name: "AI を止めて、この会話を閉じる" }));
+    fireEvent.click(
+      within(sheet).getByRole("button", { name: "AI を止めて、この会話を取り下げる" }),
+    );
   });
 
-  expect(fixture.lifecycle.close.mock.calls).toEqual([["c1", true]]);
+  expect(fixture.lifecycle.withdraw.mock.calls).toEqual([["c1", true]]);
 });
 
 it("スレッドの会話で「閉じるだけ」を押すと、スレッドを閉じて元の会話へ戻り、「スレッドを閉じました。元の箇所の印から開けます」を出す", async () => {

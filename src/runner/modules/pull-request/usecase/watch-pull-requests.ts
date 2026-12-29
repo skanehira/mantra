@@ -1,5 +1,6 @@
 import {
   decideConversationStage,
+  isCompletedStage,
   nextStageEvent,
   shouldWriteReportedStage,
   type ReportedConversationStage,
@@ -24,6 +25,7 @@ export type WatchPullRequestsDependencies = {
   };
   now(): number;
   changed(conversationId: string): void;
+  completed?(conversationId: string): void;
   log(message: string, error?: unknown): void;
   intervalMs?: number;
 };
@@ -32,6 +34,8 @@ export type DeveloperInputResult = {
   stageChanged: boolean;
   queueChanged: boolean;
   prMergeContinued: boolean;
+  parentChangedId?: string | null;
+  threadReopened?: boolean;
 };
 
 export type WatchPullRequests = {
@@ -42,7 +46,7 @@ export type WatchPullRequests = {
     inputAfterSeq?: number;
     approval?: StageApprovalInput;
   }): StageReportResult;
-  developerInputRecorded(conversationId: string): DeveloperInputResult;
+  developerInputRecorded(conversationId: string, input?: { origin?: string }): DeveloperInputResult;
   scheduleInputRecorded(conversationId: string): { stageChanged: boolean; queueChanged: boolean };
   turnEnded(conversationId: string): Promise<void>;
   poll(): Promise<void>;
@@ -57,6 +61,7 @@ export const PULL_REQUEST_POLL_INTERVAL_MS = 60_000;
 
 type Snapshot = {
   stage: string;
+  completed: boolean;
   farthest: string | null;
   prs: Map<string, StoredPullRequestRow>;
 };
@@ -66,6 +71,11 @@ const noDeveloperInput: DeveloperInputResult = {
   queueChanged: false,
   prMergeContinued: false,
 };
+function resetStageOnInput(stage: string | null): boolean {
+  return (
+    stage === "done" || stage === "design_completed" || stage === "withdrawn" || stage === "pending"
+  );
+}
 
 export function createWatchPullRequests(deps: WatchPullRequestsDependencies): WatchPullRequests {
   const store = deps.store;
@@ -103,11 +113,12 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
   function snapshot(conversationId: string): Snapshot {
     const conversation = store.conversation(conversationId);
     const pullRequests = store.pullRequests(conversationId);
-    if (!conversation) return { stage: "", farthest: null, prs: new Map() };
+    if (!conversation) return { stage: "", completed: false, farthest: null, prs: new Map() };
     const decided = decideConversationStage({ conversation, pullRequests });
     const farthest = farthestPullRequest(pullRequests);
     return {
       stage: decided.stage,
+      completed: isCompletedStage(decided.stage),
       farthest: farthest === null ? null : `${farthest.number}:${farthest.stage}`,
       prs: new Map(pullRequests.map((pr) => [pr.url, pr])),
     };
@@ -188,6 +199,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
         recordStageIfChanged(conversationId, "pull_request", at);
       });
       changedAfterWrite(conversationId, before, url, false);
+      if (!before.completed && snapshot(conversationId).completed) deps.completed?.(conversationId);
     }).finally(() => {
       if (inFlight.get(key) === task) inFlight.delete(key);
     });
@@ -258,26 +270,47 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
       void readOne(conversationId, url);
     },
     reportConversationStage({ conversationId, stage, inputAfterSeq, approval }) {
-      return store.transaction((): StageReportResult => {
+      const outcome = store.transaction((): { result: StageReportResult; completed: boolean } => {
         const conversation = store.conversation(conversationId);
-        if (!conversation) return "unchanged";
+        if (!conversation) return { result: "unchanged", completed: false };
+        if (conversation.stage === "withdrawn") return { result: "withdrawn", completed: false };
         if (inputAfterSeq !== undefined && store.developerInputAfter(conversationId, inputAfterSeq))
-          return "input_arrived";
+          return { result: "input_arrived", completed: false };
+        const pullRequests = store.pullRequests(conversationId);
+        const beforeCompleted = isCompletedStage(
+          decideConversationStage({ conversation, pullRequests }).stage,
+        );
         const shouldWrite = shouldWriteReportedStage({
           current: {
             stage: conversation.stage,
-            closedAt: conversation.closedAt,
             stageChangedAt: conversation.stageChangedAt,
             stageManual: conversation.stageManual,
           },
           reported: stage,
-          pullRequests: store.pullRequests(conversationId),
+          pullRequests,
         });
         const at = now();
+        const done = (result: StageReportResult) => {
+          const after = store.conversation(conversationId);
+          const afterCompleted =
+            after !== null &&
+            isCompletedStage(
+              decideConversationStage({
+                conversation: {
+                  kind: after.kind,
+                  stage: after.stage,
+                  stageChangedAt: after.stageChangedAt,
+                  stageManual: after.stageManual,
+                },
+                pullRequests: store.pullRequests(conversationId),
+              }).stage,
+            );
+          return { result, completed: !beforeCompleted && afterCompleted };
+        };
         if (stage === "merge_approval" && approval) {
           if (approval.autoMerge) {
             const queue = deps.mergeApprovals?.queueRow(conversationId);
-            if (!queue || queue.resolvingSince === null) return "auto_merge_unavailable";
+            if (!queue || queue.resolvingSince === null) return done("auto_merge_unavailable");
           }
           deps.mergeApprovals?.saveApproval({
             conversationId,
@@ -295,7 +328,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
                 store.saveConversationStage(conversationId, stage, at);
                 recordStageIfChanged(conversationId, "report", at);
               }
-              return "auto_merge_limit";
+              return done("auto_merge_limit");
             }
             deps.mergeApprovals!.enqueue({
               conversationId,
@@ -306,7 +339,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
               store.saveConversationStage(conversationId, stage, at);
               recordStageIfChanged(conversationId, "report", at);
             }
-            return "auto_merged";
+            return done("auto_merged");
           }
           deps.mergeApprovals?.deleteQueue(conversationId);
         } else if (stage !== "merge_approval") {
@@ -314,13 +347,15 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
             deps.mergeApprovals?.deleteUnmerged(conversationId);
           if (stage !== "implement") deps.mergeApprovals?.deleteQueue(conversationId);
         }
-        if (!shouldWrite) return "unchanged";
+        if (!shouldWrite) return done("unchanged");
         store.saveConversationStage(conversationId, stage, at);
         recordStageIfChanged(conversationId, "report", at);
-        return "recorded";
+        return done("recorded");
       });
+      if (outcome.completed) deps.completed?.(conversationId);
+      return outcome.result;
     },
-    developerInputRecorded(conversationId) {
+    developerInputRecorded(conversationId, input) {
       return store.transaction((): DeveloperInputResult => {
         const at = now();
         const prMerge = store.prMergeRow(conversationId);
@@ -333,10 +368,15 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
         }
         const conversation = store.conversation(conversationId);
         if (!conversation) return noDeveloperInput;
+        const threadReopened =
+          conversation.kind === "thread" &&
+          conversation.closedAt !== null &&
+          store.clearThreadClosedAt(conversationId);
         let stageChanged = false;
-        if (conversation.stage === "done" || conversation.stage === "pending") {
+        if (resetStageOnInput(conversation.stage)) {
           store.saveConversationStage(conversationId, "reply", at);
-          if (conversation.stage === "done") store.clearCleanupRequest(conversationId);
+          store.clearCleanupRequest(conversationId);
+          store.deleteUnmergedApproval(conversationId);
           stageChanged = true;
         } else if (conversation.stage === "merge_approval") {
           store.saveConversationStage(conversationId, "implement", at);
@@ -345,7 +385,34 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
         }
         const queueChanged = store.deleteQueue(conversationId);
         if (stageChanged) recordStageIfChanged(conversationId, "input", at);
-        return { stageChanged, queueChanged, prMergeContinued: false };
+        let parentChangedId: string | null = null;
+        if (
+          conversation.kind === "thread" &&
+          conversation.parentConversationId &&
+          input?.origin !== "stock"
+        ) {
+          const parent = store.conversation(conversation.parentConversationId);
+          if (
+            parent &&
+            (parent.stage === "done" ||
+              parent.stage === "design_completed" ||
+              parent.stage === "withdrawn")
+          ) {
+            store.saveConversationStage(parent.id, "reply", at);
+            store.clearCleanupRequest(parent.id);
+            store.deleteUnmergedApproval(parent.id);
+            store.deletePrMerge(parent.id);
+            recordStageIfChanged(parent.id, "input", at);
+            parentChangedId = parent.id;
+          }
+        }
+        return {
+          stageChanged,
+          queueChanged,
+          prMergeContinued: false,
+          parentChangedId,
+          threadReopened,
+        };
       });
     },
     scheduleInputRecorded(conversationId) {
@@ -358,9 +425,10 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
         const conversation = store.conversation(conversationId);
         if (!conversation) return { stageChanged: false, queueChanged: false };
         let stageChanged = false;
-        if (conversation.stage === "done" || conversation.stage === "pending") {
+        if (resetStageOnInput(conversation.stage)) {
           store.saveConversationStage(conversationId, "reply", at);
-          if (conversation.stage === "done") store.clearCleanupRequest(conversationId);
+          store.clearCleanupRequest(conversationId);
+          store.deleteUnmergedApproval(conversationId);
           stageChanged = true;
         } else if (conversation.stage === "merge_approval") {
           store.saveConversationStage(conversationId, "implement", at);

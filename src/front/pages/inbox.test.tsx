@@ -31,7 +31,7 @@ function mount(
 ) {
   const { navigate, notify } = spies;
   disposals.push(registerBoardActions(controller, ["inbox"]));
-  const closeConversation = vi.fn();
+  const withdrawConversation = vi.fn();
   const deleteConversation = vi.fn(async () => {});
   const setStatus = vi.fn(async (_id: string, _status: ConversationStatus) => ({}));
   const result = render(
@@ -43,7 +43,7 @@ function mount(
           <InboxPage
             store={fixture.store}
             controller={controller}
-            rows={{ closeConversation, deleteConversation, setStatus }}
+            rows={{ withdrawConversation, deleteConversation, setStatus }}
             motion={fullMotion}
             schedule={() => () => {}}
           />
@@ -59,7 +59,7 @@ function mount(
     controller,
     navigate,
     notify,
-    closeConversation,
+    withdrawConversation,
     deleteConversation,
     setStatus,
     boardElement,
@@ -189,9 +189,9 @@ describe("一覧のボード", () => {
     ["（US-078）作業中の会話のカード", "reply", working({}), "/conversations/work?tail=1"],
     ["（US-078）実装中の会話のカード", "implement", implementing, "/conversations/i?tail=1"],
     [
-      "（US-002）完了の閉じた会話のカード",
+      "（US-002）完了の終了した会話のカード",
       "done",
-      card({ sign: "done", section: null, reason: null, closedAt: 0 }),
+      card({ sign: "done", section: null, reason: null, stageLabel: "完了", stageChangedAt: 0 }),
       "/conversations/c",
     ],
   ] as const)("%s で Enter を押すと、その画面を開く", async (_, column, value, url) => {
@@ -669,7 +669,7 @@ describe("一覧のボードのカードをまとめて移す", () => {
     });
   });
 
-  it("（US-024）閉じた会話と会話でないカードはマークできず、別のカラムのカードもマークできない", async () => {
+  it("（US-024）終了した会話のカードもマークでき、会話でないカードはマークできず、別のカラムのカードもマークできない", async () => {
     const done = Array.from({ length: 11 }, (_, i) =>
       card({
         key: `conversation:d${i}`,
@@ -679,7 +679,8 @@ describe("一覧のボードのカードをまとめて移す", () => {
         section: null,
         reason: null,
         status: "",
-        closedAt: 100 - i,
+        stageLabel: "完了",
+        stageChangedAt: 100 - i,
       }),
     );
     const { boardElement, notify } = mount(
@@ -703,15 +704,16 @@ describe("一覧のボードのカードをまとめて移す", () => {
       marks: isMarked("項目 1"),
       status: statusLine(),
     }).toEqual({
-      notify: [["閉じた会話はマークできません", "info"]],
-      marks: { badge: null, background: false },
-      status: "NORMAL",
+      notify: [],
+      marks: { badge: "マーク", background: true },
+      status: "NORMALマーク 1 件",
     });
+    press(boardElement(), "m");
 
     fireEvent.mouseDown(cardOf("ほか 1 件を表示する"));
     press(boardElement(), "m");
     expect({ notify: notify.mock.calls, status: statusLine() }).toEqual({
-      notify: [["閉じた会話はマークできません", "info"]],
+      notify: [],
       status: "NORMAL",
     });
 
@@ -958,7 +960,16 @@ describe("一覧のボードのカードをまとめて移す", () => {
     api.inbox.mockResolvedValue(
       board({
         reply: [second],
-        done: [{ ...first, sign: "done", section: null, reason: null, closedAt: 1000 }],
+        done: [
+          {
+            ...first,
+            sign: "done",
+            section: null,
+            reason: null,
+            stageLabel: "完了",
+            stageChangedAt: 1000,
+          },
+        ],
       }),
     );
     await act(() => store.reload());
@@ -989,8 +1000,8 @@ describe("一覧のボードのカードをまとめて移す", () => {
     );
   });
 
-  it("（US-024）読み直しでマークしたカードが同じカラムのまま閉じた会話になったら、マークと移動先を消す", async () => {
-    const openDone = card({
+  it("（US-024）読み直しでマークした終了した会話のカードが完了のカラムに残るときは、マークと移動先を残す", async () => {
+    const done = card({
       key: "conversation:a",
       id: "a",
       title: "一枚目",
@@ -998,10 +1009,10 @@ describe("一覧のボードのカードをまとめて移す", () => {
       section: null,
       reason: null,
       status: "",
-      closedAt: null,
-      doneAt: 1000,
+      stageLabel: "完了",
+      stageChangedAt: 1000,
     });
-    const fixture = inboxFixture(board({ done: [openDone] }));
+    const fixture = inboxFixture(board({ done: [done] }));
     const { store, api, boardElement } = mount(fixture);
     await screen.findByText("一枚目", { exact: true });
     fireEvent.mouseDown(cardOf("一枚目"));
@@ -1009,7 +1020,7 @@ describe("一覧のボードのカードをまとめて移す", () => {
     press(boardElement(), "h");
     expect(statusLine()).toBe("NORMALマーク 1 件 → ペンディング");
 
-    api.inbox.mockResolvedValue(board({ done: [{ ...openDone, closedAt: 1000 }] }));
+    api.inbox.mockResolvedValue(board({ done: [{ ...done, stageChangedAt: 2000 }] }));
     await act(() => store.reload());
     await waitFor(() =>
       expect({
@@ -1017,9 +1028,9 @@ describe("一覧のボードのカードをまとめて移す", () => {
         target: targetColumns(),
         first: isMarked("一枚目"),
       }).toEqual({
-        status: "NORMAL",
-        target: [],
-        first: { badge: null, background: false },
+        status: "NORMALマーク 1 件 → ペンディング",
+        target: ["ペンディング"],
+        first: { badge: "マーク", background: true },
       }),
     );
   });
@@ -1039,7 +1050,7 @@ describe("一覧のボードのカードをまとめて移す", () => {
   it("移動の途中に読み直しでマークしたカラムから消えたカードは、失敗してもマークを外す", async () => {
     let rejectStatus = () => {};
     const pending = new Promise<void>((_resolve, reject) => {
-      rejectStatus = () => reject(new Error("閉じた会話は移動できません"));
+      rejectStatus = () => reject(new Error("AI が作業中です。止めて完了にするか、やめてください"));
     });
     const first = waiting({ key: "conversation:a", id: "a", title: "一枚目" });
     const second = waiting({ key: "conversation:b", id: "b", title: "二枚目" });
@@ -1060,14 +1071,23 @@ describe("一覧のボードのカードをまとめて移す", () => {
     api.inbox.mockResolvedValue(
       board({
         reply: [second],
-        done: [{ ...first, sign: "done", section: null, reason: null, closedAt: 1000 }],
+        done: [
+          {
+            ...first,
+            sign: "done",
+            section: null,
+            reason: null,
+            stageLabel: "完了",
+            stageChangedAt: 1000,
+          },
+        ],
       }),
     );
     await act(() => store.reload());
     await act(async () => rejectStatus());
     await waitFor(() =>
       expect(notify).toHaveBeenCalledWith(
-        "移動できませんでした: 閉じた会話は移動できません",
+        "移動できませんでした: AI が作業中です。止めて完了にするか、やめてください",
         "error",
       ),
     );
@@ -1200,15 +1220,24 @@ describe("一覧のボードの dd", () => {
       section: null,
       reason: null,
       status: "",
-      closedAt: 1,
+      stageLabel: "完了",
+      stageChangedAt: 1,
       ...patch,
     });
 
-  it("（US-002）完了のカラムの閉じた会話のカードの dd は、確認に答えてから削除し、閉じる操作は呼ばない", async () => {
-    const { boardElement, notify, closeConversation, deleteConversation } = mount(
+  it("（US-002）完了のカラムの終了した会話のカードの dd は、確認に答えてから削除し、取り下げの操作は呼ばない", async () => {
+    const { boardElement, notify, withdrawConversation, deleteConversation } = mount(
       inboxFixture(
         board({
-          done: [card({ sign: "done", section: null, reason: null, stage: null, closedAt: 0 })],
+          done: [
+            card({
+              sign: "done",
+              section: null,
+              reason: null,
+              stageLabel: "完了",
+              stageChangedAt: 0,
+            }),
+          ],
         }),
       ),
     );
@@ -1225,33 +1254,32 @@ describe("一覧のボードの dd", () => {
     press(boardElement(), "dd");
     press(boardElement(), "y");
     await waitFor(() => expect(deleteConversation.mock.calls).toEqual([["c"]]));
-    expect(closeConversation.mock.calls).toEqual([]);
+    expect(withdrawConversation.mock.calls).toEqual([]);
     expect(notify.mock.calls).toEqual([]);
   });
 
-  it("完了のカラムの閉じていない完了の会話のカードの dd は、確認を出して閉じる", async () => {
-    const { boardElement, notify, closeConversation } = mount(
+  it("終了していない会話のカードの dd は、確認を出して取り下げる", async () => {
+    const { boardElement, notify, withdrawConversation } = mount(
       inboxFixture(
         board({
-          done: [
+          reply: [
             card({
-              sign: "done",
-              section: null,
-              reason: null,
+              key: "conversation:w1",
+              id: "w1",
+              title: "途中の件",
+              sign: "waiting",
+              section: "working",
+              reason: "turn_ended",
               status: "",
-              closedAt: null,
-              doneAt: 1000,
             }),
           ],
         }),
       ),
     );
-    await screen.findByText("予約 API の壁打ち", { exact: true });
-    fireEvent.mouseDown(cardOf("予約 API の壁打ち"));
+    await screen.findByText("途中の件", { exact: true });
+    fireEvent.mouseDown(cardOf("途中の件"));
     press(boardElement(), "dd");
-    await waitFor(() =>
-      expect(closeConversation.mock.calls).toEqual([["c", "予約 API の壁打ち", "p"]]),
-    );
+    await waitFor(() => expect(withdrawConversation.mock.calls).toEqual([["w1", "途中の件", "p"]]));
     expect(notify.mock.calls).toEqual([]);
   });
 
@@ -1261,7 +1289,8 @@ describe("一覧のボードの dd", () => {
         key: `conversation:d${i}`,
         id: `d${i}`,
         title: `項目 ${i + 1}`,
-        closedAt: 100 - i,
+        stageLabel: "完了",
+        stageChangedAt: 100 - i,
       }),
     );
     const fixture = inboxFixture(board({ done: done.slice(0, 10) }, { totals: { done: 11 } }));
@@ -1363,7 +1392,7 @@ it("背景の分割ウィンドウのボードは自分の分割にウィンド�
   const controller = new BufferController({ url: "/a" });
   await controller.openInNewSplit("vertical", "/b", "none");
   controller.focusSplit("w1");
-  const rows = { closeConversation: vi.fn(), deleteConversation: vi.fn(async () => {}) };
+  const rows = { withdrawConversation: vi.fn(), deleteConversation: vi.fn(async () => {}) };
   disposals.push(registerBoardActions(controller, ["inbox"]));
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
@@ -1644,7 +1673,7 @@ describe("一覧のボードのカラムの並び替え", () => {
     const controller = new BufferController({ url: "/a" });
     await controller.openInNewSplit("vertical", "/b", "none");
     controller.focusSplit("w1");
-    const rows = { closeConversation: vi.fn(), deleteConversation: vi.fn(async () => {}) };
+    const rows = { withdrawConversation: vi.fn(), deleteConversation: vi.fn(async () => {}) };
     disposals.push(registerBoardActions(controller, ["inbox"]));
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>

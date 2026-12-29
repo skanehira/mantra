@@ -17,6 +17,7 @@ type ConversationRow = {
   projectRemovedAt: number | null;
   projectDefaultBranch: string | null;
   kind: string;
+  parentConversationId: string | null;
   cwd: string;
   worktreeId: string | null;
   stage: ConversationStage | null;
@@ -34,7 +35,8 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
         .prepare(
           `SELECT c.id AS id, c.project_id AS projectId, p.path AS projectPath,
                   p.removed_at AS projectRemovedAt, p.default_branch AS projectDefaultBranch,
-                  c.kind AS kind, c.cwd AS cwd, c.worktree_id AS worktreeId,
+                  c.kind AS kind, c.parent_conversation_id AS parentConversationId,
+                  c.cwd AS cwd, c.worktree_id AS worktreeId,
                   c.stage AS stage, c.stage_changed_at AS stageChangedAt,
                   c.stage_manual AS stageManual, c.closed_at AS closedAt,
                   c.last_seq AS lastSeq
@@ -49,6 +51,7 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
         projectRemoved: row.projectRemovedAt !== null,
         projectDefaultBranch: row.projectDefaultBranch ?? "",
         kind: row.kind,
+        parentConversationId: row.parentConversationId,
         cwd: row.cwd,
         worktreeId: row.worktreeId,
         stage: row.stage,
@@ -133,6 +136,15 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
           "UPDATE conversations SET stage = ?, stage_changed_at = ?, stage_manual = 0 WHERE id = ?",
         )
         .run(stage, at, id);
+    },
+    clearThreadClosedAt(id) {
+      return (
+        sqlite
+          .prepare(
+            "UPDATE conversations SET closed_at = NULL WHERE id = ? AND kind = 'thread' AND closed_at IS NOT NULL",
+          )
+          .run(id).changes > 0
+      );
     },
     clearCleanupRequest(conversationId) {
       sqlite

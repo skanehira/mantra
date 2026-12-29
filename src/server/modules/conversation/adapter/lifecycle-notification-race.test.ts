@@ -121,7 +121,7 @@ async function fixture(notificationPush: NotificationPush) {
   return {
     db,
     notice,
-    closeConversation: () => request("POST", "/conversations/chat/close", {}),
+    closeConversation: () => request("POST", "/conversations/chat/withdraw", {}),
     sendConversation: (clientMessageId = "reopen") =>
       request("POST", "/conversations/chat/messages", {
         text: "first-failed",
@@ -141,7 +141,7 @@ async function fixture(notificationPush: NotificationPush) {
   };
 }
 
-it("閉鎖通知の再試行中に別端末から会話が再開すると、旧通知だけを端末から消す", async () => {
+it("終了通知の再試行中に別端末から会話が再開すると、旧通知だけを端末から消す", async () => {
   const newDevice = device();
   const oldDevice = device();
   const old: ShowNotification = {
@@ -210,7 +210,7 @@ it("閉鎖通知の再試行中に別端末から会話が再開すると、旧�
   }
 }, 15_000);
 
-it("閉鎖通知の送信に失敗したあとでプロジェクトを解除すると、残った通知も取り下げる", async () => {
+it("終了通知の送信に失敗したあとでプロジェクトを解除すると、残った通知も取り下げる", async () => {
   const f = await fixture(async () => {
     throw new Error("取り下げの一時的な失敗");
   });

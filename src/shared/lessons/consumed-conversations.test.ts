@@ -14,12 +14,23 @@ const chat = (id: string, values: Partial<CleanupConversation> = {}): CleanupCon
   id,
   kind: "chat",
   parentConversationId: null,
-  closedAt: 100,
+  stage: "done",
+  stageChangedAt: 100,
+  stageManual: false,
+  closedAt: null,
   lastSeq: 1,
+  pullRequests: [],
   ...values,
 });
 const thread = (id: string, parent: string, values: Partial<CleanupConversation> = {}) =>
-  chat(id, { kind: "thread", parentConversationId: parent, ...values });
+  chat(id, {
+    kind: "thread",
+    parentConversationId: parent,
+    stage: null,
+    stageChangedAt: null,
+    closedAt: 100,
+    ...values,
+  });
 const scan = (conversationId: string, throughSeq = 1): CleanupScan => ({
   conversationId,
   throughSeq,
@@ -73,8 +84,36 @@ describe("過去の会話の削除の対象", () => {
     expect(select({ conversations: [chat("a", { lastSeq: 0 })] })).toEqual(["a"]);
   });
 
+  it("設計完了の会話も削除する", () => {
+    expect(
+      select({
+        conversations: [chat("a", { stage: "design_completed" })],
+        scans: [scan("a")],
+      }),
+    ).toEqual(["a"]);
+  });
+
   it.each([
-    ["閉じていない", { closedAt: null }],
+    ["閉じていない", { stage: null, stageChangedAt: null }],
+    ["取り下げた", { stage: "withdrawn" as const }],
+    ["設計完了でない", { stage: "implement" as const }],
+    [
+      "open の PR がある",
+      {
+        pullRequests: [
+          {
+            number: 1,
+            state: "open",
+            isDraft: false,
+            reviewDecision: "",
+            reviewRequested: false,
+            checks: null,
+            mergedAt: null,
+            fetchError: "",
+          },
+        ],
+      },
+    ],
     ["抽出の記録が無い", {}],
     ["抽出が最後まで届いていない", {}],
   ])("%s会話は削除しない", (_label, values) => {
@@ -185,7 +224,7 @@ describe("過去の会話の削除の対象", () => {
     expect(
       select({
         conversations: [
-          chat("p", { closedAt: null }),
+          chat("p", { stage: null, stageChangedAt: null }),
           thread("t1", "p", { closedAt: 100 }),
           thread("t2", "p", { closedAt: null }),
         ],
@@ -243,14 +282,15 @@ describe("まだ消費していない会話の数", () => {
     expect(unconsumed({ conversations: [chat("a", { lastSeq: 0 })] })).toEqual([]);
   });
 
-  it("閉じていない会話は数えず、スレッドは親の会話が閉じていれば閉じているとみなす", () => {
+  it("閉じていない会話と取り下げの会話は数えず、スレッドは親の会話が完了していれば完了とみなす", () => {
     expect(
       unconsumed({
         conversations: [
-          chat("open", { closedAt: null }),
+          chat("open", { stage: null, stageChangedAt: null }),
           chat("closed", { lastSeq: 0 }),
           thread("thread-open", "open", { closedAt: null, lastSeq: 0 }),
           thread("thread-closed", "closed", { closedAt: null, lastSeq: 1 }),
+          chat("withdrawn", { stage: "withdrawn", lastSeq: 0 }),
         ],
       }),
     ).toEqual(["thread-closed"]);

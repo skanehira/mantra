@@ -2,11 +2,12 @@ import { basename } from "node:path";
 import { err, ok } from "neverthrow";
 import type { WorktreeItem } from "../../../../shared/api/worktree";
 import { worktreeSafety } from "../../../../shared/workspace/worktree-safety";
-import type {
-  GitWorktree,
-  WorktreeDependencies,
-  WorktreeRecord,
-  WorktreeSnapshot,
+import {
+  worktreeConversationEnded,
+  type GitWorktree,
+  type WorktreeDependencies,
+  type WorktreeRecord,
+  type WorktreeSnapshot,
 } from "../domain/worktree-ports";
 
 export function mergedPrHeadsAt(snapshot: WorktreeSnapshot, path: string): string[] {
@@ -31,6 +32,9 @@ export async function describeWorktree(
   const conversations = snapshot.conversations.filter(
     (conversation) => conversation.cwd === entry.path,
   );
+  const byId = new Map(
+    snapshot.conversations.map((conversation) => [conversation.id, conversation]),
+  );
   const safetyInput = {
     main: entry.path === snapshot.project.path,
     conversations,
@@ -47,7 +51,7 @@ export async function describeWorktree(
     branch: status.value.branch,
     origin: safetyInput.main ? "main" : record!.origin,
     conversations: conversations
-      .filter((conversation) => conversation.closedAt === null)
+      .filter((conversation) => !worktreeConversationEnded(conversation, byId))
       .map(({ id, title, runState }) => ({ id, title, runState })),
     uncommittedCount: status.value.uncommittedCount,
     uncommittedSample: status.value.uncommittedSample,
