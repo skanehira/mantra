@@ -28,6 +28,10 @@ export function sameAnswers(left: Answers, right: Answers): boolean {
   );
 }
 
+export function writtenAnswerText(text: string | null | undefined): string {
+  return (text ?? "").replace(/\r\n|\r|\n/g, " ").trim();
+}
+
 export function sendsOnConfirm(
   question: Extract<ConversationEvent, { type: "question" }>["payload"],
 ): boolean {

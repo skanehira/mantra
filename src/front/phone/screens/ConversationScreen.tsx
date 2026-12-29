@@ -11,6 +11,7 @@ import {
   answersChanged,
   publicAnswers,
   sendsOnConfirm,
+  writtenAnswerText,
 } from "../../../shared/conversation/answers";
 import type { Answers } from "../../../shared/events";
 import { formatTurnElapsed } from "../../../shared/activity/stage";
@@ -1200,12 +1201,13 @@ function QuestionBlock({
                     className="flex min-h-[44px] w-full items-start gap-2 px-0 py-2 text-left text-[15px]"
                     onClick={() => setOpenFree((current) => ({ ...current, [index]: true }))}
                   >
-                    <span className="flex-1">
+                    <span className="min-w-0 flex-1 break-words">
                       <span className="block font-medium">
                         {hasOptions ? "選択肢にない (自由に書く)" : "回答を書く"}
                       </span>
-                      <span className="block text-[12px] text-muted">
-                        {hasOptions ? "選ぶと入力欄が開く" : "入力欄が開く"}
+                      <span className="block break-words text-[12px] text-muted">
+                        {writtenAnswerText(answer?.text) ||
+                          (hasOptions ? "選ぶと入力欄が開く" : "入力欄が開く")}
                       </span>
                     </span>
                   </button>

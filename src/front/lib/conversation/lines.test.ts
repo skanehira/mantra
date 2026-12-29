@@ -958,7 +958,7 @@ describe("回答の画像", () => {
         .filter((line) => line.kind === "text" || line.kind === "image")
         .map(({ kind, text, image }) => ({ kind, text, image })),
     ).toEqual([
-      { kind: "text", text: "→ あなたの回答 (まだ送っていない): 文", image: undefined },
+      { kind: "text", text: "→ あなたの回答 (まだ送っていない)", image: undefined },
       {
         kind: "image",
         text: "画像 1 / 2",
@@ -970,6 +970,10 @@ describe("回答の画像", () => {
         image: { url: "/api/conversations/c1/images/img-b", alt: "画像 2 / 2" },
       },
     ]);
+    expect(lines.find((line) => line.action === "conversation.answer.0")?.cols).toEqual([
+      "回答を書く",
+      "文",
+    ]);
     void lines.find((line) => line.text === "画像 2 / 2")?.open?.();
     expect(opened).toEqual([
       {
@@ -978,6 +982,57 @@ describe("回答の画像", () => {
       },
     ]);
   });
+
+  it.each([
+    { options: [], label: "回答を書く", guide: "入力欄が開く" },
+    {
+      options: [{ label: "A" }],
+      label: "選択肢にない (自由に書く)",
+      guide: "選ぶと入力欄が開く",
+    },
+  ])(
+    "$label の行の説明は、送る前の回答に書いた文を改行から空白 1 つに置き換えて全文を出し、質問の下には文を重ねない",
+    ({ options, label }) => {
+      const long = "あ".repeat(200);
+      const written = `  一行目\n二行目\r\n三行目\r${long}  `;
+      const lines = questionDisplayLines(
+        questionEvent(options),
+        { "0": { choices: [], text: written } },
+        "pending",
+      );
+      expect({
+        text: lines.find((line) => line.action === "conversation.answer.0")?.text,
+        description: lines.find((line) => line.action === "conversation.answer.0")?.cols?.[1],
+        answer: lines.filter((line) => line.text.includes("あなたの回答")),
+      }).toEqual({
+        text: label,
+        description: `一行目 二行目 三行目 ${long}`,
+        answer: [],
+      });
+    },
+  );
+
+  it.each([
+    { options: [], label: "回答を書く", guide: "入力欄が開く" },
+    {
+      options: [{ label: "A" }],
+      label: "選択肢にない (自由に書く)",
+      guide: "選ぶと入力欄が開く",
+    },
+  ])(
+    "$label の行の説明は、送る前の回答の文が空か空白だけなら案内のままにする",
+    ({ options, label, guide }) => {
+      const lines = questionDisplayLines(
+        questionEvent(options),
+        { "0": { choices: [], text: " \t\n\r\n " } },
+        "pending",
+      );
+      expect({
+        text: lines.find((line) => line.action === "conversation.answer.0")?.text,
+        description: lines.find((line) => line.action === "conversation.answer.0")?.cols?.[1],
+      }).toEqual({ text: label, description: guide });
+    },
+  );
 
   it("文が空で画像だけの回答は、まだ送っていない回答の文を短く出して画像を並べる", () => {
     const lines = questionDisplayLines(

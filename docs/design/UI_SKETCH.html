@@ -852,10 +852,21 @@ const QUESTION_DEMO = mk([
   ["ask", "Q2. 期限の 30 分は、設定で変えられるようにしますか?", { id: "q2" }],
   ["action", "回答を書く", { act: "answer", d: "入力欄が開く", qplain: true, group: "q2:0" }],
 ]);
-const withAnswers = (base, answers, ansSent) => [...base.flatMap((l) => (l.id === "q2" ? [l, ...(answers.q2 ? [{ k: "text", t: `→ あなたの回答${ansSent ? "" : " (まだ送っていない)"}: ${answers.q2}` }] : [])]
-  : l.act === "answer" ? (ansSent ? [] : [{ ...l, t: l.group === "q2:0" && answers.q2 ? "Q2 の回答を書き直す" : l.t }])
-  : [l.choice ? { ...l, picked: answers.q1 === l.choice } : l])),
-  ...(ansSent ? [] : [{ k: "action", t: `回答をまとめて送る (${(answers.q1 ? 1 : 0) + (answers.q2 ? 1 : 0)} / 2 件)`, act: "sendanswers", group: "send", qplain: true, d: answers.q1 && answers.q2 ? "1 通にまとめて AI に届く" : `答えていない質問が ${2 - (answers.q1 ? 1 : 0) - (answers.q2 ? 1 : 0)} 件ある` }, { k: "action", t: "質問をキャンセル", act: "cancelquestion", group: "cancel", qplain: true, d: "質問をやめて AI を止める" }])];
+const withAnswers = (base, answers, ansSent) => {
+  const free1 = answers.free1 ?? "";
+  const free2 = answers.q2 ?? "";
+  const written = (text) => (text.trim() ? text.replace(/\r\n|\r|\n/g, " ").trim() : "");
+  const shown1 = written(free1);
+  const shown2 = written(free2);
+  const count = ((answers.q1 || shown1) ? 1 : 0) + (shown2 ? 1 : 0);
+  const answerLine = (text) => ({ k: "text", t: `→ あなたの回答${ansSent ? "" : " (まだ送っていない)"}: ${text}` });
+  return [...base.flatMap((l) => (l.id === "q2" ? [l]
+    : l.act === "answer" && l.group === "q1:2" ? (ansSent ? (free1 ? [answerLine(free1)] : []) : [{ ...l, ...(shown1 ? { d: shown1 } : {}) }])
+    : l.act === "answer" && l.group === "q2:0" ? (ansSent ? (free2 ? [answerLine(free2)] : []) : [{ ...l, ...(shown2 ? { d: shown2 } : {}) }])
+    : l.act === "answer" ? (ansSent ? [] : [l])
+    : [l.choice ? { ...l, picked: answers.q1 === l.choice } : l])),
+    ...(ansSent ? [] : [{ k: "action", t: `回答をまとめて送る (${count} / 2 件)`, act: "sendanswers", group: "send", qplain: true, d: count === 2 ? "1 通にまとめて AI に届く" : `答えていない質問が ${2 - count} 件ある` }, { k: "action", t: "質問をキャンセル", act: "cancelquestion", group: "cancel", qplain: true, d: "質問をやめて AI を止める" }])];
+};
 /* 1 問だけの質問。確定で送るので「回答をまとめて送る」の行を出さない (features/question-answer.md「1問の質問では確定で送る」) */
 const QUESTION_SINGLE_DEMO = mk([
   ["ai", "AI"],
@@ -865,10 +876,14 @@ const QUESTION_SINGLE_DEMO = mk([
   ["choice", "[ ] B. 次の引き当てのときに戻す", { choice: "次の引き当てのときに戻す", d: "次の引き当てのときに戻す", desc: true, qplain: true, group: "q1:1" }],
   ["action", "選択肢にない (自由に書く)", { act: "answer", d: "選ぶと入力欄が開く", qplain: true, group: "q1:2" }],
 ]);
-const withSingleAnswer = (base, answers, ansSent) => [...base.flatMap((l) => (l.act === "answer" ? (ansSent ? [] : [l])
-  : l.choice ? [{ ...l, picked: answers.q1 === l.choice }]
-  : [l])),
-  ...(ansSent ? [] : [{ k: "action", t: "質問をキャンセル", act: "cancelquestion", group: "cancel", qplain: true, d: "質問をやめて AI を止める" }])];
+const withSingleAnswer = (base, answers, ansSent) => {
+  const free1 = answers.free1 ?? "";
+  const shown1 = free1.trim() ? free1.replace(/\r\n|\r|\n/g, " ").trim() : "";
+  return [...base.flatMap((l) => (l.act === "answer" ? (ansSent ? (free1 ? [{ k: "text", t: `→ あなたの回答: ${free1}` }] : []) : [{ ...l, ...(shown1 ? { d: shown1 } : {}) }])
+    : l.choice ? [{ ...l, picked: answers.q1 === l.choice }]
+    : [l])),
+    ...(ansSent ? [] : [{ k: "action", t: "質問をキャンセル", act: "cancelquestion", group: "cancel", qplain: true, d: "質問をやめて AI を止める" }])];
+};
 /* 選択肢と質問全体に画像を添えた質問。画像は選択肢の説明の下に高さ 4rem の縮小で並べ、画像がない選択肢は何も出さない (features/question-answer.md「質問と選択肢の画像」) */
 const QUESTION_IMAGE_DESCS = [
   "改善案ごとにカードを縦に並べ、変更ごとに差分と「採用する」「却下する」「コメントする」を常に表示します。画面を移らずにすべての差分を読めます。",
@@ -5889,7 +5904,7 @@ function PC() {
       else setQueue(qs);
     }
     else if (i.kind === "回答") {
-      if (i.single) { setAnswers({ q1: body }); setAnsSent(true); setSent((x) => [...x, { key, text: `Q1: ${body}`, images: 0 }]); }
+      if (i.single) { setAnswers({ free1: body }); setAnsSent(true); setSent((x) => [...x, { key, text: `Q1: ${body}`, images: 0 }]); }
       else setAnswers((a) => ({ ...a, [i.q]: body }));
     }
     else if (i.kind === "項目") (i.store === "conf" ? setConf : setForm)((f) => ({ ...f, [i.field]: body }));
@@ -5980,7 +5995,11 @@ function PC() {
     const l = linesFor[where][at]; if (!l) return;
     if (l.groupKey) return setOpenResults((r) => ({ ...r, [l.groupKey]: !r[l.groupKey] }));
     if (l.resultKey) return setOpenResults((r) => ({ ...r, [l.resultKey]: !r[l.resultKey] }));
-    if (l.act === "answer") return ask("回答", v.questionSingle ? { q: "q1", text: answers.q1 || "", single: true } : { q: "q2", text: answers.q2 || "" });
+    if (l.act === "answer") {
+      if (v.questionSingle) return ask("回答", { q: "free1", text: answers.free1 || "", single: true });
+      const q = l.group === "q1:2" ? "free1" : "q2";
+      return ask("回答", { q, text: answers[q] || "" });
+    }
     if (l.choice) {
       if (ansSent) return showMessage("この質問には、回答を送ってあります");
       if (v.questionSingle) { setAnswers({ q1: l.choice }); setAnsSent(true); setSent((x) => [...x, { key, text: `Q1: ${l.choice}`, images: 0 }]); return; }
@@ -6917,14 +6936,17 @@ function PhoneQuestionBlock({ ans, pick, setPick, free1, setFree1, a1, setA1, a2
               <button key={k} disabled={!!ans} onClick={() => setPick(pick === k ? null : k)} aria-pressed={pick === k} className={`${row} ${pick === k ? "bg-sel" : "active:bg-raised"}`}>
                 <span className={`w-4 font-bold ${pick === k ? "text-accent" : ""}`}>{pick === k ? "✓" : ""}</span><span className="flex-1"><span className="block font-medium">{k}. {t}{tag && <span className="ml-2 text-[12px] font-bold text-accent">{tag}</span>}</span><span className="block text-[12px] text-muted">{d}</span></span>
               </button>))}
-            {!ans && <button onClick={() => setFree1(true)} className={row}><span className="w-4" /><span className="flex-1"><span className="block font-medium">選択肢にない (自由に書く)</span><span className="block text-[12px] text-muted">選ぶと入力欄が開く</span></span></button>}
+            {!ans && <button onClick={() => setFree1(true)} className={row}><span className="w-4" /><span className="flex-1"><span className="block font-medium">選択肢にない (自由に書く)</span><span className="block break-words text-[12px] text-muted">{a1.trim() ? a1.replace(/\r\n|\r|\n/g, " ").trim() : "選ぶと入力欄が開く"}</span></span></button>}
             {!ans && (free1 || a1) && <div className="py-2"><textarea aria-label="Q1 に自由に答える" rows={2} value={a1} onChange={(e) => setA1(e.target.value)} placeholder="選択肢にない場合はここに書く" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" /></div>}
           </div>
           {ans && a1.trim() && <p className="mt-1 text-[14px]">→ あなたの回答: {a1}</p>}
         </div>
         <div className="py-2">
           <p className="relative pl-2 font-bold"><span className="absolute left-0 top-0 select-none font-normal text-muted" aria-hidden="true">•</span>{CONV[at("q2")].t}</p>
-          {ans ? <p className="mt-1 text-[14px]">→ あなたの回答: {a2 || "(答えていない)"}</p> : <textarea aria-label="Q2 への回答" rows={2} value={a2} onChange={(e) => setA2(e.target.value)} placeholder="回答を書く" className="mt-2 w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />}
+          <div className="mt-1 divide-y divide-line">
+            {!ans && <button type="button" onClick={() => {}} className={row}><span className="w-4" /><span className="flex-1"><span className="block font-medium">回答を書く</span><span className="block break-words text-[12px] text-muted">{a2.trim() ? a2.replace(/\r\n|\r|\n/g, " ").trim() : "入力欄が開く"}</span></span></button>}
+            {ans ? <p className="mt-1 text-[14px]">→ あなたの回答: {a2 || "(答えていない)"}</p> : <div className="py-2"><textarea aria-label="Q2 への回答" rows={2} value={a2} onChange={(e) => setA2(e.target.value)} placeholder="回答を書く" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" /></div>}
+          </div>
         </div>
       </div>
       {ans ? <p className="py-2 text-[13px] font-bold text-done">回答をまとめて送りました</p> : (
@@ -6951,7 +6973,7 @@ function PhoneQuestionSingleBlock({ ans, pick, setPick, free, setFree, a1, setA1
               <button key={k} type="button" disabled={!!ans} onClick={() => send(k)} aria-pressed={pick === k} className={`${row} ${pick === k ? "bg-sel" : ""}`}>
                 <span className={`w-4 font-bold ${pick === k ? "text-accent" : ""}`}>{pick === k ? "✓" : ""}</span><span className="flex-1"><span className="block font-medium">{k}. {t}{tag && <span className="ml-2 text-[12px] font-bold text-accent">{tag}</span>}</span><span className="block text-[12px] text-muted">{d}</span></span>
               </button>))}
-            {!ans && <button type="button" onClick={() => setFree(true)} className={row}><span className="w-4" /><span className="flex-1"><span className="block font-medium">選択肢にない (自由に書く)</span><span className="block text-[12px] text-muted">選ぶと入力欄が開く</span></span></button>}
+            {!ans && <button type="button" onClick={() => setFree(true)} className={row}><span className="w-4" /><span className="flex-1"><span className="block font-medium">選択肢にない (自由に書く)</span><span className="block break-words text-[12px] text-muted">{a1.trim() ? a1.replace(/\r\n|\r|\n/g, " ").trim() : "選ぶと入力欄が開く"}</span></span></button>}
             {!ans && (free || a1) && <div className="py-2">
               <textarea aria-label="Q1 に自由に答える" rows={2} value={a1} onChange={(e) => setA1(e.target.value)} placeholder="選択肢にない場合はここに書く" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />
               <button type="button" onClick={() => send()} className="mt-2 w-full min-h-[44px] py-2 text-left text-[15px] font-bold text-accent">確定</button>
@@ -6999,7 +7021,7 @@ function PhoneQuestionImagesBlock({ ans, pick, setPick, free, setFree, a1, setA1
                 {o.imgs && <div className="pb-2 pl-6" data-sketch-change="question-images:選択肢の画像"><PImgs list={o.imgs} num={false} thumb alts={o.alts} onOpen={(k) => onOpen(optionImages, offsetOf(o) + k, optionDescs)} /></div>}
               </div>
             ))}
-            {!ans && <button type="button" onClick={() => setFree(true)} className={row}><span className="w-4" /><span className="flex-1"><span className="block font-medium">選択肢にない (自由に書く)</span><span className="block text-[12px] text-muted">選ぶと入力欄が開く</span></span></button>}
+            {!ans && <button type="button" onClick={() => setFree(true)} className={row}><span className="w-4" /><span className="flex-1"><span className="block font-medium">選択肢にない (自由に書く)</span><span className="block break-words text-[12px] text-muted">{a1.trim() ? a1.replace(/\r\n|\r|\n/g, " ").trim() : "選ぶと入力欄が開く"}</span></span></button>}
             {!ans && (free || a1) && <div className="py-2">
               <textarea aria-label="Q1 に自由に答える" rows={2} value={a1} onChange={(e) => setA1(e.target.value)} placeholder="選択肢にない場合はここに書く" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />
               <button type="button" onClick={() => send()} className="mt-2 w-full min-h-[44px] py-2 text-left text-[15px] font-bold text-accent">確定</button>
@@ -8522,6 +8544,7 @@ const SKETCH_VIEWS = {
   "pc-conv-working--task": pc(CSV_V, "task"),
   "pc-conv--answers-pending": pc(CONV_V, null, { keep: { "pc.answers": {}, "pc.ansSent": false } }),
   "pc-conv--question": pc({ ...CONV_V, questionDemo: true }, null, { keep: { "pc.answers": {}, "pc.ansSent": false } }),
+  "pc-conv--question-free-written": pc({ ...CONV_V, questionDemo: true }, null, { keep: { "pc.answers": { free1: "入力の一部で検索する要件ってあるんだっけ?", q2: "変えられるようにして。既定は 30 分" }, "pc.ansSent": false } }),
   "pc-conv--question-answered": pc({ ...CONV_V, questionDemo: true }, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す", q2: "変えられるようにして。既定は 30 分" }, "pc.ansSent": true, "pc.sent": [{ key: "conv-shop-api--0--0-", text: "Q1: 1 分ごとの定期処理で戻す\nQ2: 変えられるようにして。既定は 30 分", images: 0 }] } }),
   "pc-conv--question-single": pc({ ...CONV_V, questionSingle: true }, null, { keep: { "pc.answers": {}, "pc.ansSent": false } }),
   "pc-conv--question-single-answered": pc({ ...CONV_V, questionSingle: true }, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す" }, "pc.ansSent": true, "pc.sent": [{ key: "conv-shop-api--0--0-", text: "Q1: 1 分ごとの定期処理で戻す", images: 0 }] } }),
@@ -8683,6 +8706,7 @@ const SKETCH_VIEWS = {
   "phone-chat": phone([{ p: "chat", x: LIST[1] }]),
   "phone-chat--question": phone([{ p: "chat", x: { ...LIST[1], questionDemo: true } }]),
   "phone-chat--question-free": phone([{ p: "chat", x: { ...LIST[1], questionDemo: true } }], { once: { "phone.free1": true } }),
+  "phone-chat--question-free-written": phone([{ p: "chat", x: { ...LIST[1], questionDemo: true } }], { keep: { "phone.a1": "入力の一部で検索する要件ってあるんだっけ?", "phone.a2": "変えられるようにして。既定は 30 分" } }),
   "phone-chat--question-answered": phone([{ p: "chat", x: { ...LIST[1], questionDemo: true } }], { keep: { "phone.a2": "変えられるようにして。既定は 30 分" }, once: { "phone.ans": true, "phone.pick": "A" } }),
   "phone-chat--question-single": phone([{ p: "chat", x: { ...LIST[1], questionSingle: true } }]),
   "phone-chat--question-single-free": phone([{ p: "chat", x: { ...LIST[1], questionSingle: true } }], { once: { "phone.free1": true } }),

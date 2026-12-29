@@ -1,7 +1,7 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
 import type { ConversationEvent } from "../events";
-import { formatAnswer, formatAnswerMessage, sameAnswers } from "./answers";
+import { formatAnswer, formatAnswerMessage, sameAnswers, writtenAnswerText } from "./answers";
 
 const answer = fc.record({
   choices: fc.array(fc.string()),
@@ -112,4 +112,40 @@ test("秘密の回答は画像があっても文を (秘密の回答) に伏せ�
       "0": { choices: [], text: null, images: ["a"] },
     }),
   ).toBe("Q: 質問1\nA: (秘密の回答)");
+});
+
+const writtenChar = fc.constantFrom("a", "B", "1", "あ", "漢", "-", "_");
+const writtenWord = fc
+  .array(writtenChar, { minLength: 1, maxLength: 300 })
+  .map((chars) => chars.join(""));
+const lineBreak = fc.constantFrom("\n", "\r\n", "\r");
+const edgeSpace = fc.array(fc.constantFrom(" ", "\t", "　"), { maxLength: 3 });
+
+test.prop([
+  edgeSpace,
+  fc.array(fc.tuple(writtenWord, lineBreak), { minLength: 1, maxLength: 4 }),
+  fc.option(writtenWord, { nil: null }),
+  edgeSpace,
+])(
+  "自由記述の文は前後の空白を除き、改行を 1 つずつ空白 1 つに置き換え、全文を返す",
+  (lead, parts, tail, trail) => {
+    const text = `${lead.join("")}${parts.map(([word, breakChar]) => `${word}${breakChar}`).join("")}${tail ?? ""}${trail.join("")}`;
+    const words = parts.map(([word]) => word).join(" ");
+    expect(writtenAnswerText(text)).toBe(tail === null ? words : `${words} ${tail}`);
+  },
+);
+
+test.prop([fc.array(fc.constantFrom(" ", "\t", "\n", "\r", "　"), { maxLength: 10 })])(
+  "空か空白だけの自由記述の文は空の文字にする",
+  (chars) => {
+    expect({
+      text: writtenAnswerText(chars.join("")),
+      nil: writtenAnswerText(null),
+      missing: writtenAnswerText(undefined),
+    }).toEqual({ text: "", nil: "", missing: "" });
+  },
+);
+
+test("連続する改行も 1 つずつ空白 1 つに置き換える", () => {
+  expect(writtenAnswerText("a\n\nb\r\n\r\nc")).toBe("a  b  c");
 });

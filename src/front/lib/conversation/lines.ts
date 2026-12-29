@@ -1,7 +1,11 @@
 import { foldedDiff, type DiffKeys } from "../../buffer/hints";
 import { inlineHunkRanges } from "../diff-inline";
 import { changesAgentSettings, toolResultLines, type Answers } from "../../../shared/events";
-import { formatAnswerValue, sendsOnConfirm } from "../../../shared/conversation/answers";
+import {
+  formatAnswerValue,
+  sendsOnConfirm,
+  writtenAnswerText,
+} from "../../../shared/conversation/answers";
 import { legacyAgentNames, legacyProviderName } from "../../../shared/agent";
 import { isLaunchTool } from "../../../shared/conversation/subagents";
 import {
@@ -491,7 +495,8 @@ export function questionDisplayLines(
             text: hasOptions ? "選択肢にない (自由に書く)" : "回答を書く",
             cols: [
               hasOptions ? "選択肢にない (自由に書く)" : "回答を書く",
-              hasOptions ? "選ぶと入力欄が開く" : "入力欄が開く",
+              writtenAnswerText(answer?.text) ||
+                (hasOptions ? "選ぶと入力欄が開く" : "入力欄が開く"),
             ],
             plain: true,
             action: `conversation.answer.${index}`,
@@ -504,20 +509,17 @@ export function questionDisplayLines(
     const answerLines: ConversationLine[] = [];
     const text = answer?.text ?? "";
     const images = pending ? (answer?.images ?? []) : [];
-    if (text || images.length) {
+    if (pending && images.length) {
       answerLines.push(
         ...splitLines({
           kind: "text",
-          text:
-            pending && !text
-              ? "→ あなたの回答 (まだ送っていない)"
-              : `→ あなたの回答${pending ? " (まだ送っていない)" : ""}: ${text}`,
+          text: "→ あなたの回答 (まだ送っていない)",
           noQuote: true,
           seq: question.seq,
           band: "ai",
         }),
       );
-      if (images.length && conversationId) {
+      if (conversationId) {
         const urls = images.map((imageId) => conversationImageUrl(conversationId, imageId));
         answerLines.push(
           ...images.map((_, imageIndex): ConversationLine => {
@@ -533,6 +535,16 @@ export function questionDisplayLines(
           }),
         );
       }
+    } else if (!pending && text) {
+      answerLines.push(
+        ...splitLines({
+          kind: "text",
+          text: `→ あなたの回答: ${text}`,
+          noQuote: true,
+          seq: question.seq,
+          band: "ai",
+        }),
+      );
     }
     return [
       ...askLines,

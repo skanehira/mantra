@@ -1001,8 +1001,11 @@ it("別の指示を受け付けても回答を残し、ツール実行が届い�
       "別の指示",
       "Q1. どちらですか",
       "回答を書く",
-      "→ あなたの回答 (まだ送っていない): こちらです",
       "質問をキャンセル",
+    ]);
+    expect(f.lines().find((line) => line.action === "conversation.answer.0")?.cols).toEqual([
+      "回答を書く",
+      "こちらです",
     ]);
     f.session.receiveEvent(tool);
     await openGroups(f);
@@ -2240,7 +2243,7 @@ it("選択式の質問の選択肢の行は、1 行ずつ別の並びに分か�
   }
 });
 
-it("改行を含む質問文と回答は 1 行ずつに分けて表示し、選択肢の行をずらさない", async () => {
+it("改行を含む質問文は 1 行ずつに分けて表示し、回答の改行は説明の段で空白にして全文を出す", async () => {
   const { f, disconnect } = await answeringFixture([
     { ...firstQuestion, question: "どれにしますか?\n\n今の状況\nいっぽう" },
   ]);
@@ -2255,7 +2258,13 @@ it("改行を含む質問文と回答は 1 行ずつに分けて表示し、選�
       f
         .lines()
         .filter((line) => line.seq === 2)
-        .map(({ kind, text, action, seqLine }) => ({ kind, text, action, seqLine })),
+        .map(({ kind, text, action, seqLine, cols }) => ({
+          kind,
+          text,
+          action,
+          seqLine,
+          ...(cols ? { description: cols[1] } : {}),
+        })),
     ).toEqual([
       { kind: "ask", text: "Q1. どれにしますか?", action: undefined, seqLine: 0 },
       { kind: "text", text: "", action: undefined, seqLine: 1 },
@@ -2266,31 +2275,28 @@ it("改行を含む質問文と回答は 1 行ずつに分けて表示し、選�
         text: "A. 方式A",
         action: "conversation.choice.0.0",
         seqLine: 4,
+        description: "方式Aを使う",
       },
       {
         kind: "menu",
         text: "B. 方式B",
         action: "conversation.choice.0.1",
         seqLine: 5,
+        description: "方式Bを使う",
       },
       {
         kind: "menu",
         text: "選択肢にない (自由に書く)",
         action: "conversation.answer.0",
         seqLine: 6,
+        description: "一行目 二行目",
       },
-      {
-        kind: "text",
-        text: "→ あなたの回答 (まだ送っていない): 一行目",
-        action: undefined,
-        seqLine: 7,
-      },
-      { kind: "text", text: "二行目", action: undefined, seqLine: 8 },
       {
         kind: "menu",
         text: "質問をキャンセル",
         action: "conversation.question.cancel",
-        seqLine: 9,
+        seqLine: 7,
+        description: "質問をやめて AI を止める",
       },
     ]);
   } finally {
@@ -2298,7 +2304,7 @@ it("改行を含む質問文と回答は 1 行ずつに分けて表示し、選�
   }
 });
 
-it("（US-016）質問の文の行にだけ Markdown の印を付け、選択肢・メニュー・送る前の回答の行には付けない", async () => {
+it("（US-016）質問の文の行にだけ Markdown の印を付け、選択肢・メニュー・説明の段には付けない", async () => {
   const { f, disconnect } = await answeringFixture([
     { ...firstQuestion, question: "どれにしますか?\n```ts\nconst a = 1;" },
     { ...anotherQuestion, question: "**次の問い**" },
@@ -2332,10 +2338,10 @@ it("（US-016）質問の文の行にだけ Markdown の印を付け、選択肢
     seqLine,
     band: "ai",
   });
-  const free = (index: number, seqLine: number) => ({
+  const free = (index: number, seqLine: number, description = "選ぶと入力欄が開く") => ({
     kind: "menu",
     text: "選択肢にない (自由に書く)",
-    cols: ["選択肢にない (自由に書く)", "選ぶと入力欄が開く"],
+    cols: ["選択肢にない (自由に書く)", description],
     plain: true,
     action: `conversation.answer.${index}`,
     menuTarget: `["c1",2,"q","conversation.answer.${index}"]`,
@@ -2352,19 +2358,11 @@ it("（US-016）質問の文の行にだけ Markdown の印を付け、選択肢
       question("text", "const a = 1;", 2),
       choice(0, 0, "A. 方式A", "方式Aを使う", 3),
       choice(0, 1, "B. 方式B", "方式Bを使う", 4),
-      free(0, 5),
-      {
-        kind: "text",
-        text: "→ あなたの回答 (まだ送っていない): **回答**",
-        noQuote: true,
-        seq: 2,
-        seqLine: 6,
-        band: "ai",
-      },
-      question("ask", "Q2. **次の問い**", 7),
-      choice(1, 0, "A. 方式A", "方式Aを使う", 8),
-      choice(1, 1, "B. 方式B", "方式Bを使う", 9),
-      free(1, 10),
+      free(0, 5, "**回答**"),
+      question("ask", "Q2. **次の問い**", 6),
+      choice(1, 0, "A. 方式A", "方式Aを使う", 7),
+      choice(1, 1, "B. 方式B", "方式Bを使う", 8),
+      free(1, 9),
       {
         kind: "menu",
         text: "回答をまとめて送る (1 / 2 件)  答えていない質問が 1 件ある",
@@ -2375,7 +2373,7 @@ it("（US-016）質問の文の行にだけ Markdown の印を付け、選択肢
         group: "send",
         seq: 2,
         main: true,
-        seqLine: 11,
+        seqLine: 10,
       },
       {
         kind: "menu",
@@ -2387,7 +2385,7 @@ it("（US-016）質問の文の行にだけ Markdown の印を付け、選択肢
         group: "question-cancel",
         seq: 2,
         danger: true,
-        seqLine: 12,
+        seqLine: 11,
       },
     ]);
   } finally {

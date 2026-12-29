@@ -3252,19 +3252,56 @@ describe("会話の画面", () => {
       },
     });
   });
-  it("文章で答えると、質問の下にまだ送っていない回答が出て、メッセージは出さない", async () => {
+  it("文章で答えると、自由記述の行の説明に書いた文を出し、質問の下には文を重ねず、メッセージは出さない", async () => {
     const { api, controller } = await mount(fakeApi(), [question]);
     await openLine("選択肢にない (自由に書く)");
     await act(async () => {
       await controller.submitPrompt("在庫から引く");
     });
     await flush();
+    const lines = main().state.doc.toString().split("\n");
+    const row = [...main().contentDOM.querySelectorAll<HTMLElement>(".cm-line")].find((line) =>
+      line.textContent?.includes("選択肢にない (自由に書く)"),
+    )!;
+    const description = row.querySelector<HTMLElement>(".cm-menu-plain-description")!;
     expect({
       saved: vi.mocked(api.saveAnswers).mock.lastCall,
       notice: controller.snapshot().notice,
+      free: lines.find((line) => line.includes("選択肢にない (自由に書く)")),
+      pending: lines.filter((line) => line.includes("あなたの回答")),
+      description: {
+        text: description.textContent,
+        display: getComputedStyle(description).display,
+        maxWidth: getComputedStyle(description).maxWidth,
+      },
     }).toEqual({
       saved: ["c1", 1, { "0": { choices: [], text: "在庫から引く" } }],
       notice: null,
+      free: "3.  選択肢にない (自由に書く)  在庫から引く",
+      pending: [],
+      description: { text: "在庫から引く", display: "block", maxWidth: "46rem" },
+    });
+  });
+  it("改行と長い文を自由記述に書いて決めても、行を増やさずに説明の段へ空白でつないで全文を出す", async () => {
+    const { controller } = await mount(fakeApi(), [question]);
+    await openLine("選択肢にない (自由に書く)");
+    const before = main().state.doc.lines;
+    const written = `一行目\n二行目\r\n${"あ".repeat(200)}`;
+    await act(async () => {
+      await controller.submitPrompt(written);
+    });
+    await flush();
+    const lines = main().state.doc.toString().split("\n");
+    expect({
+      lines: main().state.doc.lines,
+      before,
+      free: lines.find((line) => line.includes("選択肢にない (自由に書く)")),
+      pending: lines.filter((line) => line.includes("あなたの回答")),
+    }).toEqual({
+      lines: before,
+      before,
+      free: `3.  選択肢にない (自由に書く)  一行目 二行目 ${"あ".repeat(200)}`,
+      pending: [],
     });
   });
   it("（US-016）質問ツールで選択肢のある質問を渡すと、選択肢の行に番号・記号・名前・説明・推奨が出て、キーボードだけで選んで送れる", async () => {

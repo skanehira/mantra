@@ -1090,6 +1090,64 @@ it("（US-029）スマホの質問の行は、区切りの無い長い名前と�
   expect(answer.className).toContain("break-words");
 });
 
+it.each([
+  {
+    labels: ["30 分", "1 時間"],
+    label: "選択肢にない (自由に書く)",
+    pattern: /選択肢にない \(自由に書く\)/,
+    guide: "選ぶと入力欄が開く",
+    input: "Q1 に自由に答える",
+  },
+  {
+    labels: [],
+    label: "回答を書く",
+    pattern: /^回答を書く/,
+    guide: "入力欄が開く",
+    input: "Q1 への回答",
+  },
+])(
+  "（US-016）スマホの $label の行の説明は、入力欄に書いた文に合わせて変わり、改行は空白にして全文を出し、空白だけなら案内のままになる",
+  async ({ labels, pattern, guide, input: inputName }) => {
+    const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
+      userMessage(1, "期限を決めて"),
+      question(2, labels),
+    ]);
+    await open(fixture);
+    const group = screen.getByRole("group", { name: "Q1" });
+    if (labels.length) {
+      await act(async () => {
+        fireEvent.click(within(group).getByRole("button", { name: pattern }));
+      });
+    }
+    const input = screen.getByRole("textbox", { name: inputName });
+    const row = () => within(group).getByRole("button", { name: pattern });
+    const description = () =>
+      [...row().querySelectorAll("span")].find((span) => span.className.includes("text-muted"))!;
+    const long = "あ".repeat(200);
+    fireEvent.change(input, { target: { value: `  一行目\n二行目\r\n${long}  ` } });
+    expect({
+      text: description().textContent,
+      descriptionWrap: description().className.includes("break-words"),
+      rowWrap: [...row().querySelectorAll("span")].some(
+        (span) => span.className.includes("min-w-0") && span.className.includes("break-words"),
+      ),
+    }).toEqual({
+      text: `一行目 二行目 ${long}`,
+      descriptionWrap: true,
+      rowWrap: true,
+    });
+    fireEvent.change(input, { target: { value: " \n " } });
+    expect(description().textContent).toBe(guide);
+    fixture.api.saveAnswers.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    fireEvent.change(input, { target: { value: "在庫から引く" } });
+    await act(async () => fixture.clock.advance(500));
+    expect({
+      text: description().textContent,
+      input: (input as HTMLTextAreaElement).value,
+    }).toEqual({ text: "在庫から引く", input: "在庫から引く" });
+  },
+);
+
 it("（US-057）PC で AI の質問に答えると、スマホでもその質問は回答済みになり、選んだ選択肢に印が付く", async () => {
   const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
     userMessage(1, "期限を決めて"),
