@@ -29,3 +29,12 @@ it("既読と位置の送信はタブを閉じる際だけkeepaliveを指定す�
     },
   ]);
 });
+
+it("JSONでないエラーの応答は、通信の失敗として扱う", async () => {
+  const api = createRecapApi(async () => new Response("Bad Gateway", { status: 502 }));
+  await expect(api.read("c1", { readSeq: 5 }, false)).rejects.toMatchObject({
+    status: 502,
+    code: "network_error",
+    message: "取得できませんでした。再読み込みしてください。",
+  });
+});
