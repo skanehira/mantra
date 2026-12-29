@@ -17,7 +17,7 @@ import { diffHashFromDiffText } from "../../../shared/improvements/diff-hash";
 import type { GhRunner } from "../../../shared/gh/gh-runner";
 import type { GhScript } from "../../../shared/gh-script";
 import { createImprovementGitHub } from "./adapter/improvement-github";
-import { missingJustification } from "./domain/improvements";
+import { commitMessage, missingJustification } from "./domain/improvements";
 import {
   completionUsage,
   conversationEvents,
@@ -51,6 +51,8 @@ const defaultCriteria = readFileSync(
 const proposal = {
   title: "設計の規約に索引の確認を足す",
   body: "検索を足す設計で索引を確かめる手順を足す。",
+  commitType: "docs",
+  changeType: "behavioral",
   loosensVerification: false,
   justification: null,
   edits: [
@@ -58,6 +60,15 @@ const proposal = {
   ],
 };
 const original = "# 規約\n- 既存\n";
+const commitRuleMessage = (title: string) =>
+  commitMessage({
+    title,
+    body: "本文",
+    commitType: "docs",
+    changeType: "behavioral",
+    background: null,
+    reasons: [],
+  });
 const harnessProposal = {
   ...proposal,
   edits: [
@@ -490,6 +501,8 @@ async function harnessTwoFileImprovement() {
           JSON.stringify({
             title: "検証のファイルを直す",
             body: "本文",
+            commitType: "docs",
+            changeType: "behavioral",
             loosensVerification: true,
             justification: "元の根拠",
             edits: [
@@ -525,6 +538,8 @@ async function twoFileImprovement() {
           JSON.stringify({
             title: "二つのファイルを直す",
             body: "本文",
+            commitType: "docs",
+            changeType: "behavioral",
             loosensVerification: false,
             justification: null,
             edits: [
@@ -594,6 +609,8 @@ async function harnessVerificationProposal(
           JSON.stringify({
             title: options.title,
             body: "本文",
+            commitType: "docs",
+            changeType: "behavioral",
             loosensVerification: options.loosensVerification,
             justification: options.justification,
             edits,
@@ -626,6 +643,8 @@ async function harnessReviewConflict() {
           JSON.stringify({
             title: "観点を足す",
             body: "本文",
+            commitType: "docs",
+            changeType: "behavioral",
             loosensVerification: false,
             justification: null,
             edits: [
@@ -772,6 +791,13 @@ function seedRetry(candidates: string[] = [], lessons: string[] = []) {
 it("（US-089）改善案の対象になった教訓があると、次の毎日の回で組分け・差分を行い、変更の単位を持つ改善案ができる", async () => {
   prepare();
   lesson();
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_edits")
+      return ok(
+        completion(JSON.stringify({ ...proposal, commitType: "fix", changeType: "structural" })),
+      );
+    return previous(params);
+  });
   const at = await round();
   const [row] = rows();
   const base = f.git.remoteHeadOf(f.home, "main")!;
@@ -786,6 +812,8 @@ it("（US-089）改善案の対象になった教訓があると、次の毎日�
     headCommit: row!.headCommit,
     title: row!.title,
     body: row!.body,
+    commitType: row!.commitType,
+    changeType: row!.changeType,
     state: row!.state,
     createdAt: row!.createdAt,
   }).toEqual({
@@ -799,6 +827,8 @@ it("（US-089）改善案の対象になった教訓があると、次の毎日�
     headCommit: expect.any(String),
     title: proposal.title,
     body: proposal.body,
+    commitType: "fix",
+    changeType: "structural",
     state: "open",
     createdAt: at,
   });
@@ -815,7 +845,19 @@ it("（US-089）改善案の対象になった教訓があると、次の毎日�
   expect([head.parents, head.files["docs/rule.md"], head.message]).toEqual([
     [base],
     "# 規約\n- 既存\n- 索引を確かめる\n",
-    `${proposal.title}\n\n${proposal.body}\n\nLesson: L\n`,
+    [
+      `🐛 fix: [STRUCTURAL] ${proposal.title}`,
+      "",
+      proposal.body,
+      "",
+      "背景:",
+      "- 検索を足す設計では索引を確かめる",
+      "  当てはまる場面: 検索を足すとき",
+      "",
+      "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "",
+      "Co-Authored-By: Claude <noreply@anthropic.com>",
+    ].join("\n"),
   ]);
   expect(f.git.branchHead(f.home, row!.branch!)).toBe(row!.headCommit);
   expect(sessions.calls.map((call) => call.purpose)).toEqual([
@@ -945,6 +987,8 @@ it("改善案を作る基準を見直す必要があるときは基準を直す�
     change: true,
     title: "基準を直す",
     body: "却下の理由を反映する。",
+    commitType: "fix",
+    changeType: "structural",
     edits: [
       {
         path: "docs/improvement-criteria.md",
@@ -968,15 +1012,32 @@ it("改善案を作る基準を見直す必要があるときは基準を直す�
     projectId: criteria.projectId,
     repositoryPath: criteria.repositoryPath,
     state: criteria.state,
+    commitType: criteria.commitType,
+    changeType: criteria.changeType,
     judgments: criteria.judgments?.map((judgment) => judgment.reason),
   }).toEqual({
     target: "app",
     projectId: null,
     repositoryPath: appRepository(),
     state: "open",
+    commitType: "fix",
+    changeType: "structural",
     judgments: ["規則が重なる"],
   });
   expect(itemsOf(criteria.id).map((entry) => entry.path)).toEqual(["docs/improvement-criteria.md"]);
+  const expectedCriteriaMessage = [
+    "🐛 fix: [STRUCTURAL] 基準を直す",
+    "",
+    "却下の理由を反映する。",
+    "",
+    "背景:",
+    "- 却下の理由 (設計の規約に索引の確認を足す): 規則が重なる",
+    "",
+    "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+    "",
+    "Co-Authored-By: Claude <noreply@anthropic.com>",
+  ].join("\n");
+  expect(f.git.commits.get(criteria.headCommit!)!.message).toBe(expectedCriteriaMessage);
   expect(eventSummary(criteria.id)).toEqual([
     { kind: "created", path: null, detail: null, count: null, failures: null },
   ]);
@@ -994,6 +1055,12 @@ it("改善案を作る基準を見直す必要があるときは基準を直す�
     (f.git.calls.filter((call) => call.method === "improvement.pushBranch").at(-1)?.args[2] as
       | string
       | undefined) ?? null;
+  const mergePullRequest = vi.fn<ImprovementGitHub["mergePullRequest"]>(async () => {
+    merged = true;
+    const head = pushedHead();
+    if (head) f.git.pushCommit(appRepository(), "main", head);
+    return ok(undefined);
+  });
   github.impl = {
     ...defaultGithub().impl,
     openPullRequest: vi.fn(async () => ok(null)),
@@ -1007,12 +1074,7 @@ it("改善案を作る基準を見直す必要があるときは基準を直す�
         mergeCommit: merged ? "merge-commit-sha" : null,
       }),
     ),
-    mergePullRequest: vi.fn(async () => {
-      merged = true;
-      const head = pushedHead();
-      if (head) f.git.pushCommit(appRepository(), "main", head);
-      return ok(undefined);
-    }),
+    mergePullRequest,
     mergedPullRequest: vi.fn(async () => ok(null)),
   };
   const criteriaItem = itemsOf(criteria.id)[0]!;
@@ -1027,6 +1089,10 @@ it("改善案を作る基準を見直す必要があるときは基準を直す�
   await f.runner.improvements.idle();
   const after = rows().find((row) => row.id === criteria.id)!;
   expect([after.state, after.appliedCommit]).toEqual(["applied", "merge-commit-sha"]);
+  expect(mergePullRequest.mock.calls[0]![1]).toMatchObject({
+    subject: "🐛 fix: [STRUCTURAL] 基準を直す",
+    body: expectedCriteriaMessage.split("\n\n").slice(1).join("\n\n"),
+  });
   expect([
     f.git.branchHead(appRepository(), criteria.branch!),
     f.git.remoteBranches(appRepository()).includes(criteria.branch!),
@@ -1125,6 +1191,8 @@ it("改善案を作る基準を見直すときは、作業場所の基準の全�
     change: true,
     title: "基準を直す",
     body: "却下の理由を反映する。",
+    commitType: "docs",
+    changeType: "behavioral",
     edits: [
       {
         path: "docs/improvement-criteria.md",
@@ -1171,6 +1239,8 @@ it("基準を見直す edits が今の基準のファイルにちょうど 1 回
     change: true,
     title: "基準を直す",
     body: "却下の理由を反映する。",
+    commitType: "docs",
+    changeType: "behavioral",
     edits: [
       {
         path: "docs/improvement-criteria.md",
@@ -1274,6 +1344,21 @@ it("反映の途中で既定ブランチが進んだときは、差分が同じ�
     "# 規約\n- 既存\n- 索引を確かめる\n",
     "別\n",
   ]);
+  expect(pushed.message).toBe(
+    [
+      `📝 docs: [BEHAVIORAL] ${proposal.title}`,
+      "",
+      proposal.body,
+      "",
+      "背景:",
+      "- 検索を足す設計では索引を確かめる",
+      "  当てはまる場面: 検索を足すとき",
+      "",
+      "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "",
+      "Co-Authored-By: Claude <noreply@anthropic.com>",
+    ].join("\n"),
+  );
 });
 
 it("当て直した差分が読んでいたものと変わるときは、反映せずに改善案と変更の単位を未判定に戻し、AI のコメントを足す", async () => {
@@ -1726,6 +1811,11 @@ it("反映に失敗したときの AI との会話は、差分を直すと変更
   await round();
   const [row] = rows();
   const item = itemsOf(row!.id)[0]!;
+  f.db
+    .update(improvements)
+    .set({ commitType: "fix", changeType: "structural" })
+    .where(eq(improvements.id, row!.id))
+    .run();
   await adoptItem(item.id);
   f.git.failNext("improvement.push", "! [rejected] non-fast-forward");
   await applyItems([{ itemId: item.id }]);
@@ -1752,8 +1842,8 @@ it("反映に失敗したときの AI との会話は、差分を直すと変更
                       new: "# 規約\n- 既存\n- 索引を確かめる\n- 失敗を直した\n",
                     },
                   ],
-                  title: null,
-                  body: null,
+                  title: "失敗を直した題",
+                  body: "失敗を直した本文",
                   loosensVerification: false,
                   justification: null,
                 }
@@ -1785,6 +1875,29 @@ it("反映に失敗したときの AI との会話は、差分を直すと変更
     null,
   ]);
   expect(afterRow.headCommit).not.toBe(row!.headCommit);
+  expect([afterRow.title, afterRow.body, afterRow.commitType, afterRow.changeType]).toEqual([
+    "失敗を直した題",
+    "失敗を直した本文",
+    "fix",
+    "structural",
+  ]);
+  expect(f.git.commits.get(afterRow.headCommit!)!.message).toBe(
+    [
+      "🐛 fix: [STRUCTURAL] 失敗を直した題",
+      "",
+      "失敗を直した本文",
+      "",
+      "背景:",
+      "- 検索を足す設計では索引を確かめる",
+      "  当てはまる場面: 検索を足すとき",
+      "",
+      "直した理由: 直して提案しなおしました",
+      "",
+      "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "",
+      "Co-Authored-By: Claude <noreply@anthropic.com>",
+    ].join("\n"),
+  );
   expect(
     f.db
       .select()
@@ -2283,7 +2396,7 @@ it("反映の要求は、採用していない改善案や diffHash の違う改
 it("改善案を採用して反映すると、変更の単位をすべてまとめて反映し、改善案のブランチを消す", async () => {
   prepare();
   const base = f.git.remoteHeadOf(f.home, "main")!;
-  const head = f.git.commitObject(base, "改善", {
+  const head = f.git.commitObject(base, commitRuleMessage("改善"), {
     "docs/rule.md": "# 規約\n- 既存\n- 索引を確かめる\n",
     "guide.md": "G2\n",
   });
@@ -2382,10 +2495,17 @@ it("既存の open な改善案に教訓を attach すると、題と本文と�
       createdAt: 5,
     })
     .run();
+  f.db
+    .update(improvementItems)
+    .set({ error: "前の注意" })
+    .where(eq(improvementItems.id, existingItem!.id))
+    .run();
   lesson("M");
   const attached = {
     title: "設計の規約に索引と再起動を足す",
     body: "2 件をまとめた本文",
+    commitType: "fix",
+    changeType: "structural",
     loosensVerification: false,
     justification: null,
     edits: [
@@ -2409,15 +2529,17 @@ it("既存の open な改善案に教訓を attach すると、題と本文と�
   await f.runner.lessons.idle();
   expect(rows().map((row) => row.id)).toEqual([existing!.id]);
   const row = rows()[0]!;
-  expect([row.title, row.body, row.state, row.appliedCommit]).toEqual([
-    attached.title,
-    attached.body,
-    "open",
-    null,
-  ]);
+  expect([
+    row.title,
+    row.body,
+    row.commitType,
+    row.changeType,
+    row.state,
+    row.appliedCommit,
+  ]).toEqual([attached.title, attached.body, "fix", "structural", "open", null]);
   expect(row.headCommit).not.toBe(existing!.headCommit);
-  expect(itemsOf(row.id).map((item) => [item.id, item.path])).toEqual([
-    [existingItem!.id, "docs/rule.md"],
+  expect(itemsOf(row.id).map((item) => [item.id, item.path, item.error])).toEqual([
+    [existingItem!.id, "docs/rule.md", null],
   ]);
   expect(
     f.db
@@ -2436,7 +2558,23 @@ it("既存の open な改善案に教訓を attach すると、題と本文と�
       .map((link) => link.lessonId)
       .sort(),
   ).toEqual(["L", "M"]);
-  expect(f.git.commits.get(row.headCommit!)!.message).toContain("Lesson: M\n");
+  expect(f.git.commits.get(row.headCommit!)!.message).toBe(
+    [
+      `🐛 fix: [STRUCTURAL] ${attached.title}`,
+      "",
+      attached.body,
+      "",
+      "背景:",
+      "- 検索を足す設計では索引を確かめる",
+      "  当てはまる場面: 検索を足すとき",
+      "- 検索を足す設計では索引を確かめる",
+      "  当てはまる場面: 検索を足すとき",
+      "",
+      "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "",
+      "Co-Authored-By: Claude <noreply@anthropic.com>",
+    ].join("\n"),
+  );
   expect(eventSummary(existing!.id)).toEqual([
     { kind: "created", path: null, detail: null, count: 1, failures: null },
     { kind: "lessons_added", path: null, detail: null, count: 1, failures: null },
@@ -3013,7 +3151,8 @@ it("基準を直す案の反映で CI が失敗したときは失敗の理由を
         exit_code: 0,
       },
       {
-        match: "^pr merge 12 --squash --match-head-commit [0-9a-f]+$",
+        match:
+          "^pr merge 12 --squash --match-head-commit [0-9a-f]+ --subject 📝 docs: \\[BEHAVIORAL\\] 基準を直す --body 本文",
         stdout: "",
         stderr: mergeFail ? "cannot merge\nmore" : "",
         exit_code: mergeFail ? 1 : 0,
@@ -3071,7 +3210,162 @@ it("基準を直す案の反映で CI が失敗したときは失敗の理由を
       "本文",
     ],
   ]);
-  expect(ghCalls.filter((args) => args[1] === "merge")).toHaveLength(2);
+  const mergeCalls = ghCalls.filter((args) => args[1] === "merge");
+  expect(mergeCalls).toHaveLength(2);
+  expect(mergeCalls[0]).toEqual([
+    "pr",
+    "merge",
+    "12",
+    "--squash",
+    "--match-head-commit",
+    expect.any(String),
+    "--subject",
+    "📝 docs: [BEHAVIORAL] 基準を直す",
+    "--body",
+    [
+      "本文",
+      "",
+      "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "",
+      "Co-Authored-By: Claude <noreply@anthropic.com>",
+    ].join("\n"),
+  ]);
+});
+
+it("基準を直す案の反映の当て直しで衝突を AI が直したときは、ブランチのコミットと merge の本文に直した理由が入る", async () => {
+  const appRepo = appRepository();
+  f.git.commit(appRepo, "基準を短くする", {
+    "docs/improvement-criteria.md": "# 基準\n- 既存\n",
+  });
+  f.git.addRemote(appRepo);
+  const base = f.git.remoteHeadOf(appRepo, "main")!;
+  const head = f.git.commitObject(base, "基準を直す", {
+    "docs/improvement-criteria.md": "# 基準\n- 既存\n- 直した\n",
+  });
+  f.git.branch(appRepo, "mantra/improve-crit", head);
+  f.db
+    .insert(improvements)
+    .values({
+      id: "crit",
+      source: "criteria",
+      target: "app",
+      projectId: null,
+      repositoryPath: appRepo,
+      defaultBranch: "main",
+      branch: "mantra/improve-crit",
+      baseCommit: base,
+      headCommit: head,
+      title: "基準を直す",
+      body: "本文",
+      commitType: "docs",
+      changeType: "behavioral",
+      loosensVerification: false,
+      justification: null,
+      judgments: [],
+      state: "open",
+      rejectReason: null,
+      appliedCommit: null,
+      appliedAt: null,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+  f.db
+    .insert(improvementItems)
+    .values({
+      id: "crit-item",
+      improvementId: "crit",
+      path: "docs/improvement-criteria.md",
+      replyingSince: null,
+      conflictResolved: false,
+      error: null,
+      session: null,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+  f.git.commitOnRemote(appRepo, "main", "同じ行", {
+    "docs/improvement-criteria.md": "# 基準\n- 既存\n- 別\n",
+  });
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_reapply_edits")
+      return ok(
+        completion(
+          JSON.stringify({
+            comment: "当て直した",
+            loosensVerification: false,
+            justification: null,
+            edits: [
+              {
+                path: "docs/improvement-criteria.md",
+                op: "replace",
+                old: `# 基準\n- 既存\n<<<<<<< ours\n- 別\n=======\n- 直した\n>>>>>>> theirs\n`,
+                new: "# 基準\n- 既存\n- 別\n- 直した\n",
+              },
+            ],
+          }),
+        ),
+      );
+    return previous(params);
+  });
+  let merged = false;
+  const pushedHead = () =>
+    (f.git.calls.filter((call) => call.method === "improvement.pushBranch").at(-1)?.args[2] as
+      | string
+      | undefined) ?? head;
+  const mergePullRequest = vi.fn<ImprovementGitHub["mergePullRequest"]>(async () => {
+    merged = true;
+    const sha = pushedHead();
+    if (sha) f.git.pushCommit(appRepo, "main", sha);
+    return ok(undefined);
+  });
+  github.impl = {
+    ...defaultGithub().impl,
+    openPullRequest: vi.fn(async () => ok(null)),
+    createPullRequest: vi.fn(async () =>
+      ok({ number: 13, url: "https://github.com/o/app/pull/13" }),
+    ),
+    viewPullRequest: vi.fn(async () =>
+      ok({
+        state: merged ? ("merged" as const) : ("open" as const),
+        headRefOid: pushedHead(),
+        checks: "passed" as const,
+        failedChecks: [],
+        mergeCommit: merged ? "merge-sha" : null,
+      }),
+    ),
+    mergePullRequest,
+    mergedPullRequest: vi.fn(async () => ok(null)),
+  };
+  await adoptItem("crit-item");
+  await applyItems([{ itemId: "crit-item" }]);
+  await f.runner.improvements.idle();
+  expect([rows()[0]!.state, rows()[0]!.appliedCommit]).toEqual(["applied", "merge-sha"]);
+  expect(f.git.commits.get(pushedHead()!)!.message).toBe(
+    [
+      "📝 docs: [BEHAVIORAL] 基準を直す",
+      "",
+      "本文",
+      "",
+      "直した理由: 当て直した",
+      "",
+      "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "",
+      "Co-Authored-By: Claude <noreply@anthropic.com>",
+    ].join("\n"),
+  );
+  expect(mergePullRequest.mock.calls[0]![1]).toMatchObject({
+    subject: "📝 docs: [BEHAVIORAL] 基準を直す",
+    body: [
+      "本文",
+      "",
+      "直した理由: 当て直した",
+      "",
+      "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "",
+      "Co-Authored-By: Claude <noreply@anthropic.com>",
+    ].join("\n"),
+  });
 });
 
 it("失敗を AI と直す会話には、失敗の理由・採用した変更の差分と変更背景・伏せた git の出力・スレッドの履歴を渡し、次のメッセージでは保存したセッションを再開する", async () => {
@@ -3185,12 +3479,12 @@ it("1 回の反映の失敗に複数の改善案の変更があるとき、直�
   });
   f.git.addRemote(f.home);
   const base = f.git.remoteHeadOf(f.home, "main")!;
-  const head1 = f.git.commitObject(base, "改善1", {
+  const head1 = f.git.commitObject(base, commitRuleMessage("改善1"), {
     "docs/rule.md": "# 規約\n- 既存\n- 一つ目\n",
     "docs/three.md": "U2\n",
   });
   f.git.branch(f.home, "mantra/improve-1", head1);
-  const head2 = f.git.commitObject(base, "改善2", { "docs/two.md": "T2\n" });
+  const head2 = f.git.commitObject(base, commitRuleMessage("改善2"), { "docs/two.md": "T2\n" });
   f.git.branch(f.home, "mantra/improve-2", head2);
   setting("improvement_state", {
     lastStartedAt: null,
@@ -5677,6 +5971,8 @@ it("回のできごととして、作った改善案・足した改善案・除�
   const attachedProposal = {
     title: "A を足す案",
     body: "A を足す本文",
+    commitType: "docs",
+    changeType: "behavioral",
     loosensVerification: false,
     justification: null,
     edits: [
@@ -5691,6 +5987,8 @@ it("回のできごととして、作った改善案・足した改善案・除�
   const newProposal = {
     title: "L の案",
     body: "L の本文",
+    commitType: "docs",
+    changeType: "behavioral",
     loosensVerification: false,
     justification: null,
     edits: [{ path: "docs/new.md", op: "create", content: "L\n" }],
@@ -5875,6 +6173,8 @@ it("基準を見直して変えないときと変えるときの回のできご�
                   change: true,
                   title: "基準を直す",
                   body: "却下の理由を反映する。",
+                  commitType: "docs",
+                  changeType: "behavioral",
                   edits: [
                     {
                       path: "docs/improvement-criteria.md",
@@ -5994,6 +6294,21 @@ it("ランナーは 5 分おきに既定ブランチの先端を確かめ、進�
     { kind: "created", path: null, detail: null, count: 1, failures: null },
   ]);
   expect(f.git.branchHead(f.home, row!.branch!)).toBe(after.headCommit);
+  expect(f.git.commits.get(after.headCommit!)!.message).toBe(
+    [
+      `📝 docs: [BEHAVIORAL] ${proposal.title}`,
+      "",
+      proposal.body,
+      "",
+      "背景:",
+      "- 検索を足す設計では索引を確かめる",
+      "  当てはまる場面: 検索を足すとき",
+      "",
+      "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "",
+      "Co-Authored-By: Claude <noreply@anthropic.com>",
+    ].join("\n"),
+  );
 });
 
 it("載せ替えで衝突したファイルは AI に直させ、差分が変わった変更の単位だけ conflict_resolved を真にして open に戻し、採用を取り消す", async () => {
@@ -6052,6 +6367,23 @@ it("載せ替えで衝突したファイルは AI に直させ、差分が変わ
     { kind: "created", path: null, detail: null, count: 1, failures: null },
     { kind: "unadopted", path: null, detail: null, count: null, failures: null },
   ]);
+  expect(f.git.commits.get(after.headCommit!)!.message).toBe(
+    [
+      `📝 docs: [BEHAVIORAL] ${proposal.title}`,
+      "",
+      proposal.body,
+      "",
+      "背景:",
+      "- 検索を足す設計では索引を確かめる",
+      "  当てはまる場面: 検索を足すとき",
+      "",
+      "直した理由: 衝突した箇所を直した",
+      "",
+      "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "",
+      "Co-Authored-By: Claude <noreply@anthropic.com>",
+    ].join("\n"),
+  );
 });
 
 it("載せ替えで衝突を AI が直したときは、差分が変わった変更の単位だけ conflict_resolved と注意とコメントを付け、変わっていない変更の単位には付けない", async () => {
@@ -6064,6 +6396,8 @@ it("載せ替えで衝突を AI が直したときは、差分が変わった変
           JSON.stringify({
             title: "二つのファイルを直す",
             body: "本文",
+            commitType: "docs",
+            changeType: "behavioral",
             loosensVerification: false,
             justification: null,
             edits: [
@@ -6127,6 +6461,23 @@ it("載せ替えで衝突を AI が直したときは、差分が変わった変
   expect(eventSummary(row!.id).filter((event) => event.kind === "conflict_resolved")).toEqual([
     { kind: "conflict_resolved", path: "docs/rule.md", detail: null, count: null, failures: null },
   ]);
+  expect(f.git.commits.get(after.headCommit!)!.message).toBe(
+    [
+      "📝 docs: [BEHAVIORAL] 二つのファイルを直す",
+      "",
+      "本文",
+      "",
+      "背景:",
+      "- 検索を足す設計では索引を確かめる",
+      "  当てはまる場面: 検索を足すとき",
+      "",
+      "直した理由: 衝突した箇所を直した",
+      "",
+      "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "",
+      "Co-Authored-By: Claude <noreply@anthropic.com>",
+    ].join("\n"),
+  );
 });
 
 it("載せ替えで衝突しない検証ファイルの削除が残るときは、AI が緩めないと申告しても全体の新しい差分で判定し直し、根拠を求めてから保存する", async () => {
@@ -6817,6 +7168,23 @@ it("反映の当て直しで衝突したファイルを AI が直しても差分
   expect(f.db.select().from(improvementComments).all()).toEqual([]);
   const pushed = f.git.commits.get(f.git.remoteHeadOf(f.home, "main")!)!;
   expect(pushed.files["docs/rule.md"]).toBe("# 規約\n- 既存\n- 別\n- 索引を確かめる\n");
+  expect(pushed.message).toBe(
+    [
+      `📝 docs: [BEHAVIORAL] ${proposal.title}`,
+      "",
+      proposal.body,
+      "",
+      "背景:",
+      "- 検索を足す設計では索引を確かめる",
+      "  当てはまる場面: 検索を足すとき",
+      "",
+      "直した理由: 当て直した",
+      "",
+      "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "",
+      "Co-Authored-By: Claude <noreply@anthropic.com>",
+    ].join("\n"),
+  );
   expect(eventSummary(row!.id)).toEqual([
     { kind: "adopted", path: null, detail: null, count: null, failures: null },
     { kind: "apply_started", path: null, detail: null, count: 1, failures: null },
@@ -6828,11 +7196,11 @@ it("反映の当て直しで衝突したファイルを AI が直しても差分
 it("同じリポジトリの採用した改善案を 1 つのコミット列にまとめて 1 回だけ push する", async () => {
   prepare();
   const base = f.git.remoteHeadOf(f.home, "main")!;
-  const head1 = f.git.commitObject(base, "改善1", {
+  const head1 = f.git.commitObject(base, commitRuleMessage("改善1"), {
     "docs/rule.md": "# 規約\n- 既存\n- 一つ目\n",
   });
   f.git.branch(f.home, "mantra/improve-1", head1);
-  const head2 = f.git.commitObject(base, "改善2", { "docs/two.md": "T2\n" });
+  const head2 = f.git.commitObject(base, commitRuleMessage("改善2"), { "docs/two.md": "T2\n" });
   f.git.branch(f.home, "mantra/improve-2", head2);
   setting("improvement_state", {
     lastStartedAt: null,
@@ -6912,11 +7280,11 @@ it("同じリポジトリの採用した改善案を 1 つのコミット列に�
 it("列の組み立てで衝突して差分が変わった改善案だけ open に戻し、残りの改善案は反映する", async () => {
   prepare();
   const base = f.git.remoteHeadOf(f.home, "main")!;
-  const head1 = f.git.commitObject(base, "改善1", {
+  const head1 = f.git.commitObject(base, commitRuleMessage("改善1"), {
     "docs/rule.md": "# 規約\n- 既存\n- 一つ目\n",
   });
   f.git.branch(f.home, "mantra/improve-1", head1);
-  const head2 = f.git.commitObject(base, "改善2", { "docs/two.md": "T2\n" });
+  const head2 = f.git.commitObject(base, commitRuleMessage("改善2"), { "docs/two.md": "T2\n" });
   f.git.branch(f.home, "mantra/improve-2", head2);
   f.git.commitOnRemote(f.home, "main", "同じ行", {
     "docs/rule.md": "# 規約\n- 既存\n- 別\n",
@@ -7034,11 +7402,11 @@ it("push を拒まれ続けて既定ブランチの先頭が 3 回とも動い�
 it("反映の回で 1 つの改善案を反映して既定ブランチが進んだときも、同じリポジトリの残りの未反映の改善案を載せ替える", async () => {
   prepare();
   const base = f.git.remoteHeadOf(f.home, "main")!;
-  const head1 = f.git.commitObject(base, "改善1", {
+  const head1 = f.git.commitObject(base, commitRuleMessage("改善1"), {
     "docs/rule.md": "# 規約\n- 既存\n- 一つ目\n",
   });
   f.git.branch(f.home, "mantra/improve-1", head1);
-  const head2 = f.git.commitObject(base, "改善2", { "docs/two.md": "T2\n" });
+  const head2 = f.git.commitObject(base, commitRuleMessage("改善2"), { "docs/two.md": "T2\n" });
   f.git.branch(f.home, "mantra/improve-2", head2);
   setting("improvement_state", {
     lastStartedAt: null,
@@ -7159,6 +7527,8 @@ it("画面が返す diffHash は、内容が ++ / -- で始まる行を含む差
           JSON.stringify({
             title: "SQL の注記を直す",
             body: "本文",
+            commitType: "docs",
+            changeType: "behavioral",
             loosensVerification: false,
             justification: null,
             edits: [
@@ -7294,7 +7664,7 @@ it("基準を直す案の反映で当て直した結果差分が変わったと�
     "docs/improvement-criteria.md": "# 基準\n- 既存\n- 直した\n",
   });
   f.git.branch(appRepo, "mantra/improve-crit", criteriaHead);
-  const appHead = f.git.commitObject(base, "アプリを直す", {
+  const appHead = f.git.commitObject(base, commitRuleMessage("アプリを直す"), {
     "docs/rule.md": "# 規約\n- 既存\n- 索引を確かめる\n",
   });
   f.git.branch(appRepo, "mantra/improve-app", appHead);
@@ -7573,6 +7943,8 @@ it("変えるファイルの予約は同じリポジトリなら直す先が違�
   const sharedProposal = {
     title: "同じファイルを直す",
     body: "同じファイルを直す本文",
+    commitType: "docs",
+    changeType: "behavioral",
     loosensVerification: false,
     justification: null,
     edits: [
@@ -7611,12 +7983,12 @@ it("採用した改善案が複数のリポジトリにまたがるときは、�
     .values({ workspaceId: "w", id: "q", name: "別の確認", path: other, defaultBranch: "main" })
     .run();
   const firstBase = f.git.remoteHeadOf(f.home, "main")!;
-  const firstHead = f.git.commitObject(firstBase, "改善1", {
+  const firstHead = f.git.commitObject(firstBase, commitRuleMessage("改善1"), {
     "docs/rule.md": "# 規約\n- 既存\n- 一つ目\n",
   });
   f.git.branch(f.home, "mantra/improve-1", firstHead);
   const secondBase = f.git.remoteHeadOf(other, "main")!;
-  const secondHead = f.git.commitObject(secondBase, "改善2", {
+  const secondHead = f.git.commitObject(secondBase, commitRuleMessage("改善2"), {
     "docs/rule.md": "# 規約\n- 既存\n- 二つ目\n",
   });
   f.git.branch(other, "mantra/improve-2", secondHead);
@@ -8775,4 +9147,153 @@ it("（US-089）失敗した反映の回も閉じられ、失敗を AI と直す
     .where(eq(improvementApplyRuns.id, run.id))
     .get()!;
   expect([closed.state, closed.closedAt, closed.replyingSince]).toEqual(["failed", closedAt, null]);
+});
+
+it("教訓が 2 件以上ある改善案のコミットの背景には、すべての教訓の文と当てはまる場面を作った時刻の古い順に並べる", async () => {
+  prepare();
+  lesson("L", "project", "先の教訓");
+  lesson("M", "project", "後の教訓");
+  f.db.update(lessons).set({ createdAt: 20 }).where(eq(lessons.id, "L")).run();
+  f.db.update(lessons).set({ createdAt: 10 }).where(eq(lessons.id, "M")).run();
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_group")
+      return ok(completion(JSON.stringify([{ op: "create", lessons: ["L", "M"] }])));
+    return previous(params);
+  });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  const [row] = rows();
+  expect(f.git.commits.get(row!.headCommit!)!.message).toBe(
+    [
+      `📝 docs: [BEHAVIORAL] ${proposal.title}`,
+      "",
+      proposal.body,
+      "",
+      "背景:",
+      "- 後の教訓",
+      "  当てはまる場面: 検索を足すとき",
+      "- 先の教訓",
+      "  当てはまる場面: 検索を足すとき",
+      "",
+      "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "",
+      "Co-Authored-By: Claude <noreply@anthropic.com>",
+    ].join("\n"),
+  );
+});
+
+it("直した理由は、変更の単位のファイルの順に重複なく並べ、コメントへの返信の文を含める", async () => {
+  const { row, items } = await twoFileImprovement();
+  const byPath = new Map(items.map((item) => [item.path, item]));
+  f.db
+    .update(improvements)
+    .set({ commitType: "feat", changeType: "structural" })
+    .where(eq(improvements.id, row.id))
+    .run();
+  f.db
+    .update(improvementItems)
+    .set({ error: "先の注意" })
+    .where(eq(improvementItems.id, byPath.get("docs/notes.md")!.id))
+    .run();
+  f.db
+    .update(improvementItems)
+    .set({ error: "後の注意" })
+    .where(eq(improvementItems.id, byPath.get("docs/rule.md")!.id))
+    .run();
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_comment_reply")
+      return ok(
+        completion(
+          JSON.stringify({
+            reply: "返信の注意",
+            edits: [
+              {
+                path: "docs/rule.md",
+                op: "replace",
+                old: "# 規約\n- 既存\n- 索引を確かめる\n",
+                new: "# 規約\n- 既存\n- 索引を確かめる\n- 足した\n",
+              },
+            ],
+            title: "新しい題",
+            body: "新しい本文",
+            loosensVerification: false,
+            justification: null,
+          }),
+        ),
+      );
+    return previous(params);
+  });
+  const item = byPath.get("docs/rule.md")!;
+  await respond(`/improvement-items/${item.id}/comments`, { body: "直して" });
+  await f.runner.improvements.idle();
+  const after = rows().find((entry) => entry.id === row.id)!;
+  expect([after.title, after.body, after.commitType, after.changeType]).toEqual([
+    "新しい題",
+    "新しい本文",
+    "feat",
+    "structural",
+  ]);
+  expect(f.git.commits.get(after.headCommit!)!.message).toBe(
+    [
+      "✨ feat: [STRUCTURAL] 新しい題",
+      "",
+      "新しい本文",
+      "",
+      "背景:",
+      "- 検索を足す設計では索引を確かめる",
+      "  当てはまる場面: 検索を足すとき",
+      "",
+      "直した理由: 先の注意",
+      "後の注意",
+      "返信の注意",
+      "",
+      "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "",
+      "Co-Authored-By: Claude <noreply@anthropic.com>",
+    ].join("\n"),
+  );
+});
+
+it("反映のときに head_commit のメッセージが移行前の形なら、同じ差分のコミットを新しい形のメッセージで作り直す", async () => {
+  prepare();
+  lesson("L");
+  const base = f.git.remoteHeadOf(f.home, "main")!;
+  const oldHead = f.git.commitObject(base, "移行前の形", {
+    "docs/rule.md": "# 規約\n- 既存\n- 索引を確かめる\n",
+  });
+  f.git.branch(f.home, "mantra/improve-old", oldHead);
+  const seeded = insertImprovementRow({
+    id: "old",
+    repositoryPath: f.home,
+    branch: "mantra/improve-old",
+    baseCommit: base,
+    headCommit: oldHead,
+    state: "adopted",
+    path: "docs/rule.md",
+    lessonId: "L",
+  });
+  await applyItems([{ itemId: seeded.itemId }]);
+  await f.runner.improvements.idle();
+  const after = rows().find((row) => row.id === "old")!;
+  expect(after.state).toBe("applied");
+  expect(after.appliedCommit).not.toBe(oldHead);
+  expect(f.git.remoteHeadOf(f.home, "main")).toBe(after.appliedCommit);
+  const recreated = f.git.commits.get(after.appliedCommit!)!;
+  expect([recreated.parents, recreated.files["docs/rule.md"], recreated.message]).toEqual([
+    [base],
+    "# 規約\n- 既存\n- 索引を確かめる\n",
+    [
+      "📝 docs: [BEHAVIORAL] 改善案 old",
+      "",
+      "本文",
+      "",
+      "背景:",
+      "- 検索を足す設計では索引を確かめる",
+      "  当てはまる場面: 検索を足すとき",
+      "",
+      "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+      "",
+      "Co-Authored-By: Claude <noreply@anthropic.com>",
+    ].join("\n"),
+  ]);
 });

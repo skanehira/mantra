@@ -9,7 +9,6 @@ import { redactLessonText } from "../../../../shared/api/lessons";
 import type { ImprovementGit } from "../domain/improvement-git-port";
 import {
   checkFailureReply,
-  commitMessage,
   failureReplyPrompt,
   failureReplyResumePrompt,
   latestDeveloperMessage,
@@ -27,6 +26,7 @@ import {
 import { diffPaths } from "../../../../shared/improvements/diff-hash";
 import {
   diffItemPaths,
+  improvementCommitMessage,
   improvementLessons,
   itemBackground,
   otherPendingFiles,
@@ -483,11 +483,10 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
           const result = await git.commit(
             target.workspacePath,
             new Map([...value.changes!].map(([path, change]) => [path, change.after])),
-            commitMessage(
-              title ?? target.improvement.title,
-              body ?? target.improvement.body,
-              repo.lessonIds(target.improvement.id),
-            ),
+            improvementCommitMessage(repo, target.improvement, [value.reply], {
+              ...(title !== null ? { title } : {}),
+              ...(body !== null ? { body } : {}),
+            }),
           );
           if (result.isErr()) {
             await failureMessage(runId, threadId, result.error.message);

@@ -165,15 +165,28 @@ describe("改善案の gh の口", () => {
     });
   });
 
-  it("PR を squash で merge し、先頭のコミットを照合する", async () => {
+  it("PR を squash で merge し、先頭のコミットを照合して subject と body を渡す", async () => {
     const gh = new ScriptedGh({ responses: [], fallback: response("") });
     const result = await createImprovementGitHub(gh).mergePullRequest("/repo", {
       pr: { number: 9, url: "https://github.com/o/r/pull/9" },
       head: "abc123",
+      subject: "📝 docs: [BEHAVIORAL] 題",
+      body: "本文",
     });
     expect(result.isOk()).toBe(true);
     expect(gh.calls[0]).toEqual({
-      args: ["pr", "merge", "9", "--squash", "--match-head-commit", "abc123"],
+      args: [
+        "pr",
+        "merge",
+        "9",
+        "--squash",
+        "--match-head-commit",
+        "abc123",
+        "--subject",
+        "📝 docs: [BEHAVIORAL] 題",
+        "--body",
+        "本文",
+      ],
       cwd: "/repo",
     });
   });
@@ -238,6 +251,8 @@ describe("改善案の gh の口", () => {
     const merge = await createImprovementGitHub(failed).mergePullRequest("/repo", {
       pr: { number: 9, url: "https://github.com/o/r/pull/9" },
       head: "abc123",
+      subject: "📝 docs: [BEHAVIORAL] 題",
+      body: "本文",
     });
     expect(merge.isErr() && merge.error).toEqual({ message: "cannot merge" });
     const broken = new ScriptedGh({ responses: [], fallback: response("not json") });

@@ -4,7 +4,6 @@ import type { ImprovementGit } from "../domain/improvement-git-port";
 import type { ImprovementGitHub } from "../domain/improvement-github-port";
 import {
   checkReapply,
-  commitMessage,
   editableRange,
   loosensByFullChanges,
   overlappingPaths,
@@ -23,6 +22,7 @@ import {
 } from "../../../../shared/improvements/diff-hash";
 import {
   diffItemPaths,
+  improvementCommitMessage,
   improvementLessons,
   itemBackground,
   itemEditPaths,
@@ -109,7 +109,6 @@ export function createImprovementRebase(deps: ImprovementRebaseDependencies) {
     if (!repositoryPath || !branch || !baseCommit || !headCommit)
       return err({ reason: "改善案のブランチがありません。" });
     const oldDiff = (await git.diff(repositoryPath, baseCommit, headCommit)).unwrapOr("");
-    const lessonIds = repo.lessonIds(improvement.id);
     const lessons = improvementLessons(repo, improvement.id);
     const targetPaths = itemEditPaths(improvement, repo.settings(), parsePaths);
     const personalPaths = parsePaths(repo.settings().personalPaths);
@@ -121,7 +120,7 @@ export function createImprovementRebase(deps: ImprovementRebaseDependencies) {
       targetPaths,
     );
     const readable = readableRange(improvement.target, personalPaths);
-    const message = commitMessage(improvement.title, improvement.body, lessonIds);
+    const message = improvementCommitMessage(repo, improvement);
     const result = await workspace.withWorkspace<RebaseOutcome, RebaseFailure>(
       repositoryPath,
       `rebase-${id()}`,
@@ -271,7 +270,7 @@ export function createImprovementRebase(deps: ImprovementRebaseDependencies) {
           const committed = await git.commit(
             ws,
             new Map([...outcome.changes].map(([path, change]) => [path, change.after])),
-            message,
+            improvementCommitMessage(repo, improvement, [outcome.comment]),
           );
           if (committed.isErr()) return err({ reason: committed.error.message });
           newHead = committed.value;

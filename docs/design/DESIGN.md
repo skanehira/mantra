@@ -251,7 +251,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `lesson_failures` | `conversation_id`、`failures`、`gave_up_at`、`last_kind`、`last_detail`、`last_stop_reason`、`last_output_tokens`、`last_text_length`、`last_attempts`、`last_duration_ms`、`last_seq`、`last_failed_at` | 教訓を拾う処理に失敗した会話。会話ごとに 1 行。`failures` は続けて失敗した回数、`gave_up_at` は自動で拾うのをやめた時刻、`last_seq` は列から取り出したときに決めた読む範囲の最後の記録番号、`last_*` は最後の失敗の診断である。AI が返した本文と値は入れない (`features/lessons.md`「失敗の記録と再試行」) |
 | `lesson_candidates` | `id`、`conversation_id`、`project_id`、`conversation_started_at`、`conversation_title`、`seq_from`、`seq_to`、`occurred_at`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`flagged`、`urgency`、`note`、`agent`、`lesson_id`、`discard_reason`、`created_at` | 拾う AI が出した教訓の候補。`lesson_id` はまとめた先の教訓で、まだまとめていなければ空。`agent` は根拠の範囲の番の終わりから写した JSON。`project_id`・`conversation_started_at`・`conversation_title` は、会話が削除されても根拠を読めるように、保存のときに会話から写す。`project_id` で教訓のプロジェクトを決める (`features/lessons.md`「拾う AI」) |
 | `lessons` | `id`、`project_id`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`strength`、`applied_at`、`dismissed_at`、`merged_into`、`created_at`、`updated_at` | 教訓。`merged_into` は、改善案を作る AI が重複と除外して根拠を移した先の教訓。`updated_at` は候補を寄せたときと文を直したときに更新する。状態は保存せず、根拠と改善案の記録から求める (`features/lessons.md`「教訓の状態と、改善案の対象」) |
-| `improvements` | `id`、`source`、`target`、`project_id`、`repository_path`、`default_branch`、`branch`、`base_commit`、`head_commit`、`title`、`body`、`loosens_verification`、`justification`、`judgments`、`state`、`reject_reason`、`applied_commit`、`applied_at`、`created_at`、`updated_at` | 改善案 (変更セット)。`source` は `lessons` (教訓から作った案) / `criteria` (改善案を作る基準を直す案)、`judgments` は基準を直す案がもとにした判断の記録の JSON、`state` は改善案ごとに持つ `open` / `adopted` / `applying` / `applied` / `rejected`、`reject_reason` は開発者が却下した理由の文 (`features/improvements.md`「改善案の持ち方と状態」) |
+| `improvements` | `id`、`source`、`target`、`project_id`、`repository_path`、`default_branch`、`branch`、`base_commit`、`head_commit`、`title`、`body`、`commit_type`、`change_type`、`loosens_verification`、`justification`、`judgments`、`state`、`reject_reason`、`applied_commit`、`applied_at`、`created_at`、`updated_at` | 改善案 (変更セット)。`source` は `lessons` (教訓から作った案) / `criteria` (改善案を作る基準を直す案)、`commit_type` はコミットの type (`feat` / `fix` / `docs` / `style` / `refactor` / `test` / `chore` / `perf`)、`change_type` は変更タイプ (`behavioral` は動作を変える、`structural` は変えない)、`judgments` は基準を直す案がもとにした判断の記録の JSON、`state` は改善案ごとに持つ `open` / `adopted` / `applying` / `applied` / `rejected`、`reject_reason` は開発者が却下した理由の文 (`features/improvements.md`「改善案の持ち方と状態」) |
 | `improvement_items` | `id`、`improvement_id`、`path`、`replying_since`、`conflict_resolved`、`error`、`session`、`created_at`、`updated_at` | 変更の単位 (画面のコメント 1 つ)。改善案の差分のファイル 1 つ分。`conflict_resolved` はコンフリクトを自動で直して提案しなおした印。`session` はコメントのスレッドの AI のセッションの JSON (`id`・`agent`・`apiProvider`・`model`・`criteriaTip`・`headCommit`。`model` は `init` で届いた実際のモデル) (`features/improvements.md`「改善案の持ち方と状態」) |
 | `improvement_lessons` | `improvement_id`、`lesson_id` | 改善案と教訓の対応。1 件の教訓が複数の改善案に結びつくことがある (`features/improvements.md`「改善案の持ち方と状態」) |
 | `improvement_comments` | `id`、`item_id`、`author`、`body`、`quote`、`changed_diff`、`failed`、`created_at` | 変更の単位ごとのコメントのスレッド。`author` は `developer` / `ai`、`quote` はコメントの引用 (JSON: `source` (`diff` / `file` / `background`)、`path`、`start`、`end`、`lines`。`path`・`start`・`end` は `diff` と `file` のときだけ持ち、`background` では `lines` だけを持つ。無ければ空)、`changed_diff` は AI が差分を変えたか、`failed` は AI の返信の失敗か (`features/improvements.md`「コメントと AI の返信」) |
@@ -437,6 +437,14 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 1. `improvement_apply_runs` に `closed_at` (整数、既定 null) の列を足す
 
 - 保存済みの反映の回は閉じていないものとして読む (`closed_at` が null)
+
+### 改善案のコミットの type と変更タイプを足す移行
+
+この移行は、改善案のコミットのメッセージをハーネスのコミットルールに合わせるため、改善案にコミットの type と変更タイプの列を足す。`vp run prod` を起動し直す更新で当てる (`features/operations.md`「更新」)。
+
+1. `improvements` に `commit_type` (text、既定 `docs`) と `change_type` (text、既定 `behavioral`) の列を足す
+
+- 保存済みの改善案は `commit_type` が `docs`、`change_type` が `behavioral` として読む。作り直しや当て直しでコミットを作り直すときは、この値からメッセージを作る。反映のときにコミットをそのまま使う場合も、メッセージが旧い形なら作り直す (「反映の手順」)
 
 ### トランザクション境界
 

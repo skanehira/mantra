@@ -1,7 +1,11 @@
-import { changeBackground } from "../../../../shared/improvements/background";
+import { changeBackground, commitBackground } from "../../../../shared/improvements/background";
 import type { ImprovementGit } from "../domain/improvement-git-port";
 import {
+  commitMessage,
+  commitParts,
+  commitReasons,
   editablePath,
+  type CommitMessageInput,
   type ImprovementRepository,
   type ImprovementRow,
 } from "../domain/improvements";
@@ -48,6 +52,55 @@ export function itemBackground(
     loosensVerification: improvement.loosensVerification,
     justification: improvement.justification,
   });
+}
+
+export function improvementCommitInput(
+  repo: ImprovementRepository,
+  improvement: ImprovementRow,
+  extraReasons: readonly string[] = [],
+  overrides: { title?: string; body?: string } = {},
+): CommitMessageInput {
+  const lessons = improvementLessons(repo, improvement.id);
+  const background = commitBackground({
+    source: improvement.source,
+    lessons: lessons.map((lesson) => ({
+      id: lesson.id,
+      statement: lesson.statement,
+      appliesWhen: lesson.appliesWhen,
+      createdAt: lesson.createdAt,
+    })),
+    judgments: (improvement.judgments ?? []).map((judgment) => ({
+      title: judgment.title,
+      reason: judgment.reason,
+    })),
+  });
+  const reasons = commitReasons(repo.items(improvement.id), extraReasons);
+  return {
+    title: overrides.title ?? improvement.title,
+    body: overrides.body ?? improvement.body,
+    commitType: improvement.commitType,
+    changeType: improvement.changeType,
+    background: background === "" ? null : background,
+    reasons,
+  };
+}
+
+export function improvementCommitMessage(
+  repo: ImprovementRepository,
+  improvement: ImprovementRow,
+  extraReasons: readonly string[] = [],
+  overrides: { title?: string; body?: string } = {},
+): string {
+  return commitMessage(improvementCommitInput(repo, improvement, extraReasons, overrides));
+}
+
+export function improvementCommitParts(
+  repo: ImprovementRepository,
+  improvement: ImprovementRow,
+  extraReasons: readonly string[] = [],
+  overrides: { title?: string; body?: string } = {},
+): { subject: string; body: string } {
+  return commitParts(improvementCommitInput(repo, improvement, extraReasons, overrides));
 }
 
 export function otherPendingFiles(

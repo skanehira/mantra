@@ -841,6 +841,12 @@ export class FakeGit {
           const sha = this.resolve(tree.repository, commit);
           return sha ? (this.commits.get(sha)?.files[path] ?? null) : null;
         },
+        commitMessage: async (workspace, commit) => {
+          const repository = this.repositoryAt(workspace);
+          if (!repository) return null;
+          const sha = this.resolve(repository, commit);
+          return sha ? (this.commits.get(sha)?.message ?? null) : null;
+        },
         commit: async (workspace, changes, message) =>
           ok(this.commit(workspace, message, Object.fromEntries(changes))),
         amend: async (workspace) => {

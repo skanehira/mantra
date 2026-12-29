@@ -187,7 +187,9 @@ it("改善案は、既定ブランチの先端から作った作業場所のフ�
     ["docs/new.md", "新しい\n"],
     ["old.md", null],
   ]);
-  const head = (await port.commit(workspace, changes, "題\n\n本文\n\nLesson: L\n"))._unsafeUnwrap();
+  const head = (
+    await port.commit(workspace, changes, "📝 docs: [BEHAVIORAL] 題\n\n本文\n")
+  )._unsafeUnwrap();
   (await port.updateBranch(repo, "mantra/improve-x", head))._unsafeUnwrap();
   await port.removeWorkspace(repo, workspace);
   expect([
@@ -196,7 +198,7 @@ it("改善案は、既定ブランチの先端から作った作業場所のフ�
     git(repo, "show", `${head}:a.md`),
     git(repo, "rev-parse", "mantra/improve-x"),
     git(repo, "worktree", "list", "--porcelain").includes(workspace),
-  ]).toEqual(["題\n\n本文\n\nLesson: L", "a.md\ndocs/new.md", "一\n二", head, false]);
+  ]).toEqual(["📝 docs: [BEHAVIORAL] 題\n\n本文", "a.md\ndocs/new.md", "一\n二", head, false]);
 });
 
 async function workspaceOf(repo: string) {
@@ -436,13 +438,14 @@ it("本物の git で、衝突しない rebase は tip を親にしたコミッ�
     workspace: cleanWorkspace,
     baseCommit: base,
     headCommit: head,
-    message: "改善\n",
+    message: "改善の題\n\n本文\n",
   });
   const cleanValue = clean._unsafeUnwrap();
   expect(cleanValue.conflicts).toEqual([]);
   expect(cleanValue.commit).not.toBeNull();
   expect(git(repo, "rev-parse", `${cleanValue.commit}^`)).toBe(cleanTip);
   expect(git(repo, "show", `${cleanValue.commit}:a.md`)).toBe("一\n二\n三\n四");
+  expect(git(repo, "show", "-s", "--format=%B", cleanValue.commit!)).toBe("改善の題\n\n本文");
   await port.removeWorkspace(repo, cleanWorkspace);
 
   const conflictTip = commitFile(repo, "a.md", "一\n二\n三\n別\n");
@@ -493,6 +496,21 @@ it("本物の git の差分で、内容が ++ / -- で始まる行を含んで�
   const files = await createDiffGit(createGitCli()).diff(repo, base, head);
   expect(files).not.toBeNull();
   expect(diffHashFromDiffText(text)).toBe(diffHashFromDiffFiles(files!));
+});
+
+it("本物の git で、commitMessage は指定コミットのメッセージを末尾の改行を除いて返し、無いコミットは null を返す", async () => {
+  const repo = repository("message-repo");
+  const head = commitFile(repo, "a.md", "一\n二\n三\n四\n");
+  const port = improvementGit();
+  const workspace = join(root, "state", "ws-message");
+  (
+    await port.addWorkspace({ repositoryPath: repo, path: workspace, commit: head })
+  )._unsafeUnwrap();
+  expect(await port.commitMessage(workspace, head)).toBe("a.md 一\n二\n三\n四");
+  expect(
+    await port.commitMessage(workspace, "0000000000000000000000000000000000000000"),
+  ).toBeNull();
+  await port.removeWorkspace(repo, workspace);
 });
 
 it("本物の git で、readFileAt は指定コミットのファイル内容を返し、パスやコミットが無ければ null を返す", async () => {

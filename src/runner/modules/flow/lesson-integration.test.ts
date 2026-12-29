@@ -168,6 +168,8 @@ const fullGroup = <T>(item: T) => Array.from({ length: groupSize }, () => item);
 const proposal = {
   title: "設計の規約に索引を足す",
   body: "索引の確認を足す",
+  commitType: "fix",
+  changeType: "structural",
   loosensVerification: false,
   justification: null,
   edits: [{ path: "docs/rule.md", op: "create", content: "索引を確かめる\n" }],
@@ -796,6 +798,7 @@ it("（US-089）手動の回に拾う会話の件数を指定すると、件数�
   expect(groupPrompts[0]).not.toContain('"id":"L"');
   const created = f.db.select().from(improvements).all();
   expect(created).toHaveLength(1);
+  expect([created[0]!.commitType, created[0]!.changeType]).toEqual(["fix", "structural"]);
   expect(f.db.select().from(improvementLessons).all()).toEqual([
     { improvementId: created[0]!.id, lessonId: newLesson.id },
   ]);

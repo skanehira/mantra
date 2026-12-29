@@ -12,6 +12,19 @@ export const improvementKinds = z.enum(["add", "enforce", "strengthen", "praise"
 export type ImprovementKind = z.infer<typeof improvementKinds>;
 export const improvementSkipReasons = z.enum(["duplicate", "project_specific", "rule_exists"]);
 export type ImprovementSkipReason = z.infer<typeof improvementSkipReasons>;
+export const commitTypes = z.enum([
+  "feat",
+  "fix",
+  "docs",
+  "style",
+  "refactor",
+  "test",
+  "chore",
+  "perf",
+]);
+export type CommitType = z.infer<typeof commitTypes>;
+export const changeTypes = z.enum(["behavioral", "structural"]);
+export type ChangeType = z.infer<typeof changeTypes>;
 export const commentAuthors = z.enum(["developer", "ai"]);
 export type CommentAuthor = z.infer<typeof commentAuthors>;
 export const applyRunStates = z.enum(["applying", "done", "failed"]);
@@ -61,6 +74,8 @@ const messageText = z
 export const improvementProposalSchema = z.strictObject({
   title: titleText,
   body: bodyText,
+  commitType: commitTypes,
+  changeType: changeTypes,
   loosensVerification: z.boolean(),
   justification: z.string().trim().min(1).nullable(),
   edits: z.array(improvementEditSchema).min(1),
@@ -134,6 +149,8 @@ export const criteriaOutcomeSchema = z.union([
     change: z.literal(true),
     title: titleText,
     body: bodyText,
+    commitType: commitTypes,
+    changeType: changeTypes,
     edits: z.array(improvementEditSchema).min(1),
   }),
 ]);

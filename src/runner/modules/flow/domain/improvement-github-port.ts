@@ -29,7 +29,7 @@ export interface ImprovementGitHub {
   ): Promise<Result<ImprovementPullRequestView, ImprovementGitHubError>>;
   mergePullRequest(
     repositoryPath: string,
-    input: { pr: ImprovementPullRequest; head: string },
+    input: { pr: ImprovementPullRequest; head: string; subject: string; body: string },
   ): Promise<Result<void, ImprovementGitHubError>>;
   closePullRequest(
     repositoryPath: string,

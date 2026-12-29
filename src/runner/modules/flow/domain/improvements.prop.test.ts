@@ -2,7 +2,9 @@ import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
 import {
   applyEdits,
+  commitMessage,
   hasFlaggedEvidence,
+  isCommitRuleMessage,
   overlappingPaths,
   validateGrouping,
   type GroupingLesson,
@@ -116,5 +118,36 @@ test.prop([fc.uniqueArray(segment, { maxLength: 5 }), fc.uniqueArray(segment, { 
     const saved = overlap.length === 0 ? [...pending, right] : pending;
     const files = saved.flat();
     expect(new Set(files).size).toBe(files.length);
+  },
+);
+
+const commitTypes = ["feat", "fix", "docs", "style", "refactor", "test", "chore", "perf"] as const;
+const changeTypes = ["behavioral", "structural"] as const;
+
+test.prop([
+  fc.constantFrom(...commitTypes),
+  fc.constantFrom(...changeTypes),
+  fc.string({ minLength: 1, maxLength: 30 }),
+  fc.string({ maxLength: 50 }),
+  fc.option(fc.string({ minLength: 1, maxLength: 30 }), { nil: null }),
+  fc.array(fc.string({ minLength: 1, maxLength: 20 }), { maxLength: 4 }),
+])(
+  "作ったコミットのメッセージは新しい形の判定を通り、本文と背景と直した理由を含む",
+  (commitType, changeType, title, body, background, reasons) => {
+    const message = commitMessage({
+      title,
+      body,
+      commitType,
+      changeType,
+      background,
+      reasons,
+    });
+    expect(isCommitRuleMessage(message)).toBe(true);
+    expect(message).toContain(
+      `[${changeType === "behavioral" ? "BEHAVIORAL" : "STRUCTURAL"}] ${title}`,
+    );
+    expect(message).toContain(body);
+    if (background !== null) expect(message).toContain(`背景:\n${background}`);
+    if (reasons.length > 0) expect(message).toContain(`直した理由: ${reasons.join("\n")}`);
   },
 );

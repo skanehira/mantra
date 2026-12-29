@@ -10,13 +10,20 @@ import { diffHashFromDiffText, diffTextLines } from "../../../../shared/improvem
 import type { ImprovementGit } from "../domain/improvement-git-port";
 import type { ImprovementGitHub, ImprovementPullRequest } from "../domain/improvement-github-port";
 import {
+  isCommitRuleMessage,
   strengthOf,
   type ImprovementItemRow,
   type ImprovementRepository,
   type ImprovementRow,
 } from "../domain/improvements";
-import { diffItemPaths, filterItemPaths } from "./improvement-context";
+import {
+  diffItemPaths,
+  filterItemPaths,
+  improvementCommitMessage,
+  improvementCommitParts,
+} from "./improvement-context";
 import type { ImprovementOperationError } from "./improvement-items";
+import { improvementWorkspace } from "./improvement-workspace";
 import {
   createLandedChecker,
   fastForwardClone,
@@ -40,6 +47,7 @@ export type ApplyDependencies = {
   applyChanged: () => void;
   inspect: (diff: string) => Promise<Result<void, string>>;
   log: (message: string, error?: unknown) => void;
+  state: string;
   appRepository: string;
   sleep: (milliseconds: number) => Promise<void>;
 };
@@ -93,6 +101,12 @@ type RepositoryOutcome = {
 
 export function createImprovementApply(deps: ApplyDependencies) {
   const { repo, git, github, queue, id } = deps;
+  const workspace = improvementWorkspace({
+    git,
+    state: deps.state,
+    id,
+    appRepository: deps.appRepository,
+  });
   let activeRun: string | null = null;
   const landedDeps: ImprovementLandedDependencies = {
     repo,
@@ -249,6 +263,30 @@ export function createImprovementApply(deps: ApplyDependencies) {
       .flatMap((row) => row.files);
   }
 
+  async function recreateCommitWithMessage(
+    improvement: ImprovementRow,
+    parent: string,
+    oldHead: string,
+  ): Promise<Result<string, string>> {
+    const repositoryPath = improvement.repositoryPath;
+    if (!repositoryPath) return err("改善案のブランチがありません。");
+    const changed = await git.changedPaths(repositoryPath, parent, oldHead);
+    if (changed.isErr()) return err(changed.error.message);
+    const message = improvementCommitMessage(repo, improvement);
+    return workspace.withWorkspace<string, string>(
+      repositoryPath,
+      `recreate-${id()}`,
+      parent,
+      async (ws) => {
+        const changes = new Map<string, string | null>();
+        for (const path of changed.value)
+          changes.set(path, await git.readFileAt(ws, oldHead, path));
+        const committed = await git.commit(ws, changes, message);
+        return committed.isErr() ? err(committed.error.message) : ok(committed.value);
+      },
+    );
+  }
+
   type CriteriaOutcome =
     | { kind: "applied" }
     | { kind: "excluded" }
@@ -298,6 +336,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
     let newHead = improvement.headCommit;
     let loosensVerification = improvement.loosensVerification;
     let justification = improvement.justification;
+    let rebaseComment: string | null = null;
     if (tip !== improvement.baseCommit) {
       const rebased = await deps.rebase.rebaseOnto(improvement, {
         onto: tip,
@@ -313,6 +352,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
       newHead = value.newHead;
       loosensVerification = value.loosensVerification;
       justification = value.justification;
+      rebaseComment = value.comment;
       const updatedBranch = await git.updateBranch(repositoryPath, branch, newHead);
       if (updatedBranch.isErr())
         return {
@@ -348,11 +388,18 @@ export function createImprovementApply(deps: ApplyDependencies) {
           ),
         ],
       };
+    const parts = improvementCommitParts(
+      repo,
+      improvement,
+      rebaseComment === null ? [] : [rebaseComment],
+    );
     const prResult = await applyApp(improvement, {
       repositoryPath,
       defaultBranch,
       branch,
       newHead,
+      subject: parts.subject,
+      body: parts.body,
     });
     if (prResult.isErr())
       return {
@@ -382,9 +429,11 @@ export function createImprovementApply(deps: ApplyDependencies) {
       defaultBranch: string;
       branch: string;
       newHead: string;
+      subject: string;
+      body: string;
     },
   ): Promise<Result<string, string>> {
-    const { repositoryPath, defaultBranch, branch, newHead } = input;
+    const { repositoryPath, defaultBranch, branch, newHead, subject, body } = input;
     let pr: ImprovementPullRequest | null;
     const existing = await github.openPullRequest(repositoryPath, branch);
     if (existing.isErr()) return err(`アプリの PR を作れませんでした: ${existing.error.message}`);
@@ -434,7 +483,12 @@ export function createImprovementApply(deps: ApplyDependencies) {
       if (next.isErr()) return err(`アプリの PR を merge できませんでした: ${next.error.message}`);
       checks = next.value;
     }
-    const merged = await github.mergePullRequest(repositoryPath, { pr, head: newHead });
+    const merged = await github.mergePullRequest(repositoryPath, {
+      pr,
+      head: newHead,
+      subject,
+      body,
+    });
     if (merged.isErr())
       return err(`アプリの PR を merge できませんでした: ${merged.error.message}`);
     const verified = await github.viewPullRequest(repositoryPath, pr);
@@ -560,6 +614,20 @@ export function createImprovementApply(deps: ApplyDependencies) {
           loosensVerification = value.loosensVerification;
           justification = value.justification;
           changedPaths = value.changedPaths;
+        } else {
+          const message = await git.commitMessage(repositoryPath, improvement.headCommit);
+          if (message === null || !isCommitRuleMessage(message)) {
+            const recreated = await recreateCommitWithMessage(
+              improvement,
+              head,
+              improvement.headCommit,
+            );
+            if (recreated.isErr()) {
+              await failOne(improvement, recreated.error);
+              continue;
+            }
+            newHead = recreated.value;
+          }
         }
         if (improvement.target === "harness") {
           if (head === improvement.baseCommit) {

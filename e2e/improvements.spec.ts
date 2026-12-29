@@ -82,7 +82,7 @@ test("（US-089）改善案の画面で改善案ごとに採用・却下を選�
   await expect(page.getByRole("button", { name: "閉じる", exact: true })).toBeVisible();
   await expect.poll(improvements.originHead).not.toBe(base);
   await expect(first).toHaveCount(0);
-  expect(improvements.originSubjects()[0]).toBe(improvementTitle);
+  expect(improvements.originSubjects()[0]).toBe(`📝 docs: [BEHAVIORAL] ${improvementTitle}`);
   expect(improvements.originFile("rule.md")).toBe(ruleChanged.trim());
   await capture(page, "反映すると、反映した改善案が画面から消えて結果が出る");
 });

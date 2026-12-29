@@ -10,7 +10,6 @@ import {
   checkCommentReply,
   commentReplyPrompt,
   commentReplyResumePrompt,
-  commitMessage,
   editableRange,
   latestDeveloperMessage,
   loosensByFullChanges,
@@ -22,6 +21,7 @@ import {
 import { diffPaths } from "../../../../shared/improvements/diff-hash";
 import type { ImprovementItemRow, ImprovementRepository } from "../domain/improvements";
 import {
+  improvementCommitMessage,
   improvementLessons,
   itemBackground,
   itemEditPaths,
@@ -242,7 +242,7 @@ export function createImprovementComments(deps: CommentDependencies) {
             const committed = await git.commit(
               workspacePath,
               new Map([...outcome.changes].map(([path, change]) => [path, change.after])),
-              commitMessage(title, body, repo.lessonIds(improvement.id)),
+              improvementCommitMessage(repo, improvement, [outcome.reply], { title, body }),
             );
             if (committed.isErr()) return err(committed.error.message);
             const newHead = committed.value;

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { err, ok, type Result } from "neverthrow";
+import { commitBackground } from "../../../../shared/improvements/background";
 import type { ImprovementGit } from "../domain/improvement-git-port";
 import type {
   ImprovementGroupAction,
@@ -406,15 +407,28 @@ export function createImprovementProposals(deps: ProposalDependencies) {
         }
         reserve(repoDir.path, draftPaths);
         try {
+          const background = commitBackground({
+            source: "lessons",
+            lessons: allLessons.map((lesson) => ({
+              id: lesson.id,
+              statement: lesson.statement,
+              appliesWhen: lesson.appliesWhen,
+              createdAt: lesson.createdAt,
+            })),
+            judgments: [],
+          });
           const committed = await serializedGit(repoDir.path, () =>
             git.commit(
               workspace,
               new Map([...changes].map(([path, { after }]) => [path, after])),
-              commitMessage(
-                proposal.title,
-                proposal.body,
-                targetLessons.map((lesson) => lesson.id),
-              ),
+              commitMessage({
+                title: proposal.title,
+                body: proposal.body,
+                commitType: proposal.commitType,
+                changeType: proposal.changeType,
+                background: background === "" ? null : background,
+                reasons: [],
+              }),
             ),
           );
           if (committed.isErr()) return err(committed.error.message);
@@ -452,6 +466,8 @@ export function createImprovementProposals(deps: ProposalDependencies) {
               ...attach,
               title: proposal.title,
               body: proposal.body,
+              commitType: proposal.commitType,
+              changeType: proposal.changeType,
               loosensVerification: proposal.loosensVerification,
               justification: proposal.justification,
               baseCommit: tip,
@@ -464,6 +480,8 @@ export function createImprovementProposals(deps: ProposalDependencies) {
               repo.update(attach.id, {
                 title: saved.title,
                 body: saved.body,
+                commitType: saved.commitType,
+                changeType: saved.changeType,
                 loosensVerification: saved.loosensVerification,
                 justification: saved.justification,
                 baseCommit: tip,
@@ -477,6 +495,8 @@ export function createImprovementProposals(deps: ProposalDependencies) {
                 targetLessons.map((lesson) => lesson.id),
               );
               repo.syncItemPaths(attach.id, changedPaths, at, deps.id);
+              for (const item of repo.items(attach.id))
+                repo.updateItem(item.id, { error: null, updatedAt: at });
               repo.addEvent({
                 improvementId: attach.id,
                 at,
@@ -497,6 +517,8 @@ export function createImprovementProposals(deps: ProposalDependencies) {
               headCommit,
               title: proposal.title,
               body: proposal.body,
+              commitType: proposal.commitType,
+              changeType: proposal.changeType,
               loosensVerification: proposal.loosensVerification,
               justification: proposal.justification,
               judgments: null,
@@ -620,8 +642,27 @@ export function createImprovementProposals(deps: ProposalDependencies) {
         const changes = new Map<string, string | null>();
         for (const [path, change] of outcome.changes) changes.set(path, change.after);
         if (changes.size === 0) return err("差分が空です。");
+        const background = commitBackground({
+          source: "criteria",
+          lessons: [],
+          judgments: judgments.map((judgment) => ({
+            title: judgment.title,
+            reason: judgment.reason,
+          })),
+        });
         const committed = await serializedGit(criteria.repository.path, () =>
-          git.commit(workspace, changes, commitMessage(outcome.title, outcome.body, [])),
+          git.commit(
+            workspace,
+            changes,
+            commitMessage({
+              title: outcome.title,
+              body: outcome.body,
+              commitType: outcome.commitType,
+              changeType: outcome.changeType,
+              background: background === "" ? null : background,
+              reasons: [],
+            }),
+          ),
         );
         if (committed.isErr()) return err(committed.error.message);
         return ok({ change: true as const, outcome, headCommit: committed.value });
@@ -659,6 +700,8 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       headCommit,
       title: outcome.title,
       body: outcome.body,
+      commitType: outcome.commitType,
+      changeType: outcome.changeType,
       loosensVerification: false,
       justification: null,
       judgments,

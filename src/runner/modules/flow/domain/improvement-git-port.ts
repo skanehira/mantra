@@ -26,6 +26,7 @@ export interface ImprovementGit {
   ): Promise<Result<void, ImprovementGitError>>;
   readFile(workspace: string, path: string): Promise<string | null>;
   readFileAt(workspace: string, commit: string, path: string): Promise<string | null>;
+  commitMessage(workspace: string, commit: string): Promise<string | null>;
   commit(
     workspace: string,
     changes: ReadonlyMap<string, string | null>,

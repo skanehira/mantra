@@ -6,6 +6,31 @@ export type BackgroundLesson = {
 
 export type BackgroundJudgment = { title: string; reason: string };
 
+export type CommitBackgroundLesson = {
+  id: string;
+  statement: string;
+  appliesWhen: string;
+  createdAt: number;
+};
+
+export function commitBackground(input: {
+  source: "lessons" | "criteria";
+  lessons: readonly CommitBackgroundLesson[];
+  judgments: readonly BackgroundJudgment[];
+}): string {
+  if (input.source === "lessons") {
+    const sorted = [...input.lessons].sort(
+      (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
+    );
+    return sorted
+      .map((lesson) => `- ${lesson.statement}\n  当てはまる場面: ${lesson.appliesWhen}`)
+      .join("\n");
+  }
+  return input.judgments
+    .map((judgment) => `- 却下の理由 (${judgment.title}): ${judgment.reason}`)
+    .join("\n");
+}
+
 export function changeBackground(input: {
   source: "lessons" | "criteria";
   lessons: readonly BackgroundLesson[];

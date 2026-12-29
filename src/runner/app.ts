@@ -670,6 +670,7 @@ export async function startRunnerApp(options: {
       inspect: (diff) => inspectHarnessDiff({ repo: lessonRepo, agent, clock }, diff),
       log: (message, error) =>
         log({ level: "error", component: "runner.improvements", message, error }),
+      state: env.directories.state,
       appRepository,
       sleep,
     });

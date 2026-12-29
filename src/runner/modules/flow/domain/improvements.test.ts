@@ -13,6 +13,7 @@ import {
   commentReplyPrompt,
   commentReplyResumePrompt,
   commitMessage,
+  commitReasons,
   criteriaPrompt,
   editablePath,
   editableRange,
@@ -21,6 +22,7 @@ import {
   failureReplyResumePrompt,
   groupingPrompt,
   historyText,
+  isCommitRuleMessage,
   latestDeveloperMessage,
   loosensByDiffText,
   loosensByFullChanges,
@@ -235,6 +237,8 @@ it("改善案を作る差分の検査は、検証を緩める変更を見つけ�
   const text = JSON.stringify({
     title: "題",
     body: "本文",
+    commitType: "docs",
+    changeType: "behavioral",
     loosensVerification: false,
     justification: null,
     edits: [{ path: "harness/agents/review-impl.md", op: "replace", old: "消す\n", new: "" }],
@@ -244,6 +248,32 @@ it("改善案を作る差分の検査は、検証を緩める変更を見つけ�
   });
   expect(checkProposal(text, 1, context)._unsafeUnwrap()).toMatchObject({
     proposal: { loosensVerification: true, justification: missingJustification },
+  });
+});
+
+it("改善案の出力の commitType か changeType が決められた値でなければ、形の合わない出力として断る", () => {
+  const context = {
+    target: "harness" as const,
+    paths: [],
+    read: () => null,
+  };
+  const valid = {
+    title: "題",
+    body: "本文",
+    commitType: "docs",
+    changeType: "behavioral",
+    loosensVerification: false,
+    justification: null,
+    edits: [{ path: "harness/a.md", op: "create", content: "x" }],
+  };
+  expect(checkProposal(JSON.stringify({ ...valid, commitType: "wip" }), 0, context)).toMatchObject({
+    error: expect.stringContaining("commitType"),
+  });
+  expect(
+    checkProposal(JSON.stringify({ ...valid, changeType: "mixed" }), 0, context),
+  ).toMatchObject({ error: expect.stringContaining("changeType") });
+  expect(checkProposal(JSON.stringify(valid), 0, context)._unsafeUnwrap()).toMatchObject({
+    proposal: { commitType: "docs", changeType: "behavioral" },
   });
 });
 
@@ -310,11 +340,26 @@ it("コメントの返信と当て直しと基準の見直しは、形と対象�
         change: true,
         title: "題",
         body: "本文",
+        commitType: "docs",
+        changeType: "structural",
         edits: [{ path: "docs/improvement-criteria.md", op: "replace", old: "基準", new: "基準2" }],
       }),
       (path) => (path === "docs/improvement-criteria.md" ? "基準\n" : null),
     )._unsafeUnwrap(),
   ).toMatchObject({ change: true, changes: expect.any(Map) });
+  expect(
+    checkCriteriaOutcome(
+      JSON.stringify({
+        change: true,
+        title: "題",
+        body: "本文",
+        commitType: "unknown",
+        changeType: "structural",
+        edits: [{ path: "docs/improvement-criteria.md", op: "replace", old: "基準", new: "基準2" }],
+      }),
+      (path) => (path === "docs/improvement-criteria.md" ? "基準\n" : null),
+    ),
+  ).toMatchObject({ error: expect.stringContaining("基準の見直しの形が合いません") });
   expect(checkCriteriaOutcome('{"change":false}', () => null)._unsafeUnwrap()).toMatchObject({
     change: false,
   });
@@ -379,7 +424,7 @@ it("ハーネスの案は harness/ の下の原本だけを変えられ、codex-
   ).toBe(true);
 });
 
-it("教訓の改善の種類とコミットメッセージ", () => {
+it("教訓の改善の種類", () => {
   expect(improvementKindForLesson({ kind: "praised", ruleStatus: "none", appliedAt: 1 })).toBe(
     "praise",
   );
@@ -389,8 +434,95 @@ it("教訓の改善の種類とコミットメッセージ", () => {
   expect(
     improvementKindForLesson({ kind: "scope", ruleStatus: "not_followed", appliedAt: null }),
   ).toBe("enforce");
-  expect(commitMessage("題", "本文", ["L1", "L2"])).toBe("題\n\n本文\n\nLesson: L1\nLesson: L2\n");
-  expect(commitMessage("題", "本文", [])).toBe("題\n\n本文\n");
+});
+
+const commitAttribution = [
+  "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+  "",
+  "Co-Authored-By: Claude <noreply@anthropic.com>",
+].join("\n");
+
+it.each([
+  ["feat", "✨"],
+  ["fix", "🐛"],
+  ["docs", "📝"],
+  ["style", "🎨"],
+  ["refactor", "♻️"],
+  ["test", "✅"],
+  ["chore", "🔧"],
+  ["perf", "⚡"],
+] as const)(
+  "コミットの subject は commitType %s に絵文字 %s と変更タイプ [BEHAVIORAL] を付ける",
+  (commitType, emoji) => {
+    expect(
+      commitMessage({
+        title: "題",
+        body: "本文",
+        commitType,
+        changeType: "behavioral",
+        background: null,
+        reasons: [],
+      }).split("\n")[0],
+    ).toBe(`${emoji} ${commitType}: [BEHAVIORAL] 題`);
+  },
+);
+
+it("コミットのメッセージは、本文に背景と直した理由と帰属・共著者を付け、教訓の ID の行を付けない", () => {
+  expect(
+    commitMessage({
+      title: "題",
+      body: "本文",
+      commitType: "docs",
+      changeType: "structural",
+      background: "- 教訓の文\n  当てはまる場面: 場面",
+      reasons: ["注意 1", "注意 2"],
+    }),
+  ).toBe(
+    [
+      "📝 docs: [STRUCTURAL] 題",
+      "",
+      "本文",
+      "",
+      "背景:",
+      "- 教訓の文",
+      "  当てはまる場面: 場面",
+      "",
+      "直した理由: 注意 1",
+      "注意 2",
+      "",
+      commitAttribution,
+    ].join("\n"),
+  );
+});
+
+it("直した理由は、変更の単位のファイルの順に並べ、同じ文を 1 回だけにして、AI の返信を足す", () => {
+  expect(
+    commitReasons(
+      [
+        { path: "docs/b.md", error: "後の注意" },
+        { path: "docs/a.md", error: "先の注意" },
+        { path: "docs/c.md", error: "先の注意" },
+        { path: "docs/d.md", error: null },
+        { path: "docs/e.md", error: "  " },
+      ],
+      ["先の注意", "返信"],
+    ),
+  ).toEqual(["先の注意", "後の注意", "返信"]);
+});
+
+it("コミットの形の判定は、新しい subject と末尾の 2 行があり、Lesson: の行が無いときだけ新しい形とみなす", () => {
+  const valid = commitMessage({
+    title: "題",
+    body: "本文",
+    commitType: "docs",
+    changeType: "behavioral",
+    background: null,
+    reasons: [],
+  });
+  expect(isCommitRuleMessage(valid)).toBe(true);
+  expect(isCommitRuleMessage("題\n\n本文\n")).toBe(false);
+  expect(isCommitRuleMessage(`📝 docs: [BEHAVIORAL] 題\n\n本文`)).toBe(false);
+  expect(isCommitRuleMessage(`${valid}\nLesson: L`)).toBe(false);
 });
 
 it("履歴は新しい方から 100 件だけ入れ、超えた古いメッセージは省く", () => {
@@ -463,6 +595,18 @@ it("差分を作る問いは、rule_exists を許すときも duplicate の skip
   );
   expect(editsPrompt(context, workspace, false)).toContain(
     "ファイルは読み取りと検索のツールで調べられる。",
+  );
+  expect(editsPrompt(context, workspace, false)).toContain(
+    '"commitType":"docs","changeType":"behavioral"',
+  );
+  expect(editsPrompt(context, workspace, false)).toContain(
+    "`commitType` は feat・fix・docs・style・refactor・test・chore・perf のどれかとする。`changeType` は動作を変えるなら `behavioral`、変えないなら `structural` とする。",
+  );
+  expect(criteriaPrompt("基準", [], workspace)).toContain(
+    '"commitType":"docs","changeType":"behavioral"',
+  );
+  expect(criteriaPrompt("基準", [], workspace)).toContain(
+    "`commitType` と `changeType` は、改善案を作る AI と同じ決め方",
   );
 });
 

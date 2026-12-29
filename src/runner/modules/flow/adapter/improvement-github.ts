@@ -165,7 +165,7 @@ export function createImprovementGitHub(gh: GhRunner): ImprovementGitHub {
         mergeCommit: parsed.data.mergeCommit?.oid ?? null,
       });
     },
-    async mergePullRequest(repositoryPath, { pr, head }) {
+    async mergePullRequest(repositoryPath, { pr, head, subject, body }) {
       const result = await run(repositoryPath, [
         "pr",
         "merge",
@@ -173,6 +173,10 @@ export function createImprovementGitHub(gh: GhRunner): ImprovementGitHub {
         "--squash",
         "--match-head-commit",
         head,
+        "--subject",
+        subject,
+        "--body",
+        body,
       ]);
       return result.map(() => undefined);
     },

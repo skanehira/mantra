@@ -9,7 +9,9 @@ import {
   improvementProposalSchema,
   reapplyOutcomeSchema,
   ruleExistsSkipSchema,
+  type ChangeType,
   type CommentReply,
+  type CommitType,
   type CriteriaOutcome,
   type ImprovementEdit,
   type ImprovementEventKind,
@@ -657,7 +659,8 @@ export function editsPrompt(
 ) {
   return [
     "次の形の JSON を 1 つだけ返す:",
-    `{"title":"72 文字まで","body":"何を直すか、なぜか、どの指標がどう変わると期待するかを 3 文まで (1,000 文字まで)","loosensVerification":false,"justification":null,"edits":[{"path":"...","op":"replace","old":"ファイルにちょうど 1 回だけ現れる文字列","new":"..."},{"path":"...","op":"create","content":"..."},{"path":"...","op":"delete"}]}`,
+    `{"title":"72 文字まで","body":"何を直すか、なぜか、どの指標がどう変わると期待するかを 3 文まで (1,000 文字まで)","commitType":"docs","changeType":"behavioral","loosensVerification":false,"justification":null,"edits":[{"path":"...","op":"replace","old":"ファイルにちょうど 1 回だけ現れる文字列","new":"..."},{"path":"...","op":"create","content":"..."},{"path":"...","op":"delete"}]}`,
+    "`commitType` は feat・fix・docs・style・refactor・test・chore・perf のどれかとする。`changeType` は動作を変えるなら `behavioral`、変えないなら `structural` とする。どちらもコミットのメッセージの subject に使う。",
     "レビューの観点・検査・止まる基準を消すか弱めるときは loosensVerification を真にし、justification にその規則が判断を変えていない根拠を書く。",
     ...(allowRuleExists
       ? [
@@ -739,9 +742,79 @@ export function skipReason(skip: ImprovementSkip) {
   return skip.reason;
 }
 
-export function commitMessage(title: string, body: string, lessonIds: readonly string[]) {
-  const lessons = lessonIds.map((id) => `Lesson: ${id}`).join("\n");
-  return lessons ? `${title}\n\n${body}\n\n${lessons}\n` : `${title}\n\n${body}\n`;
+const commitTypeEmojis: Record<CommitType, string> = {
+  feat: "✨",
+  fix: "🐛",
+  docs: "📝",
+  style: "🎨",
+  refactor: "♻️",
+  test: "✅",
+  chore: "🔧",
+  perf: "⚡",
+};
+const commitAttribution = "🤖 Generated with [Claude Code](https://claude.com/claude-code)";
+const commitCoAuthor = "Co-Authored-By: Claude <noreply@anthropic.com>";
+
+export type CommitMessageInput = {
+  title: string;
+  body: string;
+  commitType: CommitType;
+  changeType: ChangeType;
+  background: string | null;
+  reasons: readonly string[];
+};
+
+export function commitSubject(input: {
+  title: string;
+  commitType: CommitType;
+  changeType: ChangeType;
+}): string {
+  const changeType = input.changeType === "behavioral" ? "BEHAVIORAL" : "STRUCTURAL";
+  return `${commitTypeEmojis[input.commitType]} ${input.commitType}: [${changeType}] ${input.title}`;
+}
+
+export function commitReasons(
+  items: readonly { path: string; error: string | null }[],
+  extra: readonly string[] = [],
+): string[] {
+  const ordered = [...items].sort((left, right) =>
+    left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
+  );
+  const seen = new Set<string>();
+  const reasons: string[] = [];
+  for (const reason of [...ordered.map((item) => item.error), ...extra]) {
+    if (reason === null || reason.trim() === "" || seen.has(reason)) continue;
+    seen.add(reason);
+    reasons.push(reason);
+  }
+  return reasons;
+}
+
+export function commitParts(input: CommitMessageInput): { subject: string; body: string } {
+  const sections = [input.body];
+  if (input.background) sections.push(`背景:\n${input.background}`);
+  if (input.reasons.length > 0) sections.push(`直した理由: ${input.reasons.join("\n")}`);
+  sections.push(`${commitAttribution}\n\n${commitCoAuthor}`);
+  return { subject: commitSubject(input), body: sections.join("\n\n") };
+}
+
+export function commitMessage(input: CommitMessageInput): string {
+  const { subject, body } = commitParts(input);
+  return `${subject}\n\n${body}`;
+}
+
+export function isCommitRuleMessage(message: string): boolean {
+  const trimmed = message.replace(/\n+$/, "");
+  const lines = trimmed.split("\n");
+  const subject = lines[0] ?? "";
+  const validSubject = (Object.keys(commitTypeEmojis) as CommitType[]).some((commitType) => {
+    const prefix = `${commitTypeEmojis[commitType]} ${commitType}: `;
+    if (!subject.startsWith(prefix)) return false;
+    return /^\[(?:BEHAVIORAL|STRUCTURAL)\] .+$/.test(subject.slice(prefix.length));
+  });
+  if (!validSubject) return false;
+  if (!trimmed.endsWith(`${commitAttribution}\n\n${commitCoAuthor}`)) return false;
+  return !lines.some((line) => line.startsWith("Lesson:"));
 }
 
 export function truncateCriteria(text: string) {
@@ -1001,7 +1074,8 @@ export function criteriaPrompt(
 ) {
   return [
     '改善案を作る基準を直す必要があるか判定する。直す必要が無ければ {"change":false} を、直すなら次の形の JSON を 1 つだけ返す。',
-    `{"change":true,"title":"<72 文字まで>","body":"<なぜ基準を直すか。1,000 文字まで>","edits":[{"path":"docs/improvement-criteria.md","op":"replace","old":"<元の文字列>","new":"<新しい文字列>"}]}`,
+    `{"change":true,"title":"<72 文字まで>","body":"<なぜ基準を直すか。1,000 文字まで>","commitType":"docs","changeType":"behavioral","edits":[{"path":"docs/improvement-criteria.md","op":"replace","old":"<元の文字列>","new":"<新しい文字列>"}]}`,
+    "`commitType` と `changeType` は、改善案を作る AI と同じ決め方 (`feat`・`fix`・`docs`・`style`・`refactor`・`test`・`chore`・`perf` のどれかと、動作を変えるなら `behavioral`、変えないなら `structural`)",
     "edits の path は docs/improvement-criteria.md だけにする。",
     "いまの基準の文",
     criteria,
@@ -1033,6 +1107,8 @@ export type ImprovementRow = {
   headCommit: string | null;
   title: string;
   body: string;
+  commitType: CommitType;
+  changeType: ChangeType;
   loosensVerification: boolean;
   justification: string | null;
   judgments: ImprovementJudgment[] | null;

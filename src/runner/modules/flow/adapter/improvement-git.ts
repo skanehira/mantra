@@ -171,6 +171,10 @@ export function createImprovementGit(options: {
       const result = await run(workspace, ["show", `${commit}:${path}`]);
       return result.exitCode === 0 ? result.stdout : null;
     },
+    async commitMessage(workspace, commit) {
+      const result = await run(workspace, ["log", "-1", "--format=%B", commit]);
+      return result.exitCode === 0 ? result.stdout.replace(/\n+$/, "") : null;
+    },
     async commit(workspace, changes, message) {
       const writes: [string, string | null][] = [];
       for (const [path, content] of changes) {

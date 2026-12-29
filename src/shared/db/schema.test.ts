@@ -187,6 +187,8 @@ const expectedColumns: Record<string, string[]> = {
     "created_at",
     "updated_at",
     "reject_reason",
+    "commit_type",
+    "change_type",
   ],
   improvement_lessons: ["improvement_id", "lesson_id"],
   improvement_items: [
@@ -848,6 +850,26 @@ it("改善案を改善案単位の状態に移す移行で、変更の単位の�
       .all()
       .map((row) => (row as { name: string }).name);
     expect(columns).not.toEqual(expect.arrayContaining(["state", "reject_reason"]));
+  } finally {
+    sqlite.close();
+  }
+});
+
+it("改善案にコミットの type と変更タイプを足す移行で、保存済みの改善案を docs と behavioral として読む", () => {
+  const sqlite = new Database(":memory:");
+  try {
+    applyMigrations(sqlite, migrations.slice(0, 63))._unsafeUnwrap();
+    sqlite.exec(`
+      INSERT INTO improvements (id, source, target, title, body, loosens_verification, state, created_at, updated_at)
+      VALUES ('i', 'lessons', 'project', '題', '本文', 0, 'open', 1, 1);
+    `);
+    applyMigrations(sqlite, migrations)._unsafeUnwrap();
+    expect(sqlite.prepare("SELECT commit_type FROM improvements WHERE id = 'i'").get()).toEqual({
+      commit_type: "docs",
+    });
+    expect(sqlite.prepare("SELECT change_type FROM improvements WHERE id = 'i'").get()).toEqual({
+      change_type: "behavioral",
+    });
   } finally {
     sqlite.close();
   }

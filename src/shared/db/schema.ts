@@ -7,6 +7,8 @@ import type {
 import type {
   CommentAuthor,
   ImprovementEventKind,
+  ChangeType,
+  CommitType,
   ImprovementFailure,
   ImprovementFailureSessionRecord,
   ImprovementJudgment,
@@ -837,6 +839,8 @@ export const improvements = sqliteTable(
     appliedAt: integer("applied_at"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
+    commitType: text("commit_type").$type<CommitType>().notNull().default("docs"),
+    changeType: text("change_type").$type<ChangeType>().notNull().default("behavioral"),
   },
   (table) => [index("improvements_state_created").on(table.state, table.createdAt)],
 );
