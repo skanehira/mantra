@@ -328,3 +328,14 @@ it("（US-089）教訓を拾う AI の呼び出しのプロンプトには、候
   expect(prompt.split("例\n")[1]!.split("\n直す先の分け方\n")[0]).toBe(example);
   expect(repair.split("例\n")[1]!.split("\n直す先の分け方\n")[0]).toBe(example);
 });
+
+it("（US-089）教訓を拾う AI に渡す直す先の分け方は、ハーネスが mantra 専用であることと、mantra 自身のアプリのツール・機能・規約についての教訓もハーネスに含むことを伝え、「どのプロジェクトでも」を含まない", () => {
+  const prompt = extractionPrompt({ projectName: "在庫", kind: "chat" }, null, []);
+  const repair = extractionRepairPrompt("[]", "0.kind invalid_value");
+  const harness =
+    "harness: 上のどれにも当たらず、ハーネスの規約・スキルを直せば防げる。ハーネスは mantra 専用なので、mantra 自身のアプリのツール・機能・規約についての教訓も、ハーネスの規約・スキルを直せば防げるならここに含む";
+  for (const text of [prompt, repair]) {
+    expect(text).toContain(harness);
+    expect(text).not.toContain("どのプロジェクトでも");
+  }
+});

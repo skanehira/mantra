@@ -187,6 +187,20 @@ export function loosensByDiffText(target: ImprovementTarget, diff: string): bool
 
 export const missingJustification = "(根拠が示されていません)";
 
+const editsShape =
+  '{"path":"...","op":"replace","old":"ファイルにちょうど 1 回だけ現れる文字列","new":"..."}';
+const editsShapeNote = `(作るときは op を "create" にして content を入れ、消すときは op を "delete" にする)`;
+const editsShapeRule = `edits の要素は ${editsShape} の形にする ${editsShapeNote}。`;
+const editsShapeRetry = `edits の要素は ${editsShape} の形にしてください ${editsShapeNote}。`;
+const replyEditsRule = `開発者が差分を直す指示を書いたときだけ edits に編集の配列を入れ、差分を直す指示がないときは edits を null にして返信だけを返す。${editsShapeRule}`;
+const failureReplyEditsRule = `開発者が差分を直す指示を書いたときだけ、採用した変更のファイルに対する edits に編集の配列を入れ、差分を直す指示がないときは edits を null にして返信だけを返す。${editsShapeRule}修正は採用した変更のファイルに対するもので、変える目的を保つ。`;
+function replyShapeError(error: { issues: { path: PropertyKey[]; message: string }[] }) {
+  const base = "返信の形が合いません: " + issues(error);
+  return error.issues.some((issue) => issue.path[0] === "edits")
+    ? `${base} ${editsShapeRetry}`
+    : base;
+}
+
 export type CheckedProposal =
   | { proposal: ImprovementProposal; changes: FileChanges }
   | { skip: ImprovementSkip };
@@ -303,7 +317,7 @@ export function checkCommentReply(
   const parsedJson = parseJson(text, "JSON で返してください。");
   if (parsedJson.isErr()) return err(parsedJson.error);
   const parsed = commentReplySchema.safeParse(parsedJson.value);
-  if (!parsed.success) return err("返信の形が合いません: " + issues(parsed.error));
+  if (!parsed.success) return err(replyShapeError(parsed.error));
   const reply = parsed.data;
   let changes: FileChanges | null = null;
   if (reply.edits !== null) {
@@ -375,7 +389,7 @@ export function checkFailureReply(
   const parsedJson = parseJson(text, "JSON で返してください。");
   if (parsedJson.isErr()) return err(parsedJson.error);
   const parsed = editOutcomeWithReplySchema.safeParse(parsedJson.value);
-  if (!parsed.success) return err("返信の形が合いません: " + issues(parsed.error));
+  if (!parsed.success) return err(replyShapeError(parsed.error));
   const reply = parsed.data;
   let changes: FileChanges | null = null;
   if (reply.edits !== null) {
@@ -801,9 +815,9 @@ export function quotePromptLines(quote: ImprovementQuote): string[] {
 
 export function commentReplyPrompt(context: ReplyContext) {
   return [
-    "開発者のコメントに返信し、必要なら差分を直す。次の形の JSON を 1 つだけ返す。",
+    "開発者のコメントに返信し、次の形の JSON を 1 つだけ返す。",
     `{"reply":"<開発者への返信。1〜2,000 文字>","edits":null,"title":null,"body":null,"loosensVerification":false,"justification":null}`,
-    "直したい点を書かれたときは edits に編集の配列を入れる。返信だけなら edits を null にする。edits があるとき、title と body が文字列なら改善案の題と本文も変える。",
+    `${replyEditsRule}edits があるとき、title と body が文字列なら改善案の題と本文も変える。`,
     "レビューの観点・検査・止まる基準を消すか弱めるときは loosensVerification を真にし、justification にその規則が判断を変えていない根拠を書く。",
     "改善案を作る基準",
     context.criteria,
@@ -832,9 +846,9 @@ export function commentReplyPrompt(context: ReplyContext) {
 
 export function commentReplyResumePrompt(context: ReplyContext, notes: ResumeChangeNotes) {
   return [
-    "開発者のコメントに返信し、必要なら差分を直す。次の形の JSON を 1 つだけ返す。",
+    "開発者のコメントに返信し、次の形の JSON を 1 つだけ返す。",
     `{"reply":"<開発者への返信。1〜2,000 文字>","edits":null,"title":null,"body":null,"loosensVerification":false,"justification":null}`,
-    "直したい点を書かれたときは edits に編集の配列を入れる。返信だけなら edits を null にする。edits があるとき、title と body が文字列なら改善案の題と本文も変える。",
+    `${replyEditsRule}edits があるとき、title と body が文字列なら改善案の題と本文も変える。`,
     "レビューの観点・検査・止まる基準を消すか弱めるときは loosensVerification を真にし、justification にその規則が判断を変えていない根拠を書く。",
     ...(notes.headChanged ? ["前のやりとりから改善案の先頭のコミットが変わりました。"] : []),
     ...(notes.criteriaChanged ? ["改善案を作る基準が変わりました。", context.criteria] : []),
@@ -873,9 +887,9 @@ export type FailureContext = {
 
 export function failureReplyPrompt(context: FailureContext) {
   return [
-    "反映に失敗した理由を調べ、必要なら差分を直す。次の形の JSON を 1 つだけ返す。",
+    "反映に失敗した理由を調べ、次の形の JSON を 1 つだけ返す。",
     `{"reply":"<返信。1〜2,000 文字>","edits":null,"title":null,"body":null,"loosensVerification":false,"justification":null}`,
-    "差分を直すときは、採用した変更のファイルに対する edits を入れる。直す必要が無ければ edits を null にする。",
+    failureReplyEditsRule,
     "改善案を作る基準",
     context.criteria,
     "失敗の一覧",
@@ -904,9 +918,9 @@ export function failureReplyPrompt(context: FailureContext) {
 
 export function failureReplyResumePrompt(context: FailureContext, notes: ResumeChangeNotes) {
   return [
-    "反映に失敗した理由を調べ、必要なら差分を直す。次の形の JSON を 1 つだけ返す。",
+    "反映に失敗した理由を調べ、次の形の JSON を 1 つだけ返す。",
     `{"reply":"<返信。1〜2,000 文字>","edits":null,"title":null,"body":null,"loosensVerification":false,"justification":null}`,
-    "差分を直すときは、採用した変更のファイルに対する edits を入れる。直す必要が無ければ edits を null にする。",
+    failureReplyEditsRule,
     ...(notes.criteriaChanged ? ["改善案を作る基準が変わりました。", context.criteria] : []),
     ...(notes.headChanged ? ["前のやりとりから改善案の先頭のコミットが変わりました。"] : []),
     "失敗の一覧",

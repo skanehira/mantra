@@ -16,7 +16,7 @@
 
 1. 毎日 04:00 の回で、AI が対象の教訓を直す先ごとにまとめ、改善案を作る。教訓は 5 分後の急ぎの回でも対象になる。画面から回をすぐ始められる
 2. 左のツリーの「改善案」に、レビューを待つ件数が出る。開くと、画面の上にまだ消費していない会話の数が出て、反映していない案が改善案ごとのカードで縦に並び、画面の上から「進捗の詳細」「今すぐまとめる」「採用した k 件を反映する」のボタンを使える
-3. 改善案のカードに見出しと変更の背景があり、変更の単位の見出しで差分を開閉する。変更の単位の下でコメントを書くと AI が返信して差分を直す。PC ではファイル全体にも切り替えられる。「採用する」か、理由を書いて「却下する」かを選ぶ
+3. 改善案のカードに見出しと変更の背景があり、変更の単位の見出しで差分を開閉する。変更の単位の下でコメントを書くと AI が返信し、差分を直す指示を書いたときは差分も直す。PC ではファイル全体にも切り替えられる。「採用する」か、理由を書いて「却下する」かを選ぶ
 4. 採用した改善案があると、「採用した k 件を反映する」のボタンを押せる。PC では確認に「はい (y)」と答えると (スマホは確認なしで)、採用した改善案の変更を最新の既定ブランチに当て直して反映する。
    成功すれば、基準を直す案以外は既定ブランチに commit・push し、基準を直す案は PR の CI が通ってから merge する。失敗したら画面の上の「前回の反映」に理由を並べ、もう一度反映するか、AI と話して直す
 5. 却下の理由がたまると、AI が改善案を作る基準のファイルを直す改善案を作る。承認すると基準が変わり、次の改善案から使われる。基準を直す案は PR を作り、CI が通ってから merge する
@@ -26,7 +26,7 @@
 - 改善案は、根拠がそろった教訓を同じ直す先でまとめ、1 つの案で矛盾や重複を解消して作る (BR-134)
 - 改善案は、開発者が採用した改善案の変更だけを、直す先の既定ブランチへ commit・push する (BR-135)
 - 未反映の改善案は、既定ブランチが進んだら最新に載せ替える。反映では同じリポジトリの採用した改善案を 1 つのコミット列にまとめて 1 回で push し、当て直しはまず機械的に行って衝突したファイルだけ AI が直す (BR-150)
-- 変更の単位にコメントを書くと、AI はファイルを読み取り・検索して返信し、必要なら差分を直す。コメントと返信は変更の単位の下に並べる。変更の背景は見出しの下に読み、改善案ごとに 1 回だけ出す。変更の単位ごとにセッションを保つ (BR-149、BR-167、BR-168)
+- 変更の単位にコメントを書くと、AI はファイルを読み取り・検索して返信し、差分を直す指示を書いたときだけ差分を直す。コメントと返信は変更の単位の下に並べる。変更の背景は見出しの下に読み、改善案ごとに 1 回だけ出す。変更の単位ごとにセッションを保つ (BR-149、BR-167、BR-168)
 - 改善案ごとに採用か却下かを選ぶ。却下には理由が要り、判断の記録として基準を直す案に使う (BR-143、BR-151)
 - レビューの観点・検査・止まる基準を消すか弱める変更には、印と根拠を付ける (BR-136)
 - 改善を止めても、件数を入れた手動の回と「作れなかった改善案をやり直す」はできる。件数を入れた回は、その件数の会話だけを扱う (BR-137、BR-171)
@@ -44,7 +44,7 @@
 | 改善案の載せ替え (最新の既定ブランチへの追従) | シーケンス, デシジョンテーブル | 状態機械: 手順は毎回同じで、衝突したファイルだけ AI に直させ、差分が変わったときだけ改善案を `open` に戻す。載せ替えはランナーの列で 1 つずつ行う |
 | 改善案の AI のセッション (読み取りと検索のツール、セッションの保存と再開) | シーケンス, 契約 | 状態機械: どの呼び出しも、セッションを開き、読み取りと検索のツールで調べさせ、最後の JSON を受け取って閉じる。スレッドのセッションは ID を保存し、次のメッセージで再開する |
 | コメントと AI の返信 | シーケンス, デシジョンテーブル | 状態機械: 手順は毎回同じで、失敗したら理由をコメントに残す。スレッドごとに AI のセッションを保ち、次のコメントで再開する。コメントできるかは改善案の状態と返信中かの組で決まる |
-| 反映に失敗したときの AI との会話 | シーケンス | 状態機械: 失敗の一覧と採用した変更・変更背景・スレッドの履歴を渡して、AI が読み取りと検索のツールで調べた返事と差分の修正を返し、失敗の会話に積む。スレッドごとに AI のセッションを保つ |
+| 反映に失敗したときの AI との会話 | シーケンス | 状態機械: 失敗の一覧と採用した変更・変更背景・スレッドの履歴を渡して、AI が読み取りと検索のツールで調べた返事と、差分を直す指示があるときは差分の修正を返し、失敗の会話に積む。スレッドごとに AI のセッションを保つ |
 | 改善案を作る基準の更新 (却下の記録から基準の差分を作る) | シーケンス | 状態機械: 回の手順で 1 回呼び、変えるかどうかを AI の出力と記録の有無で決める |
 | 反映 (採用した改善案をリポジトリごとの 1 つのコミット列にまとめる、最新の既定ブランチへの当て直し、コンフリクトの自動修正、1 回の push とやり直し、基準を直す案の PR と CI と merge) | シーケンス, デシジョンテーブル | 状態機械: 手順は毎回同じで、途中で失敗したら反映の回に理由を書いて終える。どの失敗が失敗になるかは、失敗の種類だけで決まる |
 | ハーネスの差分の検査 | 契約 | シーケンス: ツールを渡さない 1 回の呼び出しで判定だけを受け取る |
@@ -445,8 +445,9 @@ type ImprovementState = {
   - 読めるファイルの範囲 (個人の指示では対象のパスの下だけ。Codex では渡した作業場所の中だけを読むこと)
   - ファイルは読み取りと検索のツールで調べられること
   - ファイルの変更は `edits` で返し、ファイルを直接書き換えないこと
+  - 問いで返させる JSON の形と、`edits` を返す問いの要素の形 (「コメントと AI の返信」の手順 5 の形)
   - 回答は説明やコードブロックを付けず JSON だけを返すこと
-- 出力は、最後の主の AI の発言のテキストブロックを順につないだもの (JSON) だけを使う (発言の区切りは `features/runtime.md`「改善案の AI のセッション」に従う)。形の検査と、編集が当てられるかの検査は今までどおり行う。合わなければ同じセッションで理由を添えて 1 回だけやり直させる。2 回とも合わなければ失敗として扱う
+- 出力は、最後の主の AI の発言のテキストブロックを順につないだもの (JSON) だけを使う (発言の区切りは `features/runtime.md`「改善案の AI のセッション」に従う)。形の検査と、編集が当てられるかの検査は今までどおり行う。合わなければ同じセッションで理由を添えて 1 回だけやり直させる。返信の問いで形が合わないときの理由には、`edits` の要素の形を添える。2 回とも合わなければ失敗として扱う
 - ツールの実行と結果は使わない。アプリの会話の記録とコメントには保存せず、画面にも出さない。AI が使えないツールを呼ぼうとしたとき (Claude Code で編集やコマンド実行のツールを呼ぼうとしたとき、Codex のサンドボックスが書き込みを断ったとき) は、エージェントがツールの失敗を AI に返し、AI はそのまま答えを続ける
 - 1 回の呼び出しの期限は、組分け・差分の作成・基準の見直し・反映の当て直しでは 5 時間、載せ替えとコメントへの返信と失敗を AI と直す会話では 10 分とする。期限は、セッションを開いてから、出力のやり直しを含めて終わるまでで数える。期限を過ぎたら実行を止めて失敗にする。期限切れの失敗の理由の文は、5 時間の呼び出しでは「改善案の処理が 5 時間以内に終わりませんでした。」とする。10 分の呼び出しでは「改善案の処理が 10 分以内に終わりませんでした。」とする。反映の当て直しの失敗の理由は「反映の手順」の失敗の文に従う。出力の形が合わずにやり直すときは、残りの時間で打ち切る。残りが 0 以下のときはやり直さない。セッションの ID は、スレッドのセッション (コメントへの返信と失敗を AI と直す会話) では保存したままにする
 - 利用枠切れ・接続の失敗・実行の失敗は、会話と同じ判定で見分け、今までどおりの失敗の扱いにする。失敗の理由には、AI が返した文を保存せず、種類に応じた決まった文を使う
@@ -531,7 +532,7 @@ type ImprovementState = {
 - 既存の改善案と同じことを防ぐ教訓か、変えるファイルが重なる教訓は、その既存の案が足せるときだけ `attach` する
 - 足せない既存の案 (返信中か採用済み) と同じことを防ぐ教訓は、`skip` の `duplicate` にし、`duplicateOf` にその案の教訓の `id` を書く
 - 新しく作る 2 つの `create` が、同じファイルを変える教訓を分けて持ってはならない
-- 直す先がハーネスか個人の指示で、教訓が 1 つのプロジェクトの事情にしか当てはまらないときは、`skip` の `project_specific` にする
+- 直す先がハーネスか個人の指示で、教訓が 1 つのプロジェクトの事情にしか当てはまらないときは、`skip` の `project_specific` にする。ハーネスは mantra 専用なので、mantra 自身のアプリのツール・機能・規約の事情は 1 つのプロジェクトの事情に含めない
 - 直す先に同じ規則がもうあるかは、ファイルを読んでから「差分と説明を作る」で確かめる。組分けでは扱わない
 - 記録を頼んだ根拠 (`flagged`) を持つ教訓は、`skip` の `project_specific` にしない (`duplicate` にするか、`create` か `attach` にする)
 
@@ -581,7 +582,7 @@ type ImprovementState = {
 | 除外 (`skip`) | 除外する条件 | 教訓への影響 | 確かめる段 |
 | --- | --- | --- | --- |
 | `duplicate` | 足せない既存の案の教訓と同じことを防ぐ | 教訓の根拠をすべて `duplicateOf` の教訓へ移し、`merged_into` に移した先の教訓を書く | 改善案を作る |
-| `project_specific` | 直す先がハーネスか個人の指示で、教訓が 1 つのプロジェクトの事情にしか当てはまらない | 根拠がすべて同じプロジェクトの会話なら、`target` を `project` に、`project_id` をそのプロジェクトにし、`applied_at` を空、`strength` を `none` にする。分かれていれば `dismissed_at` を書く | 改善案を作る |
+| `project_specific` | 直す先がハーネスか個人の指示で、教訓が 1 つのプロジェクトの事情にしか当てはまらない (ハーネスは mantra 専用なので、mantra 自身のアプリのツール・機能・規約の事情は含めない) | 根拠がすべて同じプロジェクトの会話なら、`target` を `project` に、`project_id` をそのプロジェクトにし、`applied_at` を空、`strength` を `none` にする。分かれていれば `dismissed_at` を書く | 改善案を作る |
 | `rule_exists` | 直す先の規則が、すでに組の教訓の内容を満たしていて、直す必要が無い | 組の教訓に `dismissed_at` を書く | 差分を作る |
 
 - 除外した教訓の変更は、関係する行の書き込みと同じトランザクションで行う
@@ -610,7 +611,7 @@ type ImprovementState = {
 
 ### コメントと AI の返信
 
-開発者は変更の単位 (コメント) ごとに AI とやりとりして差分を仕上げる。変更の単位は、改善案の差分のファイル 1 つ分を 1 つのコメントとして持つ (`improvement_items`)。開発者がコメントを書くと、ランナーは保存して AI に返信を頼み、AI の返信と、必要なら差分の更新を同じ変更の単位に記録する。
+開発者は変更の単位 (コメント) ごとに AI とやりとりして差分を仕上げる。変更の単位は、改善案の差分のファイル 1 つ分を 1 つのコメントとして持つ (`improvement_items`)。開発者がコメントを書くと、ランナーは保存して AI に返信を頼み、AI の返信を同じ変更の単位に記録する。差分を直す指示を書いたときは、差分の更新も同じ変更の単位に記録する。
 
 **変更の単位にコメントできるか**:
 
@@ -636,7 +637,7 @@ type ImprovementState = {
 4. ランナーは、変更の単位のスレッドのセッションを用意する (「改善案の AI のセッション」)。保存したセッションがあり、エージェント・接続先・モデルが今の設定と同じなら再開する。無いか違うときは新しいセッションを開く。新しいセッションでは、改善案の題と本文、変更背景、変更の単位の現在の差分、関係する教訓か判断の記録を渡す。あわせて、改善案を作る基準の文、直す先のリポジトリとブランチ、スレッドの履歴 (古い順) と開発者のコメントを渡す。変更背景には、教訓と当てはまる場面、根拠の会話の要点、気を付ける点を書く。`source` が `criteria` の案では、関係する教訓の代わりに判断の記録を渡す
    - 再開するときは、開発者のコメントを渡す。前のやりとりから改善案の先頭のコミットが変わっていれば、そのことを 1 行添える。改善案を作る基準のコミットが変わっていれば、新しい基準の文を添える
    - 開発者のコメントに引用があれば、引用の出どころと位置 (`diff` と `file` ならファイルのパスと行範囲、`background` なら変更の背景)、引用の行を、コメントの本文と別に渡す。AI は引用した行についての質問・指示として読む
-5. AI は、作業場所のファイルを読み取りと検索のツールで調べ、次の JSON を 1 つだけ返す。返信だけなら `edits` を `null` にする
+5. AI は、作業場所のファイルを読み取りと検索のツールで調べ、次の JSON を 1 つだけ返す。差分を直す指示を書かれたときだけ `edits` に編集の配列を入れ、差分を直す指示がないときは `edits` を `null` にする。`edits` の要素は `{"path":"...","op":"replace","old":"ファイルにちょうど 1 回だけ現れる文字列","new":"..."}` の形にする (作るときは `op` を `"create"` にして `content` を入れ、消すときは `op` を `"delete"` にする)
 
 ```json
 {
@@ -649,7 +650,7 @@ type ImprovementState = {
 }
 ```
 
-6. アプリは出力を検査する。形が合わないか、編集が当てられないか、変えてよいファイルの外なら、同じセッションで理由を添えて 1 回だけやり直させる。変えるファイルが同じリポジトリのほかの未反映の案 (状態が `open`・`adopted`・`applying`) と重なるときも、同じく 1 回だけやり直させる。2 回とも合わなければ失敗として扱う
+6. アプリは出力を検査する。形が合わないか、編集が当てられないか、変えてよいファイルの外なら、同じセッションで理由を添えて 1 回だけやり直させる。`edits` の形が合わないときの理由には、要素の形を添える。変えるファイルが同じリポジトリのほかの未反映の案 (状態が `open`・`adopted`・`applying`) と重なるときも、同じく 1 回だけやり直させる。2 回とも合わなければ失敗として扱う
 7. `edits` があるときは、アプリがブランチの先頭に当ててコミットし、`headCommit` を進める。`title` と `body` が文字列なら題と本文も変える (題 72 文字、本文 1,000 文字まで)
    - `source` が `criteria` の案では、`edits` が変えてよいファイルを改善案を作る基準のファイル (`docs/improvement-criteria.md`) だけに限る。ハーネスの案では、`harness/codex-agents/` を除く `harness/` の下のファイルだけに限る。`target` が `app` の教訓から作った案では、`harness/` の下のファイルを変えない
    - 差分を変えたときは「検証を緩める」の判定をやり直し、印と根拠を更新する。改善案の状態は変えない。変更の単位の差分を変えたときは、変更の背景も新しい差分に合わせて更新し、その変更の単位の `conflict_resolved` を偽に戻す
@@ -670,7 +671,7 @@ type ImprovementState = {
 4. ランナーは、失敗のスレッドのセッションを用意する (「改善案の AI のセッション」)。再開の可否と新しいセッションの作成は、コメントへの返信と同じ規則で行う。新しいセッションでは、改善案を作る基準の文、直す先のリポジトリとブランチ、スレッドの履歴 (上限はコメントへの返信と同じ) に加えて、失敗の一覧 (理由、リポジトリ、該当する変更のファイルと行範囲)、採用した変更の差分と変更背景、git の出力 (秘密の値は伏せる)、開発者の文を渡す
    - 回に含まれる改善案の作業場所をそれぞれの先頭のコミットで作り、最初の改善案の作業場所を作業ディレクトリに、ほかを追加のディレクトリとして渡す。最初の失敗の回に含まれた改善案が今の回に無くても、その作業場所を作る
    - 再開するときは、いまの失敗の一覧と開発者の文を渡す。改善案を作る基準のコミットが変わっていれば、新しい基準の文を添える。改善案の先頭のコミットが記録したときと変わっていれば、そのことを 1 行添える
-5. AI は、作業場所のファイルを読み取りと検索のツールで調べ、返信と、必要なら差分の修正 (`edits`) を返す。修正は採用した変更のファイルに対するもので、変える目的を保つ。編集のファイルが同じリポジトリのほかの未反映の案 (状態が `open`・`adopted`・`applying`) と重なるときも、1 回だけやり直させる (理由を添えて同じセッションで行う)
+5. AI は、作業場所のファイルを読み取りと検索のツールで調べ、開発者の文に返信する。開発者が差分を直す指示を書いたときだけ、採用した変更のファイルに対する `edits` を返して差分を直す。差分を直す指示がないときは `edits` を `null` にする。`edits` の要素の形は「コメントと AI の返信」の手順 5 と同じとする。修正は採用した変更のファイルに対するもので、変える目的を保つ。編集のファイルが同じリポジトリのほかの未反映の案 (状態が `open`・`adopted`・`applying`) と重なるときも、1 回だけやり直させる (理由を添えて同じセッションで行う)。`edits` の形が合わないときの理由には、要素の形を添える
 6. 差分を直したときは、その変更の差分とブランチの先頭のコミットを更新し、改善案の状態を `open` に戻して、採用を取り消す (直した差分を読んで、もう一度採用してもらう)。変更背景に AI が直した理由を足し、改善案のできごと (`diff_fixed`。採用を取り消したときは `unadopted` も) とランナーの知らせ `improvement` を出す。コンフリクトを直したのではないので `conflict_resolved` は真にしない
 7. AI のメッセージ (本文は `reply`、`changedDiff` は差分を変えたか) を `improvement_failure_messages` に書き、`id` が `thread_id` と同じ行の `replying_since` を空にし、同じ行の `session` を更新する。ランナーの知らせ `improvement` を出す。`session` には、セッション ID、エージェント、接続先、モデル、基準のコミット、改善案の先頭のコミット (改善案の id とコミットの組) を書く
 8. 「もう一度反映する」で失敗し直したときは、新しい反映の回に前の失敗のスレッドの識別子を引き継ぎ、新しい失敗の内容をスレッドに足して、前のやりとりも踏まえて続けられるようにする (セッションも同じスレッドで続ける)
@@ -969,6 +970,8 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 | --- | --- | --- | --- |
 | 鍵、トークン、パスワードなど認証情報の値 | `credentials_clear` | `credentials_found` | `credentials_unknown` |
 | 個別プロジェクトの名前、顧客名、内部 URL やパス、案件固有の事情や仕様 | `project_clear` | `project_found` | `project_unknown` |
+
+個別プロジェクトとは mantra 以外のプロジェクトを指す。ハーネスは mantra 専用なので (`features/harness.md`「置き場所」)、mantra 自身の名前と、mantra のアプリのツール・機能・規約は個別プロジェクトの情報に含めない。検査の AI への指示は、ハーネスが mantra 専用であることと、この除外を伝え、「複数のプロジェクトで共有するハーネス」という前提を書かない。
 
 `["credentials_clear", "project_clear"]` のときだけ検査を通す。差分が空なら AI を呼ばず、判定不能とする。呼び出しの期限は 5 分とし、呼び直さない。失敗の理由は「反映の手順」の表から選び、差分や AI の応答、検出した値を理由やログに写さない。
 
@@ -1906,6 +1909,15 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | 改善案の画面のまだ消費していない会話の数の遷移の property テスト (状態機械の表の写し) | テスト | `src/front/lib/improvements-unconsumed-state.prop.test.ts` | 作る |
 | 改善案の画面 (PC) とスマホの画面のテスト (まだ消費していない会話の数の表示、0 件、読み込めなかったとき) | テスト | `src/front/pages/improvements/improvements-page.test.tsx`、`src/front/phone/screens/ImprovementScreens.test.tsx` | 足す |
 | 会話を閉じたときと番の終わりを待った会話で、教訓の抽出が成功して候補を保存したとき (候補が 0 件のときも含む) の知らせ `improvement_state` の結合テスト | テスト | `src/runner/modules/flow/lesson-integration.test.ts` | 足す |
+| 返信の問い (コメントへの返信と失敗を AI と直す会話) に `edits` の要素の形と、差分を直す指示を書いたときだけ `edits` を入れる規則を伝え、形が合わないときの理由に要素の形を添える。問いの先頭の文のうち「開発者のコメントに返信し」「反映に失敗した理由を調べ」の語は残し、「必要なら差分を直す」を残さない | ドメイン | `src/runner/modules/flow/domain/improvements.ts` | 足す |
+| ハーネスの差分の検査 (ツールなしの 1 回の呼び出し。システムプロンプトの「複数のプロジェクトで共有するハーネス」を置き換え、ハーネスは mantra 専用であることと、mantra 自身の名前とアプリのツール・機能・規約を個別プロジェクトの情報に含めないことを伝える) | ユースケース | `src/runner/modules/flow/usecase/inspect-harness-diff.ts` | 足す |
+| 改善案を作る基準の文に、ハーネスは mantra 専用なので、mantra 自身のアプリのツール・機能・規約の事情は 1 つのプロジェクトの事情に含めないことを足す | 文書 | `docs/improvement-criteria.md` | 足す |
+| ハーネスの特性の手順書を、ハーネスが mantra 専用であることに合わせる (「どのプロジェクトでも当てはまる」を「mantra のどのプロジェクトにも当てはまる」に言い換え、`project_specific` の規則に mantra 自身のアプリの事情を含めないことを足し、ハーネスのスキルが使う仕組みを mantra の教訓と改善案の仕組みにする) | 文書 | `harness/skills/dev-spec/references/characteristics.md` | 足す |
+| 実装時の照合の規則に、AI に返させる出力の形や対象の前提を文面で伝えるときは、受け取るスキーマと、同じ事柄を述べるほかの問いの文面にも照らす、を足す | 文書 | `harness/guidelines/core/implementation.md` | 足す |
+| 返信の問いの `edits` の要素の形と編集の指示の規則と、形の誤りの理由のテスト (問いに「必要なら差分を直す」を含まないこと) | テスト | `src/runner/modules/flow/domain/improvements.test.ts` | 足す |
+| 改善案を作る基準の文が、ハーネスは mantra 専用なので、mantra 自身のアプリのツール・機能・規約の事情は 1 つのプロジェクトの事情に含めないと伝えることのテスト | テスト | `src/runner/modules/flow/domain/improvements.test.ts` | 足す |
+| 差分検査のシステムプロンプトが、ハーネスは mantra 専用であることと、mantra 自身の名前とアプリのツール・機能・規約を個別プロジェクトの情報に含めないことを伝え、「複数のプロジェクトで共有するハーネス」を含まないことのテスト | テスト | `src/runner/modules/flow/usecase/inspect-harness-diff.test.ts` | 足す |
+| 返信の問いの先頭の文の語 (「開発者のコメントに返信し」「反映に失敗した理由を調べ」) を残し、偽物のセッションの用途の見分けと E2E の台本の一致条件がそのまま合うこと | テスト | `src/test/session-mock.ts`、`e2e/seed-pr-review.mjs` | 足す |
 
 - マイグレーションは DESIGN.md「開発・検証コマンド」のマイグレーションの生成で `src/shared/db/migrations` の下に作る。保存済みの改善案は、`lesson_id` を `improvement_lessons` に写して 1 つの教訓の案として残す。AI が除外した行と作り直し済みの行を先に消してから、残った行の `lesson_id` の値を `improvement_lessons` に写す。保存済みの差分のファイルから変更の単位 (`improvement_items`) を作り、既存のコメントを先頭の変更の単位に移す。`improvements` から `lesson_id`・`kind`・`stage`・`checked`・`revision_note`・`replaced_by`・`regenerating_since`・`reject_category`・`rejected_by`・`strength`・`reject_reason`・`error`・`replying_since` の列を消す。一括反映の API と作り直しの API、一覧のチェックの状態と電話のチェックの表示を消す。教訓の状態の計算・教訓の読み出し・画面のテストと E2E を、新しい形に合わせる。`improvement_items` と `improvement_apply_runs` に `session` (JSON、既定 null) の列を足し、`improvement_apply_runs` に `replying_since` (整数、既定 null) の列を足す
 - 反映の回に閉じた時刻を足すマイグレーションを作る。`improvement_apply_runs` に `closed_at` (整数、既定 null) の列を足す。保存済みの反映の回は閉じていないものとして読む
@@ -1927,7 +1939,7 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 9. **自動で進むこと**: 改善案を作ることは毎日の回・急ぎの回・手動の回・やり直しの回で動く (`features/lessons.md`「回」)。改善を止めているあいだは、毎日の回と急ぎの回を動かさず、改善案の画面から拾う会話の件数を入れて始めた手動の回とやり直しの回だけを動かす。止めていたあいだに閉じた会話は、再開した後の回か、止めているあいだに始めた手動の回で拾う。失敗した回の候補と改善案の作成は自動でやり直さず、開発者が「作れなかった改善案をやり直す」を押したときだけやり直す。既定ブランチが進むと、ランナーが 5 分おきに確かめて未反映の改善案を最新に載せ替える。コメントを書くと、AI のセッションを開いて返信を自動で始める。スレッドのセッションは保存し、次のコメントで再開する。反映を選ぶと、当て直し (機械的な rebase を先に試し、衝突したファイルだけ AI が直す)・コンフリクトの自動修正・検査・1 回の push を自動で行う。基準を直す案では、作業ブランチの push・PR の作成・CI の完了待ち・merge まで自動で行う。ハーネスの案では、生成物を作り直してアプリのリポジトリの main に push し、手元の clone を進める。失敗の会話で「直して」と頼むと、AI が差分を直す。失敗した反映と返信は自動でやり直さないが、push を拒まれたときだけ、既定ブランチの先頭が進んでいれば列を作り直す。反映中のままランナーが再起動したら、起動時の後始末で `applied` か `adopted` に戻す。既定ブランチに変更がすでに入っている改善案は、起動時の後始末・載せ替え・反映の当て直し・基準を直す案の反映で `applied` にする。返信の途中のままランナーが再起動したら、起動時に `replying_since` を空にし、セッションは保存した ID で次のコメントに再開する。失敗の会話でも、返信の途中でランナーが起動し直したら、次のメッセージで保存したセッションを再開する。改善案の画面 (PC) の反映の確認: 状態機械の表で決めた。改善案の画面の入力欄 (PC とスマホ): 状態機械の表で決めた。改善案の画面 (PC) のファイル全体の表示: 状態機械の表で決めた。改善案の進捗の画面 (PC): 状態機械の表で決めた。改善案の画面のまだ消費していない会話の数: 状態機械の表で決めた。
 10. **端末と画面をまたぐこと**: 変更の単位・コメント・返信中の状態・前回の反映はサーバーにあり、PC とスマホで同じものを読む。前回の反映を閉じた状態もサーバーにあり、閉じた回はどの端末でも出ない。PC の反映の確認の状態と入力欄の書きかけは、タブごとに持つ。ほかのタブ・読み込み直した後・スマホでは、返信中の変更の単位がある改善案には採用・却下のボタンを出さず、返信中の変更の単位にはコメントのボタンを出さず、送ると 409 の「AI が返信しています。終わるまで待ってください」になる。コメントは送った端末にすぐ出て、AI の返信は届いた端末すべてに出る。回の進捗と改善案の動きもサーバーにあり、PC とスマホで同じものを読む。やり直しの対象もサーバーにあり、PC とスマホで同じものを読む。選んでいた要素と読み直しの状態はタブごとに持つ。ファイル全体の表示の切り替えと読み込みはタブごとに持つ。まだ消費していない会話の数は、サーバーで求めた同じ値を PC とスマホで出す。
 11. **並びと数え方**: 画面は改善案を作った時刻の新しい順に並べ、変更の単位はファイルの順に並べる。ツリーとスマホの一覧の件数は、状態が `open` の改善案の数 (「一覧のツリーの件数」)。教訓は作った時刻の古い順、根拠の会話は起きた順、コメントと失敗の会話は古い順、判断の記録は新しい順に並べる。回のできごとと改善案の動きは新しい順 (`at` の降順、同じ時刻なら後から書いたものから) に並べる。回の手順は `pick`・`summarize`・`propose` の順に並べる。やり直しの回のまとめ残しの候補は拾った時刻の古い順、改善案を作る教訓は作った時刻の古い順に並べる。同じリポジトリの採用した改善案の列は、改善案を作った時刻の古い順に並べる。まだ消費していない会話の数は、会話とスレッドを 1 件ずつ数える。閉じているかの判定と消費済みかの判定は `features/storage.md`「過去の会話の削除の対象」と同じにし、親の会話とスレッドをまとめて消す決まりは数え方に使わない。見送りにした会話と、解除したプロジェクトの会話も、その判定で消費済みになっていなければ数える。閉じていない会話は数えない。
-12. **既存への波及**: 保存済みの改善案の移行は、「実装の配置」の後のマイグレーションの箇条書きに従う。改善案の AI の呼び出しをセッションに変えるので、設計書とテストを合わせて変える。設計書では、`features/runtime.md`「Agent SDK を包む Port」と「アプリの AI 呼び出しの利用量の記録」を変える。`features/agent.md`「エージェントとモデルの選び方」「API プロバイダー」「改善案の AI のセッション」も変える。`features/harness.md`「実行に渡すもの」と `features/project-settings.md`「値の使われ方」「全体の AI の設定」「利用量」も変える。`features/lessons.md`「回」も変える。`features/agent.md`「エージェントとモデルの選び方」、`features/runtime.md`「アプリの AI 呼び出しの利用量の記録」、`features/harness.md`「実行に渡すもの」、`features/operations.md`「更新」の改善案の呼び出しの一覧に載せ替えを足す。`features/project-settings.md`「利用量」の purpose の表に `improvement_rebase` を足す。`features/stats.md`「統計の画面」の改善案の画面への参照を書き換え、`features/search-ime.md`「働く入力欄」から改善案の検索欄を消す。`docs/design/USECASES.md` の UC-017 の受け入れ基準と、`docs/design/OVERVIEW.md` の改善案の説明も変える。`docs/design/DESIGN.md`「データスキーマ」「トランザクション境界」「既知の制約」と `docs/design/UI_SKETCH.html` の設定の画面の説明も変える。コードとテストでは、ファイル選択の呼び出しの purpose とプロンプト・検査を消す。改善案の結合テスト (`src/runner/modules/flow/improvement-integration.test.ts`) の台本は、セッションの台本に変える。偽物の `complete` の台本から改善案の purpose を消し、偽物の `open` の台本で読み取りのツールの実行と最後の JSON を返す。偽物の `open` の台本に、`hold`・`releaseCompletion` と再開失敗の指定 (`session_resume`) を足す (形は `features/runtime.md`「偽物 (`ScriptedAgent`)」)。アダプタのテスト (`claude-agent-sdk.test.ts`・`codex-app-server.test.ts`) に、読み取り専用のセッションと 1 回きりの呼び出しの修正を足す。`ImprovementGit` の偽物 (`src/test/fake-git.ts`) から `listFiles` を消し、個人の指示の作業場所の口を足す。設定の画面の説明のテスト (`src/front/pages/settings.test.tsx`) と見本を合わせる。旧い 4 つの purpose が `improvement` に写ることを確かめる `src/server/modules/conversation/adapter/usage.test.ts` は残し、スキーマの `src/shared/db/schema.test.ts`、ドメインの `src/runner/modules/flow/domain/improvements.test.ts`、教訓の結合テスト `src/runner/modules/flow/lesson-integration.test.ts`、E2E の台本 `e2e/seed-pr-review.mjs` は新しい形に合わせる。改善案の AI のセッションの期限を呼び出しの用途ごとに分けるときは、`src/runner/modules/flow/improvement-integration.test.ts` の期限切れのテスト (コメントへの返信、10 分) を残し、5 時間側の期限切れのテストを足す。やり直しの回を足すため、`src/shared/settings/improvement.ts` の `ImprovementState` に `lastKind` の `retry` と `retry` の件数を足し、保存済みの値に `retry` が無ければ `null` として読む。`src/shared/api/improvements.ts` にやり直しの回の要求と 409 の文言、`roundKinds` の `retry` を足す。`improvement_retry_items` のテーブルは新しいマイグレーションで空のまま足す。`src/front/lib/improvement-words.ts` の回の種類の文と `src/server/modules/flow/adapter/improvement-progress-repository.ts` の手順の状態に `retry` を足す。`src/front/lib/improvement-words.test.ts`、`src/server/modules/flow/adapter/improvement-routes.test.ts`、`src/shared/api/improvements.test.ts` の既存のテストを新しい形に合わせる。`src/shared/settings/improvement.test.ts` の期待値と、`ImprovementState` を組み立てるテストの見本 (`src/front/lib/improvements-api.test.ts`・`src/front/components/tree.test.tsx`・`src/front/lib/improvement-work.prop.test.ts`) に `retry: null` を足す。`src/runner/modules/flow/adapter/improvement-handler.ts` と `src/server/modules/flow/adapter/improvement-routes.ts` にやり直しの回の口を足し、`src/runner/modules/flow/usecase/lesson-round.ts` にやり直しの回とやり直しの対象の記録を足す。`src/front/pages/improvements/improvements-page.tsx`・`improvement-panels.tsx`・`improvement-buffer.ts` と `src/front/phone/screens/ImprovementScreens.tsx` と `src/front/lib/improvements-api.ts` に、作れなかった改善案をやり直すのボタンと要求を足す。`src/runner/modules/flow/improvement-integration.test.ts`・`lesson-integration.test.ts`・`src/front/pages/improvements/improvements-page.test.tsx`・`improvement-buffer.test.ts`・`src/front/phone/screens/ImprovementScreens.test.tsx`・`src/server/modules/flow/adapter/improvement-progress-repository.test.ts` にやり直しのテストを足す。`src/shared/db/schema.test.ts` に `improvement_retry_items` の確認を足す。`docs/design/DESIGN.md`「データスキーマ」「トランザクション境界」「API 一覧」、`docs/design/USECASES.md` の UC-017、`docs/design/UI_SKETCH.html`、`docs/design/features/runtime.md`「画面のサーバーからランナーへの操作」、`docs/design/features/phone.md`「画面ごとの操作」を合わせる。教訓を拾えなかったできごとの理由に診断の値を添えるため、`src/runner/modules/flow/lesson-integration.test.ts` の `pick_failed` の理由を確かめるテスト (出力の形が合わない場合) を新しい文に合わせる。形式に違反した候補 (項目名が snake_case のもの) で `pick_failed` の `detail` に診断の値が入ることを確かめるテストを足す。同ファイルの失敗の記録とログを確かめるテスト (AI が返した本文と値が残らないことを確かめるもの) に、`pick_failed` の `detail` も確かめることを足す。`src/front/lib/improvement-words.test.ts`・`src/front/pages/improvements/improvements-progress-page.test.tsx`・`src/front/phone/screens/ImprovementScreens.test.tsx`・`src/server/modules/flow/adapter/improvement-progress-repository.test.ts` の見本は時間切れや接続の失敗の文なので変えない。抽出のプロンプトに JSON の例を渡すため、`src/runner/modules/flow/domain/lessons.prop.test.ts` に、拾う AI の呼び出し (1 回目と 2 回目) のプロンプトに例の項目名が含まれることを確かめるテストを足す。`LastApply` に足す `closedAt` に合わせて、画面のテストの `lastApply` の見本に `closedAt` を足す。`src/front/pages/improvements/improvements-page.test.tsx` と `src/front/phone/screens/ImprovementScreens.test.tsx` の画面のローカル状態 (`hiddenApplyId`・`hidden`) を消す。スマホの「閉じるで消える」テストは、送信が成功した後に消える形に書き換える。`src/shared/db/schema.test.ts` の列の一覧に `closed_at` を足す。
+12. **既存への波及**: 保存済みの改善案の移行は、「実装の配置」の後のマイグレーションの箇条書きに従う。改善案の AI の呼び出しをセッションに変えるので、設計書とテストを合わせて変える。設計書では、`features/runtime.md`「Agent SDK を包む Port」と「アプリの AI 呼び出しの利用量の記録」を変える。`features/agent.md`「エージェントとモデルの選び方」「API プロバイダー」「改善案の AI のセッション」も変える。`features/harness.md`「実行に渡すもの」と `features/project-settings.md`「値の使われ方」「全体の AI の設定」「利用量」も変える。`features/lessons.md`「回」も変える。`features/agent.md`「エージェントとモデルの選び方」、`features/runtime.md`「アプリの AI 呼び出しの利用量の記録」、`features/harness.md`「実行に渡すもの」、`features/operations.md`「更新」の改善案の呼び出しの一覧に載せ替えを足す。`features/project-settings.md`「利用量」の purpose の表に `improvement_rebase` を足す。`features/stats.md`「統計の画面」の改善案の画面への参照を書き換え、`features/search-ime.md`「働く入力欄」から改善案の検索欄を消す。`docs/design/USECASES.md` の UC-017 の受け入れ基準と、`docs/design/OVERVIEW.md` の改善案の説明も変える。`docs/design/DESIGN.md`「データスキーマ」「トランザクション境界」「既知の制約」と `docs/design/UI_SKETCH.html` の設定の画面の説明も変える。コードとテストでは、ファイル選択の呼び出しの purpose とプロンプト・検査を消す。改善案の結合テスト (`src/runner/modules/flow/improvement-integration.test.ts`) の台本は、セッションの台本に変える。偽物の `complete` の台本から改善案の purpose を消し、偽物の `open` の台本で読み取りのツールの実行と最後の JSON を返す。偽物の `open` の台本に、`hold`・`releaseCompletion` と再開失敗の指定 (`session_resume`) を足す (形は `features/runtime.md`「偽物 (`ScriptedAgent`)」)。アダプタのテスト (`claude-agent-sdk.test.ts`・`codex-app-server.test.ts`) に、読み取り専用のセッションと 1 回きりの呼び出しの修正を足す。`ImprovementGit` の偽物 (`src/test/fake-git.ts`) から `listFiles` を消し、個人の指示の作業場所の口を足す。設定の画面の説明のテスト (`src/front/pages/settings.test.tsx`) と見本を合わせる。旧い 4 つの purpose が `improvement` に写ることを確かめる `src/server/modules/conversation/adapter/usage.test.ts` は残し、スキーマの `src/shared/db/schema.test.ts`、ドメインの `src/runner/modules/flow/domain/improvements.test.ts`、教訓の結合テスト `src/runner/modules/flow/lesson-integration.test.ts`、E2E の台本 `e2e/seed-pr-review.mjs` は新しい形に合わせる。改善案の AI のセッションの期限を呼び出しの用途ごとに分けるときは、`src/runner/modules/flow/improvement-integration.test.ts` の期限切れのテスト (コメントへの返信、10 分) を残し、5 時間側の期限切れのテストを足す。やり直しの回を足すため、`src/shared/settings/improvement.ts` の `ImprovementState` に `lastKind` の `retry` と `retry` の件数を足し、保存済みの値に `retry` が無ければ `null` として読む。`src/shared/api/improvements.ts` にやり直しの回の要求と 409 の文言、`roundKinds` の `retry` を足す。`improvement_retry_items` のテーブルは新しいマイグレーションで空のまま足す。`src/front/lib/improvement-words.ts` の回の種類の文と `src/server/modules/flow/adapter/improvement-progress-repository.ts` の手順の状態に `retry` を足す。`src/front/lib/improvement-words.test.ts`、`src/server/modules/flow/adapter/improvement-routes.test.ts`、`src/shared/api/improvements.test.ts` の既存のテストを新しい形に合わせる。`src/shared/settings/improvement.test.ts` の期待値と、`ImprovementState` を組み立てるテストの見本 (`src/front/lib/improvements-api.test.ts`・`src/front/components/tree.test.tsx`・`src/front/lib/improvement-work.prop.test.ts`) に `retry: null` を足す。`src/runner/modules/flow/adapter/improvement-handler.ts` と `src/server/modules/flow/adapter/improvement-routes.ts` にやり直しの回の口を足し、`src/runner/modules/flow/usecase/lesson-round.ts` にやり直しの回とやり直しの対象の記録を足す。`src/front/pages/improvements/improvements-page.tsx`・`improvement-panels.tsx`・`improvement-buffer.ts` と `src/front/phone/screens/ImprovementScreens.tsx` と `src/front/lib/improvements-api.ts` に、作れなかった改善案をやり直すのボタンと要求を足す。`src/runner/modules/flow/improvement-integration.test.ts`・`lesson-integration.test.ts`・`src/front/pages/improvements/improvements-page.test.tsx`・`improvement-buffer.test.ts`・`src/front/phone/screens/ImprovementScreens.test.tsx`・`src/server/modules/flow/adapter/improvement-progress-repository.test.ts` にやり直しのテストを足す。`src/shared/db/schema.test.ts` に `improvement_retry_items` の確認を足す。`docs/design/DESIGN.md`「データスキーマ」「トランザクション境界」「API 一覧」、`docs/design/USECASES.md` の UC-017、`docs/design/UI_SKETCH.html`、`docs/design/features/runtime.md`「画面のサーバーからランナーへの操作」、`docs/design/features/phone.md`「画面ごとの操作」を合わせる。教訓を拾えなかったできごとの理由に診断の値を添えるため、`src/runner/modules/flow/lesson-integration.test.ts` の `pick_failed` の理由を確かめるテスト (出力の形が合わない場合) を新しい文に合わせる。形式に違反した候補 (項目名が snake_case のもの) で `pick_failed` の `detail` に診断の値が入ることを確かめるテストを足す。同ファイルの失敗の記録とログを確かめるテスト (AI が返した本文と値が残らないことを確かめるもの) に、`pick_failed` の `detail` も確かめることを足す。`src/front/lib/improvement-words.test.ts`・`src/front/pages/improvements/improvements-progress-page.test.tsx`・`src/front/phone/screens/ImprovementScreens.test.tsx`・`src/server/modules/flow/adapter/improvement-progress-repository.test.ts` の見本は時間切れや接続の失敗の文なので変えない。抽出のプロンプトに JSON の例を渡すため、`src/runner/modules/flow/domain/lessons.prop.test.ts` に、拾う AI の呼び出し (1 回目と 2 回目) のプロンプトに例の項目名が含まれることを確かめるテストを足す。`LastApply` に足す `closedAt` に合わせて、画面のテストの `lastApply` の見本に `closedAt` を足す。`src/front/pages/improvements/improvements-page.test.tsx` と `src/front/phone/screens/ImprovementScreens.test.tsx` の画面のローカル状態 (`hiddenApplyId`・`hidden`) を消す。スマホの「閉じるで消える」テストは、送信が成功した後に消える形に書き換える。`src/shared/db/schema.test.ts` の列の一覧に `closed_at` を足す。返信の問いの先頭の文のうち「開発者のコメントに返信し」と「反映に失敗した理由を調べ」の語は残す。テストの偽物のセッションの用途の見分け (`src/test/session-mock.ts`) と E2E の台本の一致条件 (`e2e/seed-pr-review.mjs`) が使うためである。見分けの条件を変えるときは、両方の文面も合わせる。「必要なら差分を直す」は新しい規則に合わせて置き換える。
 - 既定ブランチに変更がすでに入っている改善案を反映済みにするため、`src/runner/modules/flow/usecase/apply-improvement.ts` の起動時の後始末・反映の列・`isLanded` と、`src/runner/modules/flow/usecase/improvement-rebase.ts` の載せ替えの手順 1 を変える。呼び出し側で `base_commit` が `tip` と同じ改善案を飛ばしているのを、確認の後ろへ移す。差分が変わったときに `applied_commit` を空にするため、`improvement-comments.ts`・`improvement-failure-chat.ts`・`improvement-proposals.ts` (教訓を足して作り直すとき)・`apply-improvement.ts`・`improvement-rebase.ts` の差分を書く箇所を変える。`improvement-git-port.ts`・`improvement-git.ts`・`fake-git.ts` に、既定ブランチの先端のコミットに対して取得し直さずに ancestor を確かめる口を足す。`improvement-github-port.ts`・`improvement-github.ts` の merge 済みの PR の確認では `headRefOid` も返し、`src/runner/app.ts` で載せ替えに gh の口を渡す。`src/runner/modules/flow/improvement-integration.test.ts` の既存のテストに、既定ブランチに変更がすでに入っている改善案を反映済みにするテストと、差分が変わったら `applied_commit` を空にするテストと、確認に失敗したときのテストを足す。`docs/design/DESIGN.md`「改善案の採用・却下を改善案の単位にする移行」「トランザクション境界」に、混在した改善案は起動時の後始末で `applied` になることと、変更がすでに入っている改善案の書き込みを足す。`docs/design/USECASES.md` の UC-017 のフロー・ビジネスルール・受け入れ基準と、`docs/design/OVERVIEW.md` の改善案の説明を変える。本書の「改善案の持ち方と状態」「改善案の載せ替え」「反映の手順」「改善案の進捗の記録」「特性と検証」「実装の配置」「エッジケースの決定」「テスト方針」も変える
 - 今回の変更では、設計書として `features/window-manager.md`「右のウィンドウの表示」から改善案のスレッドの記述を消す。`features/buffer-ui.md`「ウィンドウの作り分け」「右のウィンドウの表示」「既定の割り当て」から改善案の画面の記述と改善案のキーの割り当てを消す。`features/runtime.md` のランナーの口の表と `docs/design/DESIGN.md`「画面の共通の作り」を合わせる。`docs/design/USECASES.md` の UC-017 と `docs/design/UI_SKETCH.html` の画面の一覧とフローも変える。
 - 受け入れ基準は `docs/design/USECASES.md` の UC-017 を変える。`docs/design/UI_SKETCH.html` の `pc-improvements` 系の画面 (`pc-improvements`、`pc-improvements--file`、`pc-improvements--comment`、`pc-improvements--reject`、`pc-improvements--adopted`、`pc-improvements--apply-failed`、`pc-improvements--confirm`、`pc-improvements--apply-error`、`pc-improvements--conflict`、`pc-improvements--empty`、`pc-improvements--round`、`pc-improvements--stopped`、`pc-improvements--round-failed`、`pc-improvements--retry`、`pc-improvements--retry-only`) を合わせる
@@ -1982,6 +1994,7 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | （US-089）改善案の対象になった教訓があると、次の回 (件数を指定した手動の回は、その回で候補を寄せたか作った教訓だけ) で、同じ直す先の関係する教訓をまとめた 1 つの改善案ができ、教訓の根拠と差分と説明を持つ | 結合 |
 | （US-089）改善案を作る AI が、同じ直す先のレビュー待ちの改善案と同じことを防ぐ教訓だと判断すると、新しい改善案を作らずにその改善案に教訓を足し、差分を作り直す | 結合 |
 | （US-089）改善案を作る AI が、1 つのプロジェクトだけの話と判断すると、改善案を作らずに除外し、根拠が同じプロジェクトなら教訓の直す先がそのプロジェクトになる | 結合 |
+| （US-089）改善案を作る AI に渡す組分けの規則は、ハーネスが mantra 専用なので、mantra 自身のアプリのツール・機能・規約の事情は 1 つのプロジェクトの事情に含めないと伝える | 単体 |
 | （US-089）改善案を作る AI が、直す先に同じ規則がもうあると判断すると、改善案を作らずに除外し、教訓は却下と同じ扱いになる | 結合 |
 | （US-089）同じリポジトリの状態が `open`・`adopted`・`applying` の改善案 (直す先が違う案も含む) と同じファイルを変える改善案は作られず、教訓は次の回に回る | 結合 |
 | （US-089）改善案の画面で改善案ごとに採用・却下を選び、採用した改善案をまとめて反映すると、最新の既定ブランチに当て直した差分が commit・push され、反映した改善案は画面から消え、教訓が反映済みになる | E2E |
@@ -2007,7 +2020,7 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | （US-089）既定ブランチが進んでいてコンフリクトするときは、AI がコンフリクトした箇所を自動で直して提案しなおし、失敗にせず新しい差分を確かめてもう一度採用・反映できる | 結合 |
 | （US-089）既定ブランチが進んでいて当て直した差分がコンフリクトの修正以外で変わるときは、反映せずに新しい差分を見せ、もう一度確かめて反映できる | 結合 |
 | （US-089）反映の途中で既定ブランチの先頭が進んで push を拒まれても、取り直して当て直し、反映できる | 結合 |
-| （US-089）変更の単位にコメントすると、AI がリポジトリのファイルを読み取り・検索して返信し、直したい点を書くと差分が更新されて同じ変更の単位のまま確かめ直せる。スレッドは同じ変更の単位で続き、変更背景・差分・基準・スレッドの履歴が AI に渡る | E2E |
+| （US-089）変更の単位にコメントすると、AI がリポジトリのファイルを読み取り・検索して返信し、差分を直す指示を書くと差分が更新されて同じ変更の単位のまま確かめ直せる。スレッドは同じ変更の単位で続き、変更背景・差分・基準・スレッドの履歴が AI に渡る | E2E |
 | （US-089）AI が返信しているあいだは、その変更の単位にコメントできず、その改善案を採用・却下できない | 結合 |
 | （US-089）AI が返信できなかったときは、コメントに返信できなかった理由が出て、もう一度コメントできる | 結合 |
 | （US-089）改善案を却下すると画面から消え、その教訓は、却下の後に別々の会話の根拠が 2 件そろうまで改善案を作らない | 結合 |
@@ -2018,6 +2031,9 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | （US-089）レビューの観点や検査のファイルから行を消す改善案には、「検証を緩める」の印と根拠が出る | 単体 |
 | （US-089）個人の指示の対象のパスの外を変える差分は、改善案にならない | 単体 |
 | （US-089）変更の単位にコメントすると、AI は読み取りと検索のツールでリポジトリのファイルを調べ、ツールの実行は画面に出さずに返信だけをコメントに出す | 結合 |
+| （US-089）改善案のコメントへの返信と反映に失敗したときの会話の問いは、開発者が差分を直す指示を書いたときだけ edits を入れ、差分を直す指示がないときは edits を null にして返信だけを返すよう伝える | 単体 |
+| （US-089）改善案のコメントへの返信と反映に失敗したときの会話の問いは、edits の要素の形 (path・op・old・new。作るときは content) を伝える | 単体 |
+| （US-089）改善案のコメントへの返信と反映に失敗したときの会話で、AI が返した edits の形が合わないときは、やり直しの理由に edits の要素の形を添える | 単体 |
 | （US-089）同じ変更の単位のコメントのスレッドでは、AI のセッションを保ち、次のコメントで前のやりとりとツールで読んだ内容を踏まえて続きを話す。ランナーを起動し直しても、保存したセッションを再開して続きから話す | 結合 |
 | （US-089）コメントのスレッドで、AI のセッションのエージェント・接続先・モデルが変わったとき、またはセッションを再開できないときは、新しいセッションを開き、スレッドの履歴を渡して続ける | 結合 |
 | （US-089）反映に失敗したときの AI との会話でも、スレッドごとに AI のセッションを保ち、次のメッセージで続きから話す | 結合 |
@@ -2046,6 +2062,7 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | （US-089）既定ブランチに変更がすでに入っている改善案は、起動時の後始末・載せ替え・反映の当て直し・基準を直す案の反映で、当て直さずに反映済みになり、未反映の一覧から消え、教訓も反映済みになる | 結合 |
 | （US-089）差分が変わった改善案は、前に反映したときのコミットが既定ブランチに入っていても、反映済みにせず未反映のままにする | 結合 |
 | （US-089）ハーネスの差分から認証情報の値や個別プロジェクトの情報が見つかると、反映されずに理由が出る | 結合 |
+| （US-089）ハーネスの差分を検査する AI への指示は、ハーネスが mantra 専用であることと、mantra 自身の名前とアプリのツール・機能・規約を個別プロジェクトの情報に含めないことを伝える | 単体 |
 | （US-089）反映に失敗したときは、画面上部の「前回の反映」に複数の失敗 (リポジトリごと・変更ごと) が並び、もう一度反映するか、1 つの会話で AI と直せる。直した改善案はレビュー待ちに戻り、差分と変更背景を確かめてもう一度採用できる | E2E |
 | （US-089）失敗を AI と直す会話には、失敗の一覧・採用した変更の差分と変更背景・git の出力・直前までの会話が渡り、AI はリポジトリのファイルを読み取り・検索できる。もう一度反映して失敗し直したときも同じ会話とセッションで続く | 結合 |
 | （US-089）改善案の画面 (PC) のコメントと却下の理由の入力欄は、ページの中に置く入力欄で書き、「やめる」で閉じて書いた文を捨てる。送れなかったときは入力欄を閉じずに本文を残し、入力欄の下に「送れませんでした: <サーバーのメッセージ>」を出す。失敗を AI と直す会話の入力欄は「AI との会話を閉じる」で閉じ、閉じても書きかけは画面を離れるまで残す。拾う会話の件数は回の行の入力欄で、件数を検証して入力欄の下に文を出し、回を始められなかったときは応答の `message` を出す | 単体 |
@@ -2126,7 +2143,7 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 
 E2E 対象動線: （US-089）改善案の画面で改善案ごとに採用・却下を選び、採用した改善案をまとめて反映すると、最新の既定ブランチに当て直した差分が commit・push され、反映した改善案は画面から消え、教訓が反映済みになる
 
-E2E 対象動線: （US-089）変更の単位にコメントすると、AI がリポジトリのファイルを読み取り・検索して返信し、直したい点を書くと差分が更新されて同じ変更の単位のまま確かめ直せる。スレッドは同じ変更の単位で続き、変更背景・差分・基準・スレッドの履歴が AI に渡る
+E2E 対象動線: （US-089）変更の単位にコメントすると、AI がリポジトリのファイルを読み取り・検索して返信し、差分を直す指示を書くと差分が更新されて同じ変更の単位のまま確かめ直せる。スレッドは同じ変更の単位で続き、変更背景・差分・基準・スレッドの履歴が AI に渡る
 
 E2E 対象動線: （US-089）スマホで改善案を採用して未反映分をまとめて反映するを押すと、確認なしで反映が始まる
 

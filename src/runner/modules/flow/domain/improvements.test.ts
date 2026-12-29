@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { expect, it } from "vite-plus/test";
 import { diffPaths } from "../../../../shared/improvements/diff-hash";
 import { improvementKindForLesson } from "../../../../shared/lessons/kind";
@@ -5,6 +7,7 @@ import {
   applyEdits,
   checkCommentReply,
   checkCriteriaOutcome,
+  checkFailureReply,
   checkProposal,
   checkReapply,
   commentReplyPrompt,
@@ -47,6 +50,34 @@ const lesson = (id: string, extra: Partial<GroupingLesson> = {}): GroupingLesson
   evidence: [],
   ...extra,
 });
+
+const replyPromptContext = {
+  criteria: "基準",
+  target: "personal" as const,
+  repositoryPath: "/repos/personal",
+  branch: "mantra/improve-1",
+  source: "lessons" as const,
+  title: "題",
+  body: "本文",
+  why: "背景",
+  diff: "差分",
+  lessons: [],
+  judgments: [],
+  thread: [],
+  comment: "コメント",
+  quote: null,
+  workspace: { path: "/work", editable: "リポジトリ全体", readable: "リポジトリ全体" },
+};
+const failurePromptContext = {
+  criteria: "基準",
+  failures: [],
+  repositories: [],
+  adopted: [],
+  gitOutput: "",
+  thread: [],
+  comment: "コメント",
+  workspace: { path: "/work", editable: "リポジトリ全体", readable: "リポジトリ全体" },
+};
 
 it("編集は、リポジトリの外のパスと対象のパスの外を断り、old が 1 回だけ現れるときだけ当てる", () => {
   const read = (path: string) => (path === "a.md" ? "一\n二\n" : null);
@@ -581,6 +612,106 @@ it("コメントの返信の問いは直す先のリポジトリとブランチ�
   );
   expect(reapply).toContain(
     '改善案の題と本文\n{"title":"題","body":"本文"}\n変更背景\n変更背景の文\n関係する教訓か判断の記録\n',
+  );
+});
+
+it("（US-089）改善案のコメントへの返信と反映に失敗したときの会話の問いは、開発者が差分を直す指示を書いたときだけ edits を入れ、差分を直す指示がないときは edits を null にして返信だけを返すよう伝える", () => {
+  const commentPrompts = [
+    commentReplyPrompt(replyPromptContext),
+    commentReplyResumePrompt(replyPromptContext, { headChanged: false, criteriaChanged: false }),
+  ];
+  const failurePrompts = [
+    failureReplyPrompt(failurePromptContext),
+    failureReplyResumePrompt(failurePromptContext, { headChanged: false, criteriaChanged: false }),
+  ];
+  for (const prompt of commentPrompts)
+    expect(prompt).toContain(
+      "開発者が差分を直す指示を書いたときだけ edits に編集の配列を入れ、差分を直す指示がないときは edits を null にして返信だけを返す。",
+    );
+  for (const prompt of failurePrompts)
+    expect(prompt).toContain(
+      "開発者が差分を直す指示を書いたときだけ、採用した変更のファイルに対する edits に編集の配列を入れ、差分を直す指示がないときは edits を null にして返信だけを返す。",
+    );
+});
+
+it("（US-089）改善案のコメントへの返信と反映に失敗したときの会話の問いは、edits の要素の形 (path・op・old・new。作るときは content) を伝える", () => {
+  const prompts = [
+    commentReplyPrompt(replyPromptContext),
+    commentReplyResumePrompt(replyPromptContext, { headChanged: false, criteriaChanged: false }),
+    failureReplyPrompt(failurePromptContext),
+    failureReplyResumePrompt(failurePromptContext, { headChanged: false, criteriaChanged: false }),
+  ];
+  for (const prompt of prompts)
+    expect(prompt).toContain(
+      'edits の要素は {"path":"...","op":"replace","old":"ファイルにちょうど 1 回だけ現れる文字列","new":"..."} の形にする (作るときは op を "create" にして content を入れ、消すときは op を "delete" にする)。',
+    );
+});
+
+it("返信の問いは「開発者のコメントに返信し」「反映に失敗した理由を調べ」を残し、「必要なら差分を直す」を含まない", () => {
+  const commentPrompts = [
+    commentReplyPrompt(replyPromptContext),
+    commentReplyResumePrompt(replyPromptContext, { headChanged: false, criteriaChanged: false }),
+  ];
+  const failurePrompts = [
+    failureReplyPrompt(failurePromptContext),
+    failureReplyResumePrompt(failurePromptContext, { headChanged: false, criteriaChanged: false }),
+  ];
+  for (const prompt of commentPrompts) {
+    expect(prompt).toContain("開発者のコメントに返信し");
+    expect(prompt).not.toContain("必要なら差分を直す");
+  }
+  for (const prompt of failurePrompts) {
+    expect(prompt).toContain("反映に失敗した理由を調べ");
+    expect(prompt).not.toContain("必要なら差分を直す");
+  }
+});
+
+it("（US-089）改善案のコメントへの返信と反映に失敗したときの会話で、AI が返した edits の形が合わないときは、やり直しの理由に edits の要素の形を添える", () => {
+  const context = {
+    target: "harness" as const,
+    source: "lessons" as const,
+    paths: [] as string[],
+    read: (path: string) => (path === "harness/a.md" ? "一\n" : null),
+  };
+  const shape =
+    'edits の要素は {"path":"...","op":"replace","old":"ファイルにちょうど 1 回だけ現れる文字列","new":"..."} の形にしてください (作るときは op を "create" にして content を入れ、消すときは op を "delete" にする)。';
+  const invalidEdits = JSON.stringify({
+    reply: "直しました",
+    edits: [{ path: "harness/a.md", op: "replace", old: "一", new: "1", extra: true }],
+    title: null,
+    body: null,
+    loosensVerification: false,
+    justification: null,
+  });
+  for (const result of [
+    checkCommentReply(invalidEdits, 0, context),
+    checkFailureReply(invalidEdits, 0, context),
+  ])
+    expect(result).toMatchObject({ error: expect.stringContaining(shape) });
+  const badReply = JSON.stringify({
+    reply: "",
+    edits: null,
+    title: null,
+    body: null,
+    loosensVerification: false,
+    justification: null,
+  });
+  for (const result of [
+    checkCommentReply(badReply, 0, context),
+    checkFailureReply(badReply, 0, context),
+  ]) {
+    expect(result).toMatchObject({ error: expect.stringContaining("返信の形が合いません:") });
+    expect(result).toMatchObject({ error: expect.not.stringContaining("edits の要素は") });
+  }
+});
+
+it("（US-089）改善案を作る基準の文は、ハーネスが mantra 専用なので、mantra 自身のアプリのツール・機能・規約の事情は 1 つのプロジェクトの事情に含めないと伝える", () => {
+  const criteria = readFileSync(
+    resolve(import.meta.dirname, "../../../../../docs/improvement-criteria.md"),
+    "utf8",
+  );
+  expect(criteria).toContain(
+    "ハーネスは mantra 専用なので、mantra 自身のアプリのツール・機能・規約の事情は 1 つのプロジェクトの事情に含めない",
   );
 });
 

@@ -1302,7 +1302,7 @@ const IMPROVEMENTS = [
     files: [{ path: "agents/hooks/coined-words.ts", st: "新しいファイル", add: 33, del: 0, rows: [["add", "   1 + // 返答の中の、辞書に無い複合語を知らせる"], ["add", "   2 + export function check(text: string) {"], ["add", "   3 +   const words = compounds(text);"], ["add", "   4 +   const unknown = words.filter((w) => !dictionary.has(w));"], ["add", "   5 +   if (unknown.length === 0) return null;"]], rest: 28 }],
     comments: [{ author: "developer", time: "今日 04:20", body: "hook で知らせるだけにすると、直す手間が増えますか?" }] },
   { id: "i4", source: "lessons", title: "設計書の冒頭に、在庫の不変条件への索引を足す", target: "プロジェクト", project: "shop-api", repo: "shop-api", branch: "main", state: "open", ago: "昨日 04:11",
-    error: "反映できませんでした: 最新の内容に変更を当て直せませんでした。コメントに直したい点を書くと、AI が差分を直します",
+    error: "反映できませんでした: 最新の内容に変更を当て直せませんでした。コメントに差分を直す指示を書くと、AI が差分を直します",
     body: "在庫を変える処理を足す設計で、DESIGN.md の在庫の不変条件が 2 回読まれなかった。設計書の冒頭に、不変条件の節への索引を足す。",
     lessons: [{ improvementKind: "enforce", statement: "在庫を変える処理を足す設計では、DESIGN.md の在庫の不変条件を読んでから書く", appliesWhen: "在庫・引き当て・出荷の処理を足す設計", rule: "not_followed", dir: "short" }],
     evidence: [{ title: "在庫の引き当てを追加する (#42 の設計)", from: 20, to: 96, agent: "Claude Code / claude-opus-5-5 / high", flagged: true, note: "差し戻しで「不変条件を読んで」と指摘され、開発者が「次から同じことを言われないようにメモして」と頼んだ" }],
@@ -1510,7 +1510,7 @@ function ImprovementsProgressPage({ demo, open }) {
  * 改善案の画面 (通常の部品のページ。スマホと同じカードの並び)
  * 案: 改善案ごとのカードに題・状態・直す先・AI の説明・変更の背景・ファイルごとの変更の単位を並べる。
  * 変更の単位は見出しで開閉し、差分・ファイル全体・コメントと AI の返信を出す。コメントはその場の入力欄に書き、
- * AI が返信して差分を直す。承認は改善案のカードのボタン (採用する / 却下する)、反映は操作の欄の確認 (はい (y) / いいえ (n)) で行う。
+ * AI が返信し、差分を直す指示を書くと差分を直す。承認は改善案のカードのボタン (採用する / 却下する)、反映は操作の欄の確認 (はい (y) / いいえ (n)) で行う。
  * ================================================================== */
 const IMP_CONV = IMPROVEMENTS.filter((x) => x.id !== "i5");
 const IMP_CONV_QUOTE58 = ["コメントと識別子の言語が、リポジトリの主な言語と、コメントの書き方の決まりに揃っているか"];
@@ -6373,7 +6373,7 @@ function PC() {
   const promptBox = input && !pathEntry && (
         <div className={`relative mx-2 mb-2 rounded-lg border bg-raised px-3 py-2 shadow-float ${focus === "prompt" ? "border-accent" : "border-line"}`}>
           <div className="text-[12px] mb-1"><span className="text-ink font-bold">{input.kind === "項目" ? `${input.field}を書く` : input.id && (input.kind === "質問" || input.kind === "指示") ? `${input.kind}を直す` : input.kind === "預けた指示の編集" ? <span data-sketch-change="148:直している指示">{`預けた指示を直す (${queue.findIndex((x) => x.id === input.id) + 1} / ${queue.length} 件目)`}</span> : kindLabel(input)}{promptImages && <span data-sketch-change="stock:画像の段の札" className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold text-ground">画像の段</span>}</span>
-            <span className="text-muted ml-3">{input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? `送り先: ${promptDest}${working ? " (AI が作業中)" : ""}` : input.kind === "質問" ? `送り先: ${promptDest}。送るとスレッドが始まる。送るまではストックに置く` : input.kind === "指示" ? `送り先: ${promptDest}。ほかの指示とまとめて送る。送るまではストックに置く` : input.kind === "確定事項" ? "AI の案です。直してから指示としてストックに入れる" : input.kind === "パス" ? "Git リポジトリかディレクトリ" : input.kind === "却下の理由" ? "書いた理由は改善案に残り、改善案を作る基準を見直すのに使います" : input.kind === "コメント" ? "書いたコメントは改善案に残り、AI が返信します。直したい点を書くと、AI が差分を直します" : ""}</span>
+            <span className="text-muted ml-3">{input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? `送り先: ${promptDest}${working ? " (AI が作業中)" : ""}` : input.kind === "質問" ? `送り先: ${promptDest}。送るとスレッドが始まる。送るまではストックに置く` : input.kind === "指示" ? `送り先: ${promptDest}。ほかの指示とまとめて送る。送るまではストックに置く` : input.kind === "確定事項" ? "AI の案です。直してから指示としてストックに入れる" : input.kind === "パス" ? "Git リポジトリかディレクトリ" : input.kind === "却下の理由" ? "書いた理由は改善案に残り、改善案を作る基準を見直すのに使います" : input.kind === "コメント" ? "書いたコメントは改善案に残り、AI が返信します。差分を直す指示を書くと、AI が差分を直します" : ""}</span>
             {input.quote && <div className="mt-1 font-mono text-muted border-l-2 border-line pl-2">{input.quote.slice(0, 5).map((q, n) => <div key={n} className="truncate"><span className="inline-block w-6 text-right mr-2">{input.line + 1 + n}</span>{q}</div>)}{input.quote.length > 5 && <div>…ほか {input.quote.length - 5} 行</div>}</div>}</div>
           <PromptEditor key={input.uid} label={kindLabel(input)} acceptsImages={["プロンプト", "質問", "指示", "スレッドへの返信", "預けた指示の編集"].includes(input.kind)} lowerSplit={panesDemo ? (panesDemo.orientation === "horizontal" && panesDemo.focus === "main") : false} upperSplit={panesDemo ? (panesDemo.orientation === "horizontal" && panesDemo.focus === "pane2") : false} initial={input.text} initialBlock={input.block} initialImages={input.images} imageSel={input.sel} working={working && input.kind === "プロンプト"} stocking={["質問", "指示", "確定事項"].includes(input.kind)} plain={input.kind !== "プロンプト"} skillComplete={["プロンプト", "スレッドへの返信", "預けた指示の編集", "質問", "指示"].includes(input.kind)} plainVerb={input.kind === "パス" ? "登録する" : input.kind === "却下の理由" ? "却下する" : input.kind === "作り直す点" ? "作り直す" : null} pathComplete={input.kind === "パス"} initialClosed={input.closed} initialIme={input.ime}
             escLabel={input.kind === "却下の理由" || input.kind === "作り直す点" ? "閉じる (書いた文は捨てる)" : null}
@@ -7957,7 +7957,7 @@ function Phone() {
         <div data-sketch-change="improvements:コメントを書くシート">
           <p className="text-[14px] font-bold leading-5 mb-1">{(IMPROVEMENTS.find((y) => y.id === (s.focus || s.id)) || IMPROVEMENTS[0]).title}</p>
           <p className="text-[12px] text-muted font-mono mb-1">{impSheetPath || (IMPROVEMENTS.find((y) => y.id === (s.focus || s.id)) || IMPROVEMENTS[0]).files[0].path}</p>
-          <p className="text-[12px] text-muted mb-2">書いたコメントは改善案に残り、AI が返信します。直したい点を書くと、AI が差分を直します。</p>
+          <p className="text-[12px] text-muted mb-2">書いたコメントは改善案に残り、AI が返信します。差分を直す指示を書くと、AI が差分を直します。</p>
           <textarea autoFocus aria-label="コメント" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="コメントを書く" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />
           <button disabled={!note.trim()} className="mt-2 w-full h-12 rounded-lg bg-accent text-ground font-bold disabled:bg-raised disabled:text-muted" onClick={() => {
             const body = note.trim();
@@ -8024,7 +8024,7 @@ const SCREENS = [
   ["PC", "タイムライン", "先頭の概要、タスクの木、詳細、履歴、報告 (右のウィンドウ)", "US-069〜072, 093"],
   ["PC", "ファイル / 検索結果 / ターミナル", "ファイルツリー、rg の結果、コマンドの実行", "US-066〜068"],
   ["PC", "検索 / ヘルプ / 設定", "会話の検索 (検索欄の日本語入力は pc-search--ime)、:h、プロジェクトの設定", "US-026, 027"],
-  ["PC", "改善案", "スマホと同じカードの並びの通常の部品のページ。改善案ごとに見出し・操作 (却下する / 採用する)・変更の背景・ファイルごとに開閉する変更の単位を並べ、変更の単位は差分・ファイル全体の表示・コメントと AI の返信・コメントするの入力欄を出す。コメントはその場の入力欄に書き、AI が返信して差分を直す。反映は操作の欄の確認 (はい (y) / いいえ (n)) で行い、失敗したら前回の反映から AI と直す。改善を止めているときは件数を入れてまとめられる。左のツリーの「改善案」に件数", "US-089, UC-017"],
+  ["PC", "改善案", "スマホと同じカードの並びの通常の部品のページ。改善案ごとに見出し・操作 (却下する / 採用する)・変更の背景・ファイルごとに開閉する変更の単位を並べ、変更の単位は差分・ファイル全体の表示・コメントと AI の返信・コメントするの入力欄を出す。コメントはその場の入力欄に書き、AI が返信し、差分を直す指示を書くと差分を直す。反映は操作の欄の確認 (はい (y) / いいえ (n)) で行い、失敗したら前回の反映から AI と直す。改善を止めているときは件数を入れてまとめられる。左のツリーの「改善案」に件数", "US-089, UC-017"],
   ["PC", "利用量", "設定の「利用量を見る」か :usage で開く。プロバイダーとモデルの組ごとに、直近 5 時間と 7 日のトークン数を比べる。#screen=pc-usage / pc-usage--empty"],
   ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図とトークンの合計、左の表、選んだ行の内訳・時間の長いタスク・時間の長い呼び出し。題名の行に最終集計の日時と「今すぐ集計」。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error / pc-stats--aggregating / pc-stats--never", "US-092, UC-018"],
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
@@ -8052,7 +8052,7 @@ const FLOWS = [
   { t: "壁打ちから実装まで", d: "会話で壁打ちし、/dev-spec で設計を固め、/dev-impl で実装して PR を作る。アプリは PR を GitHub で確かめ、すべて merge されても AI が完了を知らせるまでは PR のカラムに merge 済みで残す。", us: "US-018, 008, 010, 063", s: ["会話", "/dev-spec", "設計", "実装", "PR", "会話で確認", "merge", "完了"] },
   { t: "質問と指示", d: "回答や成果物を選び、質問か指示をストックする。見直してから送る。質問はスレッドになり、確定事項は指示としてストックへ戻る。", us: "US-019〜023", s: ["回答を読む", "選択", "質問・指示", "ストック", "送信", "スレッド", "確定事項をストックへ", "指示を送信"] },
   { t: "スマホで返事", d: "通知から一覧を開き、質問に返事をするか、会話の AI を止める。", us: "US-028, 029, 034", s: ["通知", "一覧", "会話", "返事・停止"] },
-  { t: "改善案をレビューして反映する", d: "毎日 04:00 の回で、AI が教訓をまとめて改善案を作る。ツリーの「改善案」から開き、改善案ごとのカードで差分を読み、ファイルの見出しで差分を開閉し、「ファイル全体を見る」で変更後のファイル全体も見られる。変更の背景は改善案の見出しの下で読む。コメントを書くと AI が返信して差分を直す。改善案のカードで採用・却下を選び、反映の確認で「はい (y)」を押すと、最新の既定ブランチに当て直し、差分が変われば見せて確かめてもらい、そのままなら commit・push する。", us: "US-089, UC-017", s: ["ツリーの改善案", "差分を読む", "ファイルの見出しで開閉", "コメントする", "AI が返信", "改善案を採用する", "反映する", "はい (y)", "既定ブランチへ commit・push"] },
+  { t: "改善案をレビューして反映する", d: "毎日 04:00 の回で、AI が教訓をまとめて改善案を作る。ツリーの「改善案」から開き、改善案ごとのカードで差分を読み、ファイルの見出しで差分を開閉し、「ファイル全体を見る」で変更後のファイル全体も見られる。変更の背景は改善案の見出しの下で読む。コメントを書くと AI が返信し、差分を直す指示を書くと差分を直す。改善案のカードで採用・却下を選び、反映の確認で「はい (y)」を押すと、最新の既定ブランチに当て直し、差分が変われば見せて確かめてもらい、そのままなら commit・push する。", us: "US-089, UC-017", s: ["ツリーの改善案", "差分を読む", "ファイルの見出しで開閉", "コメントする", "AI が返信", "改善案を採用する", "反映する", "はい (y)", "既定ブランチへ commit・push"] },
   { t: "調べる", d: "ファイルの中身を検索して開き、必要ならターミナルでコマンドを実行する。開いたファイルにも質問と指示ができる。", us: "US-066〜068, 023", s: ["Space /", "検索結果", "ファイル", "選択", "質問・指示"] },
 ];
 const SHELL = [

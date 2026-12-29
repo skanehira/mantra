@@ -45,6 +45,18 @@ it("改善の AI に反映用の差分をそのまま一度だけ渡し、両項
   expect(cancel).toHaveBeenCalledOnce();
 });
 
+it("（US-089）ハーネスの差分を検査する AI への指示は、ハーネスが mantra 専用であることと、mantra 自身の名前とアプリのツール・機能・規約を個別プロジェクトの情報に含めないことを伝える", async () => {
+  const { deps, complete } = setup();
+  complete.mockResolvedValue(reply(safe));
+  await inspectHarnessDiff(deps, diff);
+  const system = complete.mock.calls[0][0].system;
+  expect(system).toContain("個別プロジェクトとは mantra 以外のプロジェクトを指す。");
+  expect(system).toContain(
+    "ハーネスは mantra 専用なので、mantra 自身の名前と、mantra のアプリのツール・機能・規約は個別プロジェクトの情報に含めない。",
+  );
+  expect(system).not.toContain("複数のプロジェクトで共有するハーネス");
+});
+
 const uncertain = "ハーネスの差分の安全性を判定できませんでした。";
 it.each([
   [
