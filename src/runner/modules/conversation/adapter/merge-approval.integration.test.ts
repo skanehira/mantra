@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { err, ok } from "neverthrow";
@@ -112,6 +120,7 @@ function commit(cwd: string, message: string, files: Record<string, string>): st
 async function setup(
   options: {
     issues?: number[];
+    baseFiles?: Record<string, string>;
     files?: Record<string, string>;
     mainChange?: Record<string, string>;
     extraBranchCommits?: { message: string; files: Record<string, string> }[];
@@ -137,6 +146,7 @@ async function setup(
   const base = commit(projectPath, "最初のコミット", {
     "app.txt": "最初の内容\n",
     "other.txt": "そのまま\n",
+    ...options.baseFiles,
   });
   let originPath: string | null = null;
   if (options.origin) {
@@ -687,6 +697,364 @@ describe("マージ承認とローカルでのマージの結合テスト", () =
     const result = await f.merge("c");
     expect(result._unsafeUnwrap()).toEqual({ result: "queued", position: 1 });
     expect(git(f.originPath!, "rev-parse", "refs/heads/main")).toBe(mergeCommit);
+  });
+
+  it("（US-093）依存の定義が変わるマージでは、既定ブランチの作業場所で vp install を流してから origin へ push する", async () => {
+    const installs: string[] = [];
+    const f = await setup({
+      origin: true,
+      baseFiles: { "package.json": '{"dependencies":{}}\n' },
+      files: {
+        "app.txt": "変更した内容\n",
+        "package.json": '{"dependencies":{"diff":"^10.0.1"}}\n',
+      },
+      wrapMergeGit: (real) => ({
+        ...real,
+        async installDependencies(cwd) {
+          installs.push(cwd);
+          mkdirSync(join(cwd, "node_modules"), { recursive: true });
+          return ok(undefined);
+        },
+      }),
+    });
+    mkdirSync(join(f.projectPath, "node_modules"));
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    const result = await f.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({ result: "queued", position: 1 });
+    expect(installs).toEqual([f.projectPath]);
+    expect(git(f.originPath!, "show", "main:package.json")).toBe(
+      '{"dependencies":{"diff":"^10.0.1"}}',
+    );
+  });
+
+  it("（US-093）依存の定義が変わらず node_modules があるマージでは、vp install を流さない", async () => {
+    const installs: string[] = [];
+    const f = await setup({
+      origin: true,
+      baseFiles: { "package.json": '{"dependencies":{}}\n' },
+      files: { "app.txt": "変更した内容\n" },
+      wrapMergeGit: (real) => ({
+        ...real,
+        async installDependencies(cwd) {
+          installs.push(cwd);
+          return ok(undefined);
+        },
+      }),
+    });
+    mkdirSync(join(f.projectPath, "node_modules"));
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    const result = await f.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({ result: "queued", position: 1 });
+    expect(installs).toEqual([]);
+  });
+
+  it("（US-093）既定ブランチの作業場所に node_modules が無く package.json があるときは、依存の定義が変わらなくても vp install を流す", async () => {
+    const installs: string[] = [];
+    const f = await setup({
+      origin: true,
+      baseFiles: { "package.json": '{"dependencies":{}}\n' },
+      files: { "app.txt": "変更した内容\n" },
+      wrapMergeGit: (real) => ({
+        ...real,
+        async installDependencies(cwd) {
+          installs.push(cwd);
+          mkdirSync(join(cwd, "node_modules"), { recursive: true });
+          return ok(undefined);
+        },
+      }),
+    });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    const result = await f.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({ result: "queued", position: 1 });
+    expect(installs).toEqual([f.projectPath]);
+  });
+
+  it("（US-093）vp install が失敗したときは、既定ブランチを元に戻してマージの失敗として記録する", async () => {
+    const installs: string[] = [];
+    let failFirst = true;
+    const f = await setup({
+      origin: true,
+      baseFiles: { "package.json": '{"dependencies":{}}\n' },
+      files: {
+        "app.txt": "変更した内容\n",
+        "package.json": '{"dependencies":{"diff":"^10.0.1"}}\n',
+      },
+      wrapMergeGit: (real) => ({
+        ...real,
+        async installDependencies(cwd) {
+          installs.push(cwd);
+          if (failFirst) {
+            failFirst = false;
+            return err("ERR_PNPM_OUTDATED_LOCKFILE");
+          }
+          return ok(undefined);
+        },
+      }),
+    });
+    mkdirSync(join(f.projectPath, "node_modules"));
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    const result = await f.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({ result: "queued", position: 1 });
+    expect(installs).toEqual([f.projectPath, f.projectPath]);
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(f.base);
+    expect(git(f.originPath!, "rev-parse", "refs/heads/main")).toBe(f.base);
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT merge_commit AS mergeCommit, merge_error AS mergeError FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({
+      mergeCommit: null,
+      mergeError:
+        "マージできませんでした。既定ブランチ main の依存をそろえられませんでした。ERR_PNPM_OUTDATED_LOCKFILE",
+    });
+    expect(f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get()).toEqual(
+      { stage: "merge_approval" },
+    );
+  });
+
+  it("（US-093）vp install が失敗して node_modules が残っても、戻す先では依存の定義が変わらなくても vp install し直す", async () => {
+    const installs: string[] = [];
+    let failFirst = true;
+    const f = await setup({
+      origin: true,
+      baseFiles: { "package.json": '{"dependencies":{}}\n' },
+      files: { "app.txt": "変更した内容\n" },
+      wrapMergeGit: (real) => ({
+        ...real,
+        async installDependencies(cwd) {
+          installs.push(cwd);
+          mkdirSync(join(cwd, "node_modules"), { recursive: true });
+          if (failFirst) {
+            failFirst = false;
+            return err("ERR_PNPM_NETWORK");
+          }
+          return ok(undefined);
+        },
+      }),
+    });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    const result = await f.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({ result: "queued", position: 1 });
+    expect(installs).toEqual([f.projectPath, f.projectPath]);
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT merge_error AS mergeError FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({
+      mergeError:
+        "マージできませんでした。既定ブランチ main の依存をそろえられませんでした。ERR_PNPM_NETWORK",
+    });
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(f.base);
+  });
+
+  it("（US-093）pre-push フックが失敗したときは、フックの出力を失敗の文に含めて失敗として記録する", async () => {
+    const f = await setup({ origin: true });
+    mkdirSync(join(f.projectPath, ".git", "hooks"), { recursive: true });
+    const hook = join(f.projectPath, ".git", "hooks", "pre-push");
+    writeFileSync(hook, "#!/bin/sh\necho \"TS2307: Cannot find module 'diff'\" >&2\nexit 1\n");
+    chmodSync(hook, 0o755);
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    const result = await f.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({ result: "queued", position: 1 });
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT merge_error AS mergeError FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({
+      mergeError:
+        "マージできませんでした。既定ブランチ main を origin へ push できませんでした。TS2307: Cannot find module 'diff'",
+    });
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(f.base);
+    expect(git(f.originPath!, "rev-parse", "refs/heads/main")).toBe(f.base);
+  });
+
+  it("（US-093）既定ブランチがプロジェクトのディレクトリ以外の worktree で checkout されているときは、その作業場所で vp install と git push を実行する", async () => {
+    const installs: string[] = [];
+    const f = await setup({
+      origin: true,
+      baseFiles: { "package.json": "{}\n" },
+      files: { "app.txt": "変更した内容\n" },
+      wrapMergeGit: (real) => ({
+        ...real,
+        async installDependencies(cwd) {
+          installs.push(cwd);
+          mkdirSync(join(cwd, "node_modules"), { recursive: true });
+          return ok(undefined);
+        },
+      }),
+    });
+    git(f.projectPath, "checkout", "-q", "-b", "dev");
+    const mainWorktree = join(f.projectPath, ".claude", "worktrees", "main-holder");
+    mkdirSync(join(f.projectPath, ".claude", "worktrees"), { recursive: true });
+    git(f.projectPath, "worktree", "add", "-q", mainWorktree, "main");
+    const marker = join(f.home, "hook-cwd.txt");
+    mkdirSync(join(f.projectPath, ".git", "hooks"), { recursive: true });
+    const hook = join(f.projectPath, ".git", "hooks", "pre-push");
+    writeFileSync(hook, `#!/bin/sh\npwd -P > '${marker}'\nexit 1\n`);
+    chmodSync(hook, 0o755);
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    const result = await f.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({ result: "queued", position: 1 });
+    expect(installs[0]).toBe(mainWorktree);
+    expect(readFileSync(marker, "utf8").trim()).toBe(mainWorktree);
+    expect(git(mainWorktree, "rev-parse", "refs/heads/main")).toBe(f.base);
+  });
+
+  it("（US-093）既定ブランチを開く worktree が無いときは、一時的な worktree で vp install と git push を実行して片付ける", async () => {
+    const installs: string[] = [];
+    const f = await setup({
+      origin: true,
+      baseFiles: { "package.json": "{}\n" },
+      files: { "app.txt": "変更した内容\n" },
+      wrapMergeGit: (real) => ({
+        ...real,
+        async installDependencies(cwd) {
+          installs.push(realpathSync(cwd));
+          mkdirSync(join(cwd, "node_modules"), { recursive: true });
+          return ok(undefined);
+        },
+      }),
+    });
+    git(f.projectPath, "checkout", "-q", "-b", "dev");
+    const marker = join(f.home, "hook-cwd.txt");
+    mkdirSync(join(f.projectPath, ".git", "hooks"), { recursive: true });
+    const hook = join(f.projectPath, ".git", "hooks", "pre-push");
+    writeFileSync(hook, `#!/bin/sh\npwd -P > '${marker}'\nexit 1\n`);
+    chmodSync(hook, 0o755);
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    const result = await f.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({ result: "queued", position: 1 });
+    const hookCwd = readFileSync(marker, "utf8").trim();
+    expect(installs).toEqual([hookCwd]);
+    expect(hookCwd).not.toBe(f.projectPath);
+    expect(existsSync(hookCwd)).toBe(false);
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(f.base);
+  });
+
+  it("（US-093）origin の既定ブランチが進んでいてやり直すときは、直前のマージのコミットと新しいコミットの依存の定義の違いで vp install を流す", async () => {
+    const installs: string[] = [];
+    const f = await setup({
+      origin: true,
+      baseFiles: { "package.json": '{"dependencies":{}}\n' },
+      files: { "app.txt": "変更した内容\n" },
+      wrapMergeGit: (real) => ({
+        ...real,
+        async installDependencies(cwd) {
+          installs.push(cwd);
+          mkdirSync(join(cwd, "node_modules"), { recursive: true });
+          return ok(undefined);
+        },
+      }),
+    });
+    mkdirSync(join(f.projectPath, "node_modules"));
+    f.advanceOrigin({
+      "other.txt": "origin の変更\n",
+      "package.json": '{"dependencies":{"origin":"1.0.0"}}\n',
+    });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    const result = await f.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({ result: "queued", position: 1 });
+    expect(installs).toEqual([f.projectPath]);
+    expect(git(f.originPath!, "show", "main:package.json")).toBe(
+      '{"dependencies":{"origin":"1.0.0"}}',
+    );
+    expect(git(f.originPath!, "show", "main:app.txt")).toBe("変更した内容");
+  });
+
+  it("（US-093）merge_commit から再開するときは、その親と merge_commit の依存の定義の違いで vp install を流す", async () => {
+    const installs: string[] = [];
+    const f = await setup({
+      origin: true,
+      baseFiles: { "package.json": '{"dependencies":{}}\n' },
+      wrapMergeGit: (real) => ({
+        ...real,
+        async installDependencies(cwd) {
+          installs.push(cwd);
+          mkdirSync(join(cwd, "node_modules"), { recursive: true });
+          return ok(undefined);
+        },
+      }),
+    });
+    mkdirSync(join(f.projectPath, "node_modules"));
+    const mergeCommit = commit(f.projectPath, "途中のマージ", {
+      "app.txt": "変更した内容\n",
+      "package.json": '{"dependencies":{"diff":"^10.0.1"}}\n',
+    });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    f.database.sqlite
+      .prepare("UPDATE conversation_merge_approvals SET merge_commit=? WHERE conversation_id='c'")
+      .run(mergeCommit);
+    const result = await f.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({ result: "queued", position: 1 });
+    expect(installs).toEqual([f.projectPath]);
+    expect(git(f.originPath!, "rev-parse", "refs/heads/main")).toBe(mergeCommit);
+  });
+
+  it("（US-093）origin の先端へ進めたコンフリクトのあとに依存をそろえられないときは、コンフリクトにせず失敗として記録する", async () => {
+    const installs: string[] = [];
+    let failFirst = true;
+    const f = await setup({
+      origin: true,
+      baseFiles: { "package.json": '{"dependencies":{}}\n' },
+      wrapMergeGit: (real) => ({
+        ...real,
+        async installDependencies(cwd) {
+          installs.push(cwd);
+          if (failFirst) {
+            failFirst = false;
+            return err("ERR_PNPM_NETWORK");
+          }
+          return ok(undefined);
+        },
+      }),
+    });
+    mkdirSync(join(f.projectPath, "node_modules"));
+    const originCommit = f.advanceOrigin({
+      "app.txt": "origin の内容\n",
+      "package.json": '{"dependencies":{"origin":"1.0.0"}}\n',
+    });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    const result = await f.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({ result: "queued", position: 1 });
+    expect(installs).toEqual([f.projectPath, f.projectPath]);
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(f.base);
+    expect(git(f.originPath!, "rev-parse", "refs/heads/main")).toBe(originCommit);
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT merge_error AS mergeError FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({
+      mergeError:
+        "マージできませんでした。既定ブランチ main の依存をそろえられませんでした。ERR_PNPM_NETWORK",
+    });
+    expect(f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get()).toEqual(
+      { stage: "merge_approval" },
+    );
+    expect(
+      f.database.sqlite
+        .prepare("SELECT COUNT(*) AS count FROM conversation_merge_queue WHERE conversation_id='c'")
+        .get(),
+    ).toEqual({ count: 0 });
+    expect(f.messages("c")).toEqual([]);
   });
 
   it("（US-093）プロジェクトのディレクトリが既定ブランチ以外を checkout していて、既定ブランチを開く worktree が無いときも、一時的な worktree で既定ブランチを進めて片付ける", async () => {

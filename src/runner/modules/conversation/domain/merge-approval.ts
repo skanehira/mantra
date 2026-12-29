@@ -146,8 +146,16 @@ export type MergeGit = {
   resetHard(worktreePath: string, commit: string): Promise<Result<void, string>>;
   parentOf(projectPath: string, commit: string): Promise<Result<string | null, string>>;
   hasOrigin(projectPath: string): Promise<Result<boolean, string>>;
+  dependencyDefinitionsChanged(
+    cwd: string,
+    from: string,
+    to: string,
+  ): Promise<Result<boolean, string>>;
+  hasPackageJson(cwd: string): Promise<boolean>;
+  hasNodeModules(cwd: string): Promise<boolean>;
+  installDependencies(cwd: string): Promise<Result<void, string>>;
   pushDefaultBranch(
-    projectPath: string,
+    cwd: string,
     defaultBranch: string,
     commit: string,
   ): Promise<Result<void, string>>;

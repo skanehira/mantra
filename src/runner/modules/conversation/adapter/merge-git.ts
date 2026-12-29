@@ -1,15 +1,70 @@
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { err, ok } from "neverthrow";
+import { runCommand, type CommandResult } from "../../../../shared/command";
 import type { GitRunner } from "../../../../shared/workspace/git-cli";
 import { gitMessage, isolatedMergeTree } from "../../../../shared/workspace/isolated-merge-tree";
 import { createWorktreeChanges } from "./worktree-changes";
 import type { MergeGit } from "../domain/merge-approval";
 
+const outputLineLimit = 20;
+const outputCharLimit = 2000;
+
+export type MergeCommandRunner = (
+  command: string,
+  args: string[],
+  options: { cwd: string },
+) => Promise<CommandResult>;
+
+export type MergeGitOptions = {
+  run?: MergeCommandRunner;
+  appBin?: string;
+};
+
+export function withoutAppBin(
+  path: string | undefined,
+  appBin: string | undefined,
+): string | undefined {
+  if (path === undefined || appBin === undefined) return path;
+  return path
+    .split(delimiter)
+    .filter((entry) => entry !== appBin)
+    .join(delimiter);
+}
+
+function environmentWithoutAppBin(appBin: string | undefined): NodeJS.ProcessEnv | undefined {
+  if (appBin === undefined) return undefined;
+  const path = withoutAppBin(process.env.PATH, appBin);
+  return path === undefined ? undefined : { PATH: path };
+}
+
 function failure(result: { stderr: string; stdout: string }, fallback: string): string {
   return gitMessage({ stdout: result.stdout, stderr: result.stderr, exitCode: 1 }) || fallback;
+}
+
+export function outputSummary(result: { stderr: string; stdout: string }): string {
+  const source = result.stderr.trim() !== "" ? result.stderr : result.stdout;
+  const lines = source
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim() !== "");
+  const tail = lines.slice(-outputLineLimit);
+  const chars = Array.from(tail.join(" / "));
+  const truncated = lines.length > outputLineLimit || chars.length > outputCharLimit;
+  const text = chars.slice(-outputCharLimit).join("");
+  return truncated ? `…${text}` : text;
+}
+
+function pushOutputSummary(result: { stderr: string; stdout: string }): string {
+  return outputSummary({
+    stdout: result.stdout,
+    stderr: result.stderr
+      .split(/\r?\n/)
+      .filter((line) => !/^error: failed to push some refs\b/.test(line))
+      .join("\n"),
+  });
 }
 
 function parseWorktrees(output: string) {
@@ -25,7 +80,15 @@ function parseWorktrees(output: string) {
   return entries;
 }
 
-export function createMergeGit(git: GitRunner): MergeGit {
+export function createMergeGit(git: GitRunner, options: MergeGitOptions = {}): MergeGit {
+  const vpEnvironment = environmentWithoutAppBin(options.appBin);
+  const runCommandFn: MergeCommandRunner =
+    options.run ??
+    ((command, args, commandOptions) =>
+      runCommand(command, args, {
+        cwd: commandOptions.cwd,
+        ...(vpEnvironment === undefined ? {} : { env: vpEnvironment }),
+      }));
   const run = (cwd: string, args: string[]) => git.run(args, { cwd });
   const uncommittedChanges = createWorktreeChanges(git);
   return {
@@ -137,14 +200,39 @@ export function createMergeGit(git: GitRunner): MergeGit {
       if (result.exitCode !== 0) return err(failure(result, "リモートを確認できませんでした"));
       return ok(result.stdout.split(/\r?\n/).includes("origin"));
     },
-    async pushDefaultBranch(projectPath, defaultBranch, commit) {
-      const result = await run(projectPath, [
-        "push",
-        "origin",
-        `${commit}:refs/heads/${defaultBranch}`,
+    async dependencyDefinitionsChanged(cwd, from, to) {
+      const result = await run(cwd, [
+        "diff",
+        "--name-only",
+        from,
+        to,
+        "--",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "patches",
       ]);
       if (result.exitCode !== 0)
-        return err(failure(result, "既定ブランチを origin へ push できませんでした"));
+        return err(failure(result, "依存の定義の差分を確認できませんでした"));
+      return ok(result.stdout.trim().length > 0);
+    },
+    async hasPackageJson(cwd) {
+      return existsSync(join(cwd, "package.json"));
+    },
+    async hasNodeModules(cwd) {
+      return existsSync(join(cwd, "node_modules"));
+    },
+    async installDependencies(cwd) {
+      const result = await runCommandFn("vp", ["install", "--frozen-lockfile"], { cwd });
+      if (result.exitCode !== 0)
+        return err(
+          outputSummary(result) || `vp install が終了コード ${result.exitCode} で終わりました。`,
+        );
+      return ok(undefined);
+    },
+    async pushDefaultBranch(cwd, defaultBranch, commit) {
+      const result = await run(cwd, ["push", "origin", `${commit}:refs/heads/${defaultBranch}`]);
+      if (result.exitCode !== 0) return err(pushOutputSummary(result));
       return ok(undefined);
     },
     async fetchDefaultBranch(projectPath, defaultBranch) {

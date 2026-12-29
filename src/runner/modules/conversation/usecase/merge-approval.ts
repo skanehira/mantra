@@ -344,6 +344,24 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
         branchWorktree = ok(created.value);
       }
       const branchPath = branchWorktree.value!.path;
+      let alignedCommit: string | null = null;
+      let installFailed = false;
+      const alignDependencies = async (from: string, to: string): Promise<Result<void, string>> => {
+        if (!(await git.hasPackageJson(branchPath))) return ok(undefined);
+        const changed = await git.dependencyDefinitionsChanged(branchPath, from, to);
+        if (changed.isErr()) return err(changed.error);
+        const modules = await git.hasNodeModules(branchPath);
+        alignedCommit = to;
+        if (!changed.value && modules && !installFailed) return ok(undefined);
+        const installed = await git.installDependencies(branchPath);
+        installFailed = installed.isErr();
+        return installed;
+      };
+      const restoreAlignedDependencies = async (to: string): Promise<string | null> => {
+        if (alignedCommit === null || alignedCommit === to) return null;
+        const aligned = await alignDependencies(alignedCommit, to);
+        return aligned.isErr() ? aligned.error : null;
+      };
       const branchChanges = await git.uncommittedChanges(branchPath);
       if (branchChanges.isErr())
         return { kind: "failed", error: internalError(branchChanges.error) };
@@ -443,22 +461,32 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
       const failPush = async (restoreTo: string, reason: string): Promise<MergeStepsResult> => {
         const reset = await git.resetHard(branchPath, restoreTo);
         store.clearMergeCommit(id);
+        if (reset.isErr())
+          return { kind: "failed", error: internalError(`${reason} (${reset.error})`) };
+        const restoreError = await restoreAlignedDependencies(restoreTo);
         return {
           kind: "failed",
-          error: internalError(reset.isErr() ? `${reason} (${reset.error})` : reason),
+          error: internalError(restoreError === null ? reason : `${reason} (${restoreError})`),
         };
       };
 
       let pushedToOrigin = false;
       const origin = await git.hasOrigin(projectPath);
-      if (origin.isErr()) return failPush(baseTip, origin.error);
+      if (origin.isErr()) return await failPush(baseTip, origin.error);
       if (origin.value) {
         let currentMergeCommit = mergeCommit;
         let currentBaseTip = baseTip;
+        let dependencyFrom = baseTip;
         let pushError = "";
         for (let attempt = 0; attempt < 3; attempt++) {
           setPhase("pushing");
-          const push = await git.pushDefaultBranch(projectPath, defaultBranch, currentMergeCommit);
+          const aligned = await alignDependencies(dependencyFrom, currentMergeCommit);
+          if (aligned.isErr())
+            return await failPush(
+              currentBaseTip,
+              `既定ブランチ ${defaultBranch} の依存をそろえられませんでした。${aligned.error}`,
+            );
+          const push = await git.pushDefaultBranch(branchPath, defaultBranch, currentMergeCommit);
           if (push.isOk()) {
             pushedToOrigin = true;
             break;
@@ -466,7 +494,7 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
           pushError = push.error;
           const fetched = await git.fetchDefaultBranch(projectPath, defaultBranch);
           if (fetched.isErr())
-            return failPush(
+            return await failPush(
               currentBaseTip,
               `既定ブランチ ${defaultBranch} を origin へ push できませんでした。${pushError}`,
             );
@@ -476,58 +504,68 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
             break;
           }
           if (originTip === null || originTip === currentBaseTip)
-            return failPush(
+            return await failPush(
               currentBaseTip,
               `既定ブランチ ${defaultBranch} を origin へ push できませんでした。${pushError}`,
             );
           const ancestor = await git.isAncestor(projectPath, currentBaseTip, originTip);
-          if (ancestor.isErr()) return failPush(currentBaseTip, ancestor.error);
+          if (ancestor.isErr()) return await failPush(currentBaseTip, ancestor.error);
           if (!ancestor.value) {
             const reverse = await git.isAncestor(projectPath, originTip, currentBaseTip);
-            if (reverse.isErr()) return failPush(currentBaseTip, reverse.error);
+            if (reverse.isErr()) return await failPush(currentBaseTip, reverse.error);
             if (!reverse.value)
-              return failPush(
+              return await failPush(
                 currentBaseTip,
                 `既定ブランチ ${defaultBranch} が origin と分かれているので push できませんでした。手元で状態を確認してください。`,
               );
-            return failPush(
+            return await failPush(
               currentBaseTip,
               `既定ブランチ ${defaultBranch} を origin へ push できませんでした。${pushError}`,
             );
           }
           if (attempt === 2)
-            return failPush(
+            return await failPush(
               currentBaseTip,
               `既定ブランチ ${defaultBranch} を origin へ push できませんでした。${pushError}`,
             );
           const merged = await git.mergeTree(projectPath, originTip, approval.commit);
-          if (merged.isErr()) return failPush(currentBaseTip, merged.error);
+          if (merged.isErr()) return await failPush(currentBaseTip, merged.error);
           if (merged.value.conflict) {
             const reset = await git.resetHard(branchPath, originTip);
-            if (reset.isErr()) return failPush(currentBaseTip, reset.error);
+            if (reset.isErr()) return await failPush(currentBaseTip, reset.error);
+            const restoreError = await restoreAlignedDependencies(originTip);
+            if (restoreError !== null)
+              return await failPush(
+                currentBaseTip,
+                `既定ブランチ ${defaultBranch} の依存をそろえられませんでした。${restoreError}`,
+              );
             return { kind: "conflict" };
           }
           if (merged.value.tree === null)
-            return failPush(currentBaseTip, "マージの結果の木を確認できませんでした。");
+            return await failPush(currentBaseTip, "マージの結果の木を確認できませんでした。");
           const log = await git.commitMessage(projectPath, originTip, approval.commit);
-          if (log.isErr()) return failPush(currentBaseTip, log.error);
+          if (log.isErr()) return await failPush(currentBaseTip, log.error);
           const message = log.value.trim() !== "" ? log.value : title;
           const created = await git.commitTree(projectPath, merged.value.tree, originTip, message);
-          if (created.isErr()) return failPush(currentBaseTip, created.error);
+          if (created.isErr()) return await failPush(currentBaseTip, created.error);
+          const previousMergeCommit = currentMergeCommit;
           currentMergeCommit = created.value;
           const reset = await git.resetHard(branchPath, currentMergeCommit);
           if (reset.isErr()) {
             const rollback = await git.resetHard(branchPath, originTip);
             store.clearMergeCommit(id);
+            const restoreError = rollback.isErr()
+              ? null
+              : await restoreAlignedDependencies(originTip);
+            const reason = rollback.isErr() ? `${reset.error} (${rollback.error})` : reset.error;
             return {
               kind: "failed",
-              error: internalError(
-                rollback.isErr() ? `${reset.error} (${rollback.error})` : reset.error,
-              ),
+              error: internalError(restoreError === null ? reason : `${reason} (${restoreError})`),
             };
           }
           store.setMergeCommit(id, currentMergeCommit);
           currentBaseTip = originTip;
+          dependencyFrom = previousMergeCommit;
         }
         mergeCommit = currentMergeCommit;
       }
@@ -551,8 +589,14 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
       } catch (error) {
         if (error instanceof RecheckFailed) {
           if (!pushedToOrigin) {
-            await git.resetHard(branchPath, baseTip);
+            const reset = await git.resetHard(branchPath, baseTip);
+            const restoreError = reset.isErr() ? null : await restoreAlignedDependencies(baseTip);
             store.clearMergeCommit(id);
+            if (restoreError !== null)
+              return {
+                kind: "failed",
+                error: internalError(`${error.error.message} (${restoreError})`),
+              };
           }
           return { kind: "failed", error: error.error };
         }

@@ -59,6 +59,7 @@
 - 会話の工程と工程の分類は `features/conversation-stage.md`、一覧のカードとカラムは `features/inbox.md` が正本である
 - 会話の worktree とブランチの作成と片付けは `features/worktree-terminal.md` と `features/conversation-lifecycle.md` に従う
 - マージは手元の既定ブランチに行う。既定ブランチの先端は `refs/heads/<既定ブランチ>` とする。origin があるときは、マージしたコミットを origin の既定ブランチへ push する。push が失敗したときだけ、origin の既定ブランチを fetch して確かめる
+- 既定ブランチの作業場所で `git push` と `vp install` を実行する。`git push` の pre-push フックは、`git push` を実行した作業場所の作業ツリーで動く。依存の定義は `features/operations.md`「自動の更新」と同じく `package.json`・`pnpm-lock.yaml`・`pnpm-workspace.yaml`・`patches/` とする
 - Git と `gh` の実行はランナーが行う。画面のサーバーはランナーの口 (`POST /conversations/:id/merge`) に頼み、結果を返す
 - 証跡は会話の発言 (画像と実行結果) に残る。アプリは別に保存しない
 - マージ待ちの列は `conversation_merge_queue` に持つ。列の行は、待っているあいだ (`queued_at` あり)、マージ中のあいだ、衝突を解いているあいだ (`resolving_since` あり) だけ持つ
@@ -165,7 +166,8 @@
 2. **衝突の確認**: 承認の行の `merge_commit` が入っていれば、手順 3 と 4 の途中で止まったときの再開なので、3 を飛ばして 4 へ進む。入っていなければ、既定ブランチの先端と承認のコミットを `git merge-tree --write-tree` で試す (共有の `src/shared/workspace/isolated-merge-tree.ts` を使い、利用者の merge driver・属性・merge の設定を使わない。`DESIGN.md`「既知の制約」の `git merge-tree`)。衝突するなら、既定ブランチを変えずに下の「コンフリクトしたとき」へ進む
 3. **コミットを作る**: マージのコミットのメッセージを `git log --reverse --no-merges --format=%B <既定ブランチの元の先端>..<承認のコミット>` で作り (merge のコミットのメッセージは含めない)、空なら会話の題名を使う。2 の tree と、既定ブランチの元の先端を親にして `git commit-tree <tree> -p <元の先端> -m <メッセージ>` でコミットを作り、その SHA を承認の行の `merge_commit` に書く。commit-tree が失敗したら失敗を返す
 4. **既定ブランチを進める**: 既定ブランチの worktree の先端が元の先端のままであることを確かめ、`git reset --hard <merge_commit>` で進める。失敗したら `git reset --hard <元の先端>` で戻し、承認の行の `merge_commit` を空に戻して失敗を返す。再試行で `merge_commit` が入っているときは、既定ブランチの先端が `merge_commit` ならこの手順を飛ばし、`merge_commit` の祖先なら `git reset --hard <merge_commit>` で進め、どちらでもなければ失敗を返す (手順 3 と 4 の間や、push のやり直しの途中で止まったときの再試行を同じ結果に収束させる)
-5. **origin へ push する**: `git remote` に `origin` が無ければ 6 へ進む。あれば、push の前に `merge_phase` を `pushing` にして、`git push origin <merge_commit>:refs/heads/<既定ブランチ>` で既定ブランチを push する。`--force` は付けない。
+5. **origin へ push する**: `git remote` に `origin` が無ければ 6 へ進む。あれば、push の前に `merge_phase` を `pushing` にして、既定ブランチの作業場所で `git push origin <merge_commit>:refs/heads/<既定ブランチ>` を実行する。`--force` は付けない。
+   - push のたびに、下の「依存の定義と push のフック」に従って既定ブランチの作業場所の依存をそろえる。`vp install --frozen-lockfile` が失敗したら、下の「依存の定義と push のフック」に従って失敗を返す
    - push が成功したら 6 へ進む
    - push が失敗したら、`git fetch origin <既定ブランチ>` で origin の先端を確かめる。取得できないときは、下の「push が失敗したとき」に従って失敗を返す
    - origin の先端が `merge_commit` と同じなら、push は済んでいるので 6 へ進む
@@ -175,6 +177,27 @@
 7. **issue を閉じる**: `issues` の各番号を、プロジェクトのディレクトリで `gh issue close <番号>` で閉じる。各番号を閉じる直前に、`merge_phase` を `closing_issues`、`merge_issue` をその番号にする。閉じられた番号と閉じられなかった番号を分けて返す。閉じられなくても、マージは取り消さない。閉じ終わったら、閉じられなかった番号の配列を `merge_failed_issues` に書き、進み具合を空にし、列の行を消し、`merge` の知らせを出す
 8. **元の会話への知らせ**: 下の「元の会話への知らせ」を行う
 9. **一時的な worktree の片付け**: 1 で一時的な worktree を作ったなら、成功・コンフリクト・失敗のどの経路でも、最後に消す
+
+#### 依存の定義と push のフック
+
+既定ブランチの作業場所の依存は、push の前にそろえる。マージは既定ブランチの作業場所をマージ後のコミットに進めてから push する。そのため、依存の定義が変わるマージでは、`node_modules` がマージ前のままだと pre-push フック (`vp check`・`vp build` など) が失敗する。
+
+- 依存の定義は、`features/operations.md`「自動の更新」と同じく `package.json`・`pnpm-lock.yaml`・`pnpm-workspace.yaml`・`patches/` とする
+- `git push` は既定ブランチを checkout している作業場所で実行する。`git push` の pre-push フックは、`git push` を実行した作業場所の作業ツリーで動く
+- 既定ブランチの作業場所に `package.json` があり、次のどちらかに当たるときは `vp install --frozen-lockfile` を実行する
+  - `node_modules` が無い
+  - 移る前のコミットと移る先のコミットで依存の定義が違う
+- origin があるときは、push のたびに上の規則で確かめる。移る前のコミットは、初回は元の先端とする。push をやり直すときは直前のマージのコミット、`merge_commit` から再開するときはその親とする
+- 既定ブランチを別のコミットへ移すときも、上の規則で依存をそろえる。対象は、push の失敗・コンフリクト・手順 6 の確かめ直しの失敗・push のやり直しの途中で戻すときである
+- `--frozen-lockfile` を付けるのは、追跡しているファイルを書き換えないためである
+- `vp install` を動かすときは、ランナーの PATH からアプリの `node_modules/.bin` を外す (`features/operations.md`「自動の更新」と同じ)
+- 依存の定義の差分の確認 (`git diff`) か `vp install --frozen-lockfile` が失敗したら、マージの失敗として扱う。既定ブランチを直前の基準 (初回は元の先端、やり直しの後は直前の origin の先端) に戻し、`merge_commit` を空に戻す
+- `merge_error` には `マージできませんでした。既定ブランチ <名前> の依存をそろえられませんでした。` と install の出力の要点を書く。出力が空のときは `vp install が終了コード <番号> で終わりました。` を書く
+- 戻す先の依存も上の規則でそろえる。install が失敗して `node_modules` が途中で残ることがあるので、install が失敗したあとの戻しでは、`node_modules` があっても install し直す
+- 戻しの install も失敗したら、その理由を失敗の文に添える
+- コンフリクトで origin の先端へ進めたあとに依存をそろえられなかったときは、コンフリクトにせず失敗として記録する。既定ブランチは直前の基準に戻す
+- コマンドの出力の要点は、標準エラー (空なら標準出力) の空でない行を ` / ` でつないで作る。末尾 20 行かつ 2,000 文字 (Unicode コードポイント) までに切り、切ったときは先頭に `…` を付ける
+- push の出力の要点では、git が付ける `error: failed to push some refs` の行を除く。除いたあとが空なら、失敗の文には要点を添えない
 
 ### マージの進み具合と失敗の記録
 
@@ -199,7 +222,7 @@
 | `merge_phase` | 記録する場面 | 画面の文 |
 | --- | --- | --- |
 | `preparing` | 列の先頭を取ってマージを始めたとき。マージの手順の 1 から 4 まで (既定ブランチの作業場所の確認、衝突の確認、コミットの作成、既定ブランチを進める) | `既定ブランチに反映しています` |
-| `pushing` | 手順 5 で origin へ push する直前。origin の変更を取り込んでやり直す push も含む | `origin へ push しています` |
+| `pushing` | 手順 5 で origin へ push する直前。依存の定義をそろえる `vp install` と、origin の変更を取り込んでやり直す push も含む | `origin へ push しています` |
 | `closing_issues` | 手順 7 で各 issue を閉じる直前 | `issue #<番号> を閉じています` |
 
 - origin が無ければ `pushing` は出さない。閉じる issue が無ければ `closing_issues` は出さない。
@@ -225,6 +248,8 @@
 | --- | --- | --- | --- | --- | --- |
 | コンフリクト | 変えない | `implement` に戻す (`stage_manual` を外し、きっかけ `merge` で履歴を足す) | 消す | `resolving_since` を入れ、`queued_at` を空にする (`auto_merges` は残す) | アプリからの発言 (origin `merge_conflict`) を送り、番を始める |
 | push が拒否され、origin の先端と衝突 | origin の先端に進める | `implement` に戻す (同じ) | 消す | 同じ | 同じ発言 (origin `merge_conflict`) |
+
+- origin の先端に進めるときも、「依存の定義と push のフック」の規則で依存をそろえる。そろえられなければ、コンフリクトにせず失敗として記録する
 
 発言の本文:
 
@@ -257,6 +282,8 @@
 
 - 自動で直せる失敗は、origin の先端が直前の基準の子孫で、取り込んでもコンフリクトしないときである。origin の先端を取り込んでマージをやり直し、もう一度 push する
 - 自動で直せない失敗では、手元の既定ブランチを元に戻し、失敗の文を承認の行に書き、列の行を消して、列の次の会話へ進む。開発者は原因を直して、もう一度マージする
+- 失敗の文には、push の出力の要点を添える。pre-push フックが落ちたときも push の失敗として扱い、フックの出力を失敗の文に含める。`error: failed to push some refs` の行は除く
+- origin と手元の既定ブランチが分かれているときの文には、push の出力の要点を添えない
 - origin の先端が `merge_commit` と同じときは、push は済んでいるものとして成功にする
 
 ### 元の会話への知らせ
@@ -458,7 +485,7 @@ PR #<番号> が既定ブランチ <名前> とコンフリクトしています
 ```
 
 ```json
-{ "state": "failed", "error": "マージできませんでした。既定ブランチ main を origin へ push できませんでした。" }
+{ "state": "failed", "error": "マージできませんでした。既定ブランチ main を origin へ push できませんでした。TS2307: Cannot find module 'diff'" }
 ```
 
 ```json
@@ -537,8 +564,9 @@ PR #<番号> が既定ブランチ <名前> とコンフリクトしています
 | マージの記録と同じトランザクションで `cleanup_requested_at` を書き、記録のあと知らせ `merge_completed` を出す → conversation_merge_approvals | インフラ、ユースケース、共有 | `src/runner/modules/conversation/adapter/merge-approval-store.ts`、`src/runner/modules/conversation/adapter/pr-merge-store.ts`、`src/runner/modules/conversation/usecase/merge-approval.ts`、`src/runner/modules/conversation/usecase/pr-merge.ts`、`src/shared/ipc.ts` | 足す |
 | 知らせ `merge_completed` を出す配線を、マージのユースケースと PR の自動マージのユースケースに渡す | 配線 | `src/runner/app.ts` | 足す |
 | マージ承認の記録とマージ待ちの列の Port (`MergeApprovalStore` に列の操作と `merge_failed_issues` のメソッドを足す) | ドメイン | `src/runner/modules/conversation/domain/merge-approval.ts` | 足す |
-| 列に並べる・列の処理 (先頭から 1 件ずつ、プロジェクトごとに直列)・マージの手順 (承認の確認、worktree の確認、衝突の確認、commit-tree、既定ブランチを進める、origin への push とやり直し、記録、issue の close、親への知らせ)・進み具合と失敗の記録・`merge` の知らせ・位置が変わった会話への知らせ・起動時の後始末 | ユースケース | `src/runner/modules/conversation/usecase/merge-approval.ts` | 足す |
-| 既定ブランチの worktree を探す・作る・消す、`git merge-tree` (共有の `src/shared/workspace/isolated-merge-tree.ts` を使う)、`git commit-tree`、`git reset`、未コミットの変更の数え方、origin の確認、`git push`、`git fetch`、系譜の確認 (`git merge-base --is-ancestor`) | アダプター | `src/runner/modules/conversation/adapter/merge-git.ts` | 足す |
+| 依存の定義の差分の確認・`package.json` と `node_modules` の有無の確認・依存の導入 (`vp install --frozen-lockfile`) の Port (`MergeGit` に `dependencyDefinitionsChanged`・`hasPackageJson`・`hasNodeModules`・`installDependencies` を足す) | ドメイン | `src/runner/modules/conversation/domain/merge-approval.ts` | 足す |
+| 列に並べる・列の処理 (先頭から 1 件ずつ、プロジェクトごとに直列)・マージの手順 (承認の確認、worktree の確認、衝突の確認、commit-tree、既定ブランチを進める、依存をそろえる、既定ブランチの作業場所での push とやり直し、記録、issue の close、親への知らせ)・進み具合と失敗の記録・失敗の文への出力の要点の添付・`merge` の知らせ・位置が変わった会話への知らせ・起動時の後始末 | ユースケース | `src/runner/modules/conversation/usecase/merge-approval.ts` | 足す |
+| 既定ブランチの worktree を探す・作る・消す、`git merge-tree` (共有の `src/shared/workspace/isolated-merge-tree.ts` を使う)、`git commit-tree`、`git reset`、未コミットの変更の数え方、origin の確認、既定ブランチの作業場所での `git push`、`git fetch`、系譜の確認 (`git merge-base --is-ancestor`)、依存の定義の差分の確認 (`git diff --name-only`)、`package.json` と `node_modules` の有無の確認、アプリの `node_modules/.bin` を PATH から外した `vp install --frozen-lockfile` の実行、push の出力の要点 (フックの出力を含む) の整形 | アダプター | `src/runner/modules/conversation/adapter/merge-git.ts` | 足す |
 | `gh issue close` の実行と結果の読み取り。各番号を閉じる前に、その番号を知らせる | アダプター | `src/runner/modules/pull-request/adapter/gh-issues.ts` | 足す |
 | 元の会話への発言 (`child_merged`) と、コンフリクトの会話への発言 (`merge_conflict`) を送る。`conversation_parts` の `merge` を出す | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` (マージの手順から呼ぶ)、`src/shared/ipc.ts` | 足す |
 | 届く前の指示に `origin` を保つ (`queued_instructions.origin`)。`0044_merge_approvals.sql` で列を足す | インフラ、ユースケース | `src/shared/db/schema.ts`、`src/shared/db/migrations/0044_merge_approvals.sql`、`src/runner/modules/conversation/usecase/runtime.ts` | 足す |
@@ -584,15 +612,16 @@ PR #<番号> が既定ブランチ <名前> とコンフリクトしています
 | `pr_merge` の発言の扱い (アプリの発言として表示し、開発者の入力に数えない) | 共有、UI | `src/shared/events.ts`、`src/front/lib/conversation/lines.ts`、`src/runner/modules/flow/domain/lessons.ts` | 足す |
 | PR の自動マージの手順 (PR の作成、CI の失敗やコンフリクトの修正、PR をマージしないこと) | ハーネス | `harness/skills/dev-feat-impl/SKILL.md`、`harness/skills/dev-bugfix/SKILL.md` | 足す |
 | マージの状態の求め方と段階の文の単体テスト | テスト | `src/shared/conversation/merge-status.test.ts` | 足す |
-| 列に並べる・列の処理・進み具合・失敗・自動でマージし直す条件・起動時の後始末の結合テスト | テスト | `src/runner/modules/conversation/adapter/merge-approval.integration.test.ts` | 足す |
+| 依存の定義の差分の確認・`package.json` と `node_modules` の有無の確認・`vp install --frozen-lockfile` の実行・push の出力の要点の整形の単体テスト | テスト | `src/runner/modules/conversation/adapter/merge-git.test.ts` | 足す |
+| 列に並べる・列の処理・進み具合・失敗・依存をそろえる・既定ブランチの作業場所での push・フックの出力の失敗の文・自動でマージし直す条件・起動時の後始末の結合テスト | テスト | `src/runner/modules/conversation/adapter/merge-approval.integration.test.ts` | 足す |
 | PR の自動マージの開始・再開、PR の確認ごとの判定、AI への PR 作成と修正の依頼、完了・人間の判断待ち・起動時の後始末の結合テスト | テスト | `src/runner/modules/conversation/adapter/pr-merge.integration.test.ts` | 作る |
 | マージ待ちとマージ中のカード、会話の末尾、スマホの会話と一覧の行、マージ待ちの操作の単体テスト | テスト | `src/front/components/board/inbox-board.test.ts`、`src/front/lib/conversation/session.test.ts`、`src/front/phone/screens/ConversationScreen.test.tsx`、`src/front/phone/screens/ListScreens.test.tsx` | 足す |
 
 ## エッジケースの決定
 
-1. **空・最小データ**: issue を指定しないマージ承認でも、マージはできる (issue を閉じる処理だけを行わない)。`issues` が空配列のときも同じである。マージ承認の記録が無い会話はマージできない。origin が無く閉じる issue も無ければ、段階は `preparing` のあとすぐに進み具合が消え、`merged` になる。マージの状態は、承認の行が無い会話と、列に並んでおらず進み具合も失敗も `merged` も無い会話では `null` になる。列に 1 件だけ並んでいる会話の位置は 1 である。PR の自動マージでは、issue が無く CI も無い PR は、PR を記録してから 60 秒たっても検査が無ければマージする。`prMerge` は行が無ければ `null` になる
-2. **上限・境界値**: `issues` の件数と列に並べる会話の件数に上限は設けない (issue の重複は許さない)。マージのコミットメッセージが空になるときは会話の題名を使う。閉じる issue が複数あれば、1 件閉じるたびに `merge_issue` を書き換える。経過は 59 秒まで `<秒>秒`、60 秒から `1分<秒>秒` と書く (`features/work-monitor.md`「作業中の会話の表示」)。自動でマージし直す回数は、開発者の承認 1 回につき 2 回までとする。PR の自動マージで自動で直す回数は、同じ PR で 3 回までとする
-3. **エラー時に利用者へ見えるもの**: 列に並べるときの確認の失敗は、サーバーの `message` を画面に出す。列の処理での失敗は、失敗の文を承認の行の `merge_error` に残し (承認の行があり `merged_at` が空のとき)、会話の画面、一覧のカード、スマホの一覧の行に「画面 (PC とスマホ)」に従って出す。マージの手順 4 の失敗と、手順 5 で push できない失敗 (コンフリクトを除く) では、既定ブランチを戻して `merge_commit` を空に戻す。戻す git の操作も失敗したときは、その理由を失敗の文に添える。issue を閉じられなかったときは、マージを完了したうえで、閉じられなかった番号を `merge_failed_issues` に書き、会話の「マージ」の位置に出す文に含める。期限切れで応答だけが失敗したときと、ランナーが途中で止まったときの扱いは「マージの進み具合と失敗の記録」に従う。PR の自動マージの失敗と人間の判断待ちは `conversation_pr_merges.reason` に残し、会話の画面と一覧のカードに出す。PR の確認で PR が読めないときは、理由を変えずに次の確認を待つ。マージと PRマージの操作は、既定ブランチを読まずに受け付ける。画面がプロジェクトの設定を読めないときも、そのまま受け付ける
+1. **空・最小データ**: issue を指定しないマージ承認でも、マージはできる (issue を閉じる処理だけを行わない)。`issues` が空配列のときも同じである。マージ承認の記録が無い会話はマージできない。origin が無く閉じる issue も無ければ、段階は `preparing` のあとすぐに進み具合が消え、`merged` になる。マージの状態は、承認の行が無い会話と、列に並んでおらず進み具合も失敗も `merged` も無い会話では `null` になる。列に 1 件だけ並んでいる会話の位置は 1 である。PR の自動マージでは、issue が無く CI も無い PR は、PR を記録してから 60 秒たっても検査が無ければマージする。`prMerge` は行が無ければ `null` になる。`package.json` が無いプロジェクトでは `vp install` を流さない。origin が無いマージでは push をしないので `vp install` も流さない
+2. **上限・境界値**: `issues` の件数と列に並べる会話の件数に上限は設けない (issue の重複は許さない)。マージのコミットメッセージが空になるときは会話の題名を使う。閉じる issue が複数あれば、1 件閉じるたびに `merge_issue` を書き換える。経過は 59 秒まで `<秒>秒`、60 秒から `1分<秒>秒` と書く (`features/work-monitor.md`「作業中の会話の表示」)。自動でマージし直す回数は、開発者の承認 1 回につき 2 回までとする。PR の自動マージで自動で直す回数は、同じ PR で 3 回までとする。push と `vp install` の出力の要点は、末尾 20 行かつ 2,000 文字 (Unicode コードポイント) までとし、切ったときは先頭に `…` を付ける
+3. **エラー時に利用者へ見えるもの**: 列に並べるときの確認の失敗は、サーバーの `message` を画面に出す。列の処理での失敗は、失敗の文を承認の行の `merge_error` に残し (承認の行があり `merged_at` が空のとき)、会話の画面、一覧のカード、スマホの一覧の行に「画面 (PC とスマホ)」に従って出す。マージの手順 4 の失敗と、手順 5 で push できない失敗 (コンフリクトを除く) では、既定ブランチを戻して `merge_commit` を空に戻す。戻す git の操作も失敗したときは、その理由を失敗の文に添える。`vp install --frozen-lockfile` の失敗と pre-push フックの失敗も、失敗の文 (`merge_error`) に install または push の出力の要点を含める。失敗の文は会話の画面、一覧のカード、スマホの一覧の行に出す。issue を閉じられなかったときは、マージを完了したうえで、閉じられなかった番号を `merge_failed_issues` に書き、会話の「マージ」の位置に出す文に含める。期限切れで応答だけが失敗したときと、ランナーが途中で止まったときの扱いは「マージの進み具合と失敗の記録」に従う。PR の自動マージの失敗と人間の判断待ちは `conversation_pr_merges.reason` に残し、会話の画面と一覧のカードに出す。PR の確認で PR が読めないときは、理由を変えずに次の確認を待つ。マージと PRマージの操作は、既定ブランチを読まずに受け付ける。画面がプロジェクトの設定を読めないときも、そのまま受け付ける
 4. **並行操作・二重実行**: 同じ会話へのマージの要求は、列に並べる部分を会話の直列処理で 1 つずつ扱う。マージ中のあいだに届いた要求は「マージしています。終わるまで待ってください。」で失敗し、マージ待ちのあいだに届いた要求は「マージ待ちです。順番が来るまで待ってください。」で失敗する。別の会話のマージが同時に来ても、列の処理をプロジェクトを単位にした排他で 1 件ずつにする。列に並べる操作は排他を待たない。列の先頭を取ってからマージが終わるまで、そのプロジェクトの次の会話は処理しない。先頭の会話が作業中なら、排他を離れて待ち、ほかの会話のマージを待たせない。列の処理の途中で別の会話が列に並ぶと、今の会話の後ろに並び、処理の終わりに列を確かめ直して続ける。手順 3 と 4 の間、または 5 の push の途中で止まったときの再試行は、`merge_commit` と既定ブランチの先端で再開位置を決める (手順 4)。push が成功して記録の前に止まったときは、同じコミットをもう一度 push しても fast-forward で成功する。マージ中のあいだは画面のマージの操作を出さず、`:merge` を実行してもメッセージ「マージしています。終わるまで待ってください。」を出して開始しない。別の端末で開いた画面にも同じマージ待ちの位置とマージ中の表示が出る。マージの途中に開発者の入力か `:status` で工程が変わったときは、承認の行と列の行が消え、進み具合も表示も消える。マージの手順 6 の確かめ直しで失敗し、push していなければ既定ブランチを戻す (既存の規則)。PR の自動マージとローカルのマージは同時に進めない。PR の自動マージが `creating`・`waiting_ci`・`fixing`・`merging` のいずれかか、`waiting_human` で開いている PR があるあいだはローカルのマージを受け付けない。ローカルのマージの記録があるあいだは PR の自動マージを受け付けない。PR の自動マージの処理は会話の直列処理と PR の確認の直列処理で 1 つずつ行い、修正を頼むのは会話が `idle` のときだけにする。同じ失敗で修正を頼むのは、PR の先頭のコミットが変わったか、別の確認で失敗が続いたときだけにする。マージが済んだときの片付けの依頼は、マージの記録と同じトランザクションで残し、画面のサーバーが知らせを受けたとき、ランナーとつなぎ直したとき、起動したときに処理する。片付けと、会話を閉じる操作・開発者の入力・worktree の作り直しの重なりは `features/worktree-terminal.md`「マージが済んだときの片付け」に従う
 5. **再表示時の整合**: 列に並べる操作と列の処理のあいだは、ランナーが `merge` の知らせを出し (列の位置が変わった会話も含む)、画面のサーバーが `inbox` と `conversation:<id>` の `changed` を出す。画面はそれを受けて一覧と会話を読み直す。会話の詳細と一覧は、つなぎ直したときと開き直したときに SQLite から最新の値を読む。5 秒ごとの一覧の読み直しでも追いつく
 6. **表示の寿命**: マージ待ちの表示は、列の行の `queued_at` が空になる (マージが始まるか、列から外れる) まで出す。マージ中の表示は進み具合が消えるまで、失敗の表示はもう一度マージするか承認の記録が変わるまで出す。`merged` の状態はマージが済んだ会話に残る。マージ承認の承認の行は、工程がマージ承認から離れたら消す (コンフリクトのときも消す)。マージが済んだ行は残す (会話の worktree を消すときの未 push の判定に使う)。`cleanup_requested_at` は片付けの依頼が残っているあいだだけ入り、処理が終わると空になる。列の行は、マージが済んだとき、失敗したとき、列から外れたときに消す (コンフリクトのときは `resolving_since` を残して残す)。マージ承認待ちの通知は、マージするか PRマージを押すか、会話に指示を送るか、工程が変わると消える (`features/inbox.md`「ほかの端末の通知を消す」)
@@ -628,6 +657,7 @@ PR #<番号> が既定ブランチ <名前> とコンフリクトしています
     - `harness/skills/dev-feat-impl/SKILL.md` と `harness/skills/dev-bugfix/SKILL.md` のマージ承認のあとの対応に、PR の自動マージで CI の失敗やコンフリクトを直すときの手順を足す。PR の作成は既存の `workflow-create-pr` の非対話モードを使う
     - 一覧とプロジェクトのボードのカードの `m` でマージを開く操作を消す。`src/front/buffer/keymap/defaults.ts` の `m` は `board.mark` になり、`src/front/components/board/Board.tsx` の `board.merge` と `src/front/components/board/board-actions.ts` のインターセプタを消す。`CardActions` の `mergeConversation` と `src/front/desktop.tsx` の `rowActions.mergeConversation` も消す。`src/front/pages/inbox.test.tsx` のマージ承認のカードの `m` のテスト 2 本と、`mount` の `rows` の `mergeConversation` を消し、`e2e/merge-approval.spec.ts` を会話の画面の「マージ」ボタンでマージする流れに変える
     - PC の確認のモーダルを消す。`src/front/components/conversation/MergeConfirmModal.tsx` を消し、`src/front/lib/conversation/merge-approval.ts` から確認の文とモーダルを開く関数を消す。`src/front/lib/conversation/session.ts` の `requestMerge` と `requestPrMerge` は確認を出さずに API を呼び、既定ブランチを読まない。単体テスト (`src/front/lib/conversation/merge-approval.test.tsx`、`src/front/lib/conversation/session.test.ts`) と E2E (`e2e/merge-approval.spec.ts`) は、確認のモーダルを待たずに操作して結果を確かめる形に変える。`docs/design/features/buffer-ui.md`「機能が描くモーダル」「y / n の確認」、`docs/design/DESIGN.md`「挙動の方針」「画面の共通の作り」、`docs/design/OVERVIEW.md`「仕様の中心になる決まり」で、マージの承認を確認の対象から外す。`docs/design/USECASES.md` と `docs/design/features/inbox.md` の、マージ承認のカードの `m` の受け入れ基準の「マージの確認は出ず」は「マージは始まらず」に言い換え、`src/front/pages/inbox.test.tsx` のテスト名も合わせる
+    - 依存をそろえる処理と push の出力の要点を足すと、`docs/design/DESIGN.md`「既知の制約」に、`git push` の pre-push フックが `git push` を実行した作業場所の作業ツリーで動くことを足す。`docs/design/USECASES.md` の US-093 の受け入れ基準に、依存の定義が変わるマージで `vp install --frozen-lockfile` を流してから push すること、install と pre-push フックが失敗したときの扱いを足す。`src/runner/modules/conversation/adapter/merge-git.test.ts` と `src/runner/modules/conversation/adapter/merge-approval.integration.test.ts` を合わせる
 
 ## テスト方針
 
@@ -659,6 +689,15 @@ PR #<番号> が既定ブランチ <名前> とコンフリクトしています
 | （US-093）origin と手元の既定ブランチが分かれていて push できないときは、マージを失敗として記録し、手元の既定ブランチを戻して承認を残す | 結合 |
 | （US-093）origin から既定ブランチを取得できないときは、マージを失敗として記録し、手元の既定ブランチを戻す | 結合 |
 | （US-093）merge_commit が入っていて既定ブランチの先端が merge_commit のときも、origin へ push する | 結合 |
+| （US-093）依存の定義が変わるマージでは、既定ブランチの作業場所で `vp install --frozen-lockfile` を流してから origin へ push する | 結合 |
+| （US-093）依存の定義が変わらず `node_modules` があるマージでは、`vp install` を流さない | 結合 |
+| （US-093）既定ブランチの作業場所に `node_modules` が無く `package.json` があるときは、依存の定義が変わらなくても `vp install --frozen-lockfile` を流してから push する | 結合 |
+| （US-093）`vp install --frozen-lockfile` が失敗したときは、既定ブランチを元に戻してマージの失敗として記録し、失敗の文に install の出力が入る | 結合 |
+| （US-093）pre-push フックが失敗したときは、マージの失敗として記録し、失敗の文にフックの出力が入り、`error: failed to push some refs` の行は入らない | 結合 |
+| （US-093）既定ブランチがプロジェクトのディレクトリ以外の worktree で checkout されているときは、その作業場所で `vp install` と `git push` を実行し、pre-push フックがその作業場所で動く | 結合 |
+| （US-093）既定ブランチを開く worktree が無いときは、一時的な worktree で `vp install` と `git push` を実行して片付ける | 結合 |
+| （US-093）push の出力の要点は、末尾 20 行かつ 2,000 文字に収まり、切ったときは先頭に `…` が付く | 単体 |
+| （US-093）`vp install --frozen-lockfile` の出力の要点は失敗の文に入り、出力が空のときは終了コードが入る | 単体 |
 | （US-093）マージ承認の会話で既定ブランチとコンフリクトすると、既定ブランチは変わらず、工程が実装に戻り、会話に main を取り込んで解くよう発言が届く | 結合 |
 | （US-093）マージがコンフリクトしたときは、列の次の会話のマージが先に進む | 結合 |
 | （US-093）コンフリクトを解いた AI が振る舞いやテストを変えていないと判断して `merge_approval` を `auto_merge` 付きで知らせると、開発者の操作なしで列の後ろに並べ直してマージされ、工程が完了になる | 結合 |
@@ -715,6 +754,7 @@ PR #<番号> が既定ブランチ <名前> とコンフリクトしています
 - 結合は本物の SQLite、一時ディレクトリの本物の git のリポジトリ、`gh` の偽物、偽物の AI (Agent SDK) で確かめる。PR の作成と修正の依頼は偽物の AI が台本どおりに `report_pull_request` と push を返す
 - `gh issue close` の偽物は、閉じられた番号と失敗した番号を返すようにして、両方の結果を確かめる
 - origin は、一時ディレクトリに作った本物の bare リポジトリで確かめる。origin の先端を進める変更は、別の clone から push して作る
+- 結合 (依存とフック): `vp install` は偽物のコマンドで確かめ、既定ブランチの作業場所の `package.json` と `node_modules` の有無と `git diff` で流すかを決める。pre-push フックは一時ディレクトリのリポジトリの `.git/hooks/pre-push` に置いて確かめる
 - 進み具合の段階は、git と gh の偽物が返るまで待たせて、段階と issue の番号が変わることを確かめる
 - 単体は、マージの状態を持たせた会話とカード、マージの状態を返す偽の API で確かめる
 - 結合 (片付け): マージの記録と同じトランザクションで `cleanup_requested_at` が入ることと、知らせ `merge_completed` を受けた画面のサーバーが worktree とブランチを消すことを確かめる。設計完了の会話が同じ worktree を作業ディレクトリにしていても消えることを確かめる。会話に入力が届いたときと閉じたときは消えないこと、画面のサーバーの起動時に依頼の列が残っていれば処理することも確かめる。片付けが worktree の排他を持っているあいだに送った入力が 409 で断られ、そのあと送り直すと worktree を作り直して届くことも確かめる。ブランチを残したときは、画面に新しいメッセージを出さずに画面のサーバーのログに理由が残ることを確かめる

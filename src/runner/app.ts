@@ -699,7 +699,7 @@ export async function startRunnerApp(options: {
     const pullRequestStore = createSqlitePullRequestStore(database.sqlite);
     const mergeApprovalStore = createMergeApprovalStore(database.sqlite);
     const prMergeStore = createPrMergeStore(database.sqlite);
-    const mergeGit = git.merge ?? createMergeGit(createGitCli());
+    const mergeGit = git.merge ?? createMergeGit(createGitCli(), { appBin: options.appBin });
     const ghIssues = createGhIssues(gh);
     const ghPullRequests = createGhPullRequests(gh);
     const prMerge = createPrMerge({
