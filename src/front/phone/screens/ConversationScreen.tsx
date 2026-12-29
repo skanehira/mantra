@@ -2583,7 +2583,7 @@ function Timeline({
     if (event.type === "answer") answered.set(event.payload.request_id, event.payload.answers);
   const lastUser = store.events.findLast((event) => event.type === "user_message")?.seq;
   const scrollTo =
-    focusSeq !== null ? null : opening.tail ? null : opening.recent ? "unread" : lastUser;
+    focusSeq !== null ? null : opening.tail ? null : opening.hasUnread ? "unread" : lastUser;
   const queue = [...data.queue].sort((a, b) => a.position - b.position);
   const reply = useMarkdownDocument(store.reply);
   const after = store.events.findLast(endsPartialReply)?.seq ?? 0;
