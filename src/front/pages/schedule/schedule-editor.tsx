@@ -42,13 +42,6 @@ const phoneTextareaClass =
 const phoneSelectClass =
   "h-11 w-full appearance-none rounded-lg border border-line bg-ground pl-3 pr-8 text-[16px] text-ink disabled:opacity-60";
 
-export function isEditableKeyTarget(event: { target: EventTarget | null }): boolean {
-  const target = event.target as HTMLElement | null;
-  if (!target) return false;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
-}
-
 export const targetKindLabels: Record<EditorValues["targetKind"], string> = {
   new_once: "最初の実行で会話を作り、使い回す",
   new: "実行のたびに新しい会話を作る",

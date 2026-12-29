@@ -19,6 +19,10 @@ import {
 } from "../../../shared/agent";
 import type { ScheduleDeliveryView, ScheduleTaskView } from "../../../shared/schedule/api";
 import type { ServerMessage } from "../../../shared/ws";
+import { BufferController } from "../../buffer/controller";
+import type { KeymapConfig } from "../../buffer/keymap/registry";
+import { Layout } from "../../buffer/Layout";
+import { press } from "../../items/item-window.test-support";
 import { ScheduleApiError, type ScheduleApi } from "../../lib/schedule/api";
 import { createScheduleStore } from "../../lib/schedule/store";
 import { SchedulePage } from "./schedule-page";
@@ -137,7 +141,44 @@ function apiMock(overrides: Partial<ScheduleApi> = {}): ScheduleApi {
   };
 }
 
-const controller = () => ({ navigate: vi.fn(), notify: vi.fn() });
+const controller = (options: { keymap?: KeymapConfig } = {}) => {
+  const navigate = vi.fn();
+  const notify = vi.fn();
+  const value = new BufferController({
+    url: "/schedule",
+    navigate,
+    ...(options.keymap
+      ? {
+          keymap: {
+            load: async () => options.keymap!,
+            subscribe: () => () => {},
+            save: vi.fn(),
+          },
+        }
+      : {}),
+  });
+  value.navigate = navigate as unknown as BufferController["navigate"];
+  value.notify = notify as unknown as BufferController["notify"];
+  return value as BufferController & {
+    navigate: ReturnType<typeof vi.fn>;
+    notify: ReturnType<typeof vi.fn>;
+  };
+};
+const renderWithLayout = (ui: ReactElement, c: BufferController) =>
+  render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <Layout controller={c} main={ui} />
+    </SWRConfig>,
+  );
+function registerHome(c: BufferController) {
+  c.actions.register({
+    name: "home",
+    label: "一覧",
+    group: "開く・戻る",
+    where: "どこでも",
+    run: () => void c.navigate("/"),
+  });
+}
 const renderSwr = (ui: ReactElement) =>
   render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{ui}</SWRConfig>);
 const scheduleStub = () => {
@@ -2114,5 +2155,315 @@ describe("編集の欄の組の値と送る内容", () => {
       kind: "update",
       body: { expected_revision: 3, title: "題名" },
     });
+  });
+});
+
+describe("PC の定期タスクの画面のキーの割り当て", () => {
+  const listPage = async (
+    options: { api?: ScheduleApi; controller?: ReturnType<typeof controller> } = {},
+  ) => {
+    const api = options.api ?? apiMock({ list: vi.fn(async () => [taskView()]) });
+    const c = options.controller ?? controller();
+    registerHome(c);
+    renderWithLayout(
+      <SchedulePage
+        controller={c}
+        api={api}
+        store={createScheduleStore({ api })}
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      c,
+    );
+    await screen.findByRole("heading", { name: "定期タスク" });
+    return {
+      api,
+      c,
+      root: () => document.querySelector<HTMLElement>("[data-schedule-page]")!,
+    };
+  };
+  const detailPage = async (
+    options: {
+      api?: ScheduleApi;
+      controller?: ReturnType<typeof controller>;
+      tab?: "rules" | "records";
+    } = {},
+  ) => {
+    const task = taskView();
+    const api = options.api ?? apiMock({ get: vi.fn(async () => task) });
+    const c = options.controller ?? controller();
+    registerHome(c);
+    renderWithLayout(
+      <ScheduleDetailPage
+        controller={c}
+        api={api}
+        taskId={task.id}
+        tab={options.tab ?? "rules"}
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      c,
+    );
+    await screen.findByRole("heading", { name: "デプロイの確認" });
+    return {
+      api,
+      c,
+      root: () => document.querySelector<HTMLElement>("[data-schedule-detail]")!,
+    };
+  };
+  const newPage = async (
+    options: { api?: ScheduleApi; controller?: ReturnType<typeof controller> } = {},
+  ) => {
+    const api = options.api ?? apiMock();
+    const c = options.controller ?? controller();
+    registerHome(c);
+    renderWithLayout(<ScheduleNewPage controller={c} api={api} now={() => NOW} />, c);
+    await screen.findByLabelText("定期タスクの名前");
+    return {
+      api,
+      c,
+      root: () => document.querySelector<HTMLElement>("[data-schedule-new]")!,
+    };
+  };
+  const candidates = () => screen.queryByLabelText("続けて押せるキー");
+
+  it("一覧の画面 (PC) で Space を押すと候補が出て、Space h で一覧が開き、Space m で左のツリーが開閉する", async () => {
+    const { c, root } = await listPage();
+    press(root(), "<Space>");
+    expect(candidates()?.textContent).toContain("h 一覧");
+    expect(candidates()?.textContent).toContain("m ツリーを開く・閉じる");
+    press(root(), "m");
+    expect(c.snapshot().treeOpen).toBe(false);
+    press(root(), "<Space>");
+    press(root(), "m");
+    expect(c.snapshot().treeOpen).toBe(true);
+    press(root(), "<Space>");
+    press(root(), "h");
+    expect(c.navigate).toHaveBeenCalledWith("/");
+  });
+
+  it("詳細・記録・新規の画面 (PC) でも Space を押すと候補が出て、Space のあとのキーがキーの割り当てとして働く", async () => {
+    const detail = await detailPage();
+    press(detail.root(), "<Space>");
+    expect(candidates()?.textContent).toContain("m ツリーを開く・閉じる");
+    press(detail.root(), "m");
+    expect(detail.c.snapshot().treeOpen).toBe(false);
+    press(detail.root(), "<Space>");
+    press(detail.root(), "h");
+    expect(detail.c.navigate).toHaveBeenCalledWith("/");
+    cleanup();
+
+    const records = await detailPage({ tab: "records" });
+    press(records.root(), "<Space>");
+    expect(candidates()?.textContent).toContain("m ツリーを開く・閉じる");
+    press(records.root(), "m");
+    expect(records.c.snapshot().treeOpen).toBe(false);
+    cleanup();
+
+    const created = await newPage();
+    press(created.root(), "<Space>");
+    expect(candidates()?.textContent).toContain("h 一覧");
+    press(created.root(), "h");
+    expect(created.c.navigate).toHaveBeenCalledWith("/");
+    press(created.root(), "<Space>");
+    press(created.root(), "m");
+    expect(created.c.snapshot().treeOpen).toBe(false);
+  });
+
+  it("Space のあとに候補に無いキーか Esc を押すと、何もせずに候補が閉じ、ページのキーも働かない", async () => {
+    const { c, root } = await listPage();
+    press(root(), "<Space>");
+    expect(candidates()).toBeTruthy();
+    press(root(), "q");
+    expect(candidates()).toBeNull();
+    expect(c.snapshot().prefix).toBe("");
+    expect(c.snapshot().treeOpen).toBe(true);
+    expect(c.navigate).not.toHaveBeenCalled();
+    press(root(), "<Space>");
+    press(root(), "<Esc>");
+    expect(candidates()).toBeNull();
+    expect(c.snapshot().prefix).toBe("");
+  });
+
+  it("Ctrl+w のあとに h と l を押すとキーの割り当ての続きとして働き、割り当ての無いキーか Esc を押すと何もせずに続きを待つのをやめる", async () => {
+    const { c, root } = await listPage();
+    const move = vi.spyOn(c, "move");
+    press(root(), "<C-w>");
+    expect(c.snapshot().prefix).toBe("<C-w>");
+    press(root(), "h");
+    expect(move.mock.calls).toEqual([[-1]]);
+    press(root(), "<C-w>");
+    press(root(), "l");
+    expect(move.mock.calls).toEqual([[-1], [1]]);
+    expect(c.snapshot().prefix).toBe("");
+    press(root(), "<C-w>");
+    press(root(), "G");
+    expect(move.mock.calls).toEqual([[-1], [1]]);
+    expect(c.snapshot().prefix).toBe("");
+    press(root(), "<C-w>");
+    press(root(), "<Esc>");
+    expect(move.mock.calls).toEqual([[-1], [1]]);
+    expect(c.snapshot().prefix).toBe("");
+  });
+
+  it("Space のあとにマウスでページの要素を押すと、待っているキー列と候補を捨てる", async () => {
+    const { c, root } = await listPage();
+    press(root(), "<Space>");
+    expect(candidates()).toBeTruthy();
+    fireEvent.pointerDown(screen.getByRole("heading", { name: "定期タスク" }));
+    expect(c.snapshot().prefix).toBe("");
+    expect(c.snapshot().prefixChoices).toEqual([]);
+    expect(candidates()).toBeNull();
+  });
+
+  it("ボタンは Enter で押せ、Space はプレフィックスとして候補を開く。プレフィックスを Space 以外にして Space で始まる固定の割り当ても無ければ Space でボタンを押せる", async () => {
+    const user = userEvent.setup();
+    const { c } = await listPage();
+    const button = screen.getByRole("button", { name: "新しい定期タスク" });
+    button.focus();
+    await user.keyboard("{Enter}");
+    expect(c.navigate).toHaveBeenCalledWith("/schedule/new");
+    button.focus();
+    await user.keyboard(" ");
+    expect(c.navigate).toHaveBeenCalledTimes(1);
+    expect(candidates()).toBeTruthy();
+    expect(c.snapshot().prefix).toBe("<Space>");
+    cleanup();
+
+    const second = await listPage({
+      controller: controller({ keymap: { version: 1, leader: ",", entries: [] } }),
+    });
+    const other = screen.getByRole("button", { name: "新しい定期タスク" });
+    other.focus();
+    await user.keyboard(" ");
+    expect(second.c.navigate).toHaveBeenCalledWith("/schedule/new");
+    expect(candidates()).toBeNull();
+    expect(second.c.snapshot().prefix).toBe("");
+  });
+
+  it("一覧の確認を出しているあいだは y / n と確認のボタンの操作だけを使い、Space を押しても候補を開かず、キーの割り当ての動作を呼ばない", async () => {
+    const clearEnded = vi.fn(async () => ({ deleted: 1 }));
+    const api = apiMock({
+      list: vi.fn(async () => [
+        taskView({ id: "ended", title: "終わったタスク", status: "ended", nextRunAt: null }),
+      ]),
+      clearEnded,
+    });
+    const { c } = await listPage({ api });
+    fireEvent.change(screen.getByLabelText("状態"), { target: { value: "all" } });
+    await screen.findByText("終わったタスク");
+    fireEvent.click(screen.getByRole("button", { name: "終了したタスクを消す" }));
+    const no = screen.getByRole("button", { name: "いいえ (n)" });
+    no.focus();
+    fireEvent.keyDown(no, { key: " " });
+    expect(candidates()).toBeNull();
+    expect(c.snapshot().prefix).toBe("");
+    fireEvent.keyDown(no, { key: "m" });
+    expect(c.snapshot().treeOpen).toBe(true);
+    fireEvent.keyDown(no, { key: "Escape" });
+    expect(screen.getByRole("button", { name: "はい (y)" })).toBeInTheDocument();
+    expect(clearEnded).not.toHaveBeenCalled();
+    fireEvent.keyDown(no, { key: "y" });
+    await waitFor(() => expect(clearEnded).toHaveBeenCalledTimes(1));
+  });
+
+  it("詳細の削除の確認を出しているあいだは、Space を押しても候補を開かず、Esc で閉じない", async () => {
+    const remove = vi.fn(async (id: string) => ({ id, deleted: true as const }));
+    const { c, root } = await detailPage({ api: apiMock({ remove }) });
+    fireEvent.click(screen.getByRole("button", { name: "削除する" }));
+    const no = screen.getByRole("button", { name: "いいえ (n)" });
+    no.focus();
+    fireEvent.keyDown(no, { key: " " });
+    expect(candidates()).toBeNull();
+    expect(c.snapshot().prefix).toBe("");
+    fireEvent.keyDown(no, { key: "m" });
+    expect(c.snapshot().treeOpen).toBe(true);
+    fireEvent.keyDown(root(), { key: "Escape" });
+    expect(screen.getByRole("button", { name: "はい (y)" })).toBeInTheDocument();
+    fireEvent.keyDown(no, { key: "y" });
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("t1", 3));
+  });
+
+  it("詳細の入力欄では Space や Enter が欄の操作になり、候補を開かない", async () => {
+    const user = userEvent.setup();
+    const patch = vi.fn(async () => taskView());
+    const { c, root } = await detailPage({ api: apiMock({ patch }) });
+    const title = screen.getByLabelText("定期タスクの名前");
+    title.focus();
+    await user.type(title, " :j");
+    expect(title).toHaveValue("デプロイの確認 :j");
+    expect(c.snapshot().prefix).toBe("");
+    expect(candidates()).toBeNull();
+    await user.keyboard("{Enter}");
+    expect(patch).not.toHaveBeenCalled();
+    const prompt = screen.getByLabelText("指示");
+    prompt.focus();
+    await user.type(prompt, " :j");
+    expect(prompt).toHaveValue("デプロイの状態を確認してください。 :j");
+    expect(candidates()).toBeNull();
+    expect(c.snapshot().prefix).toBe("");
+    fireEvent.keyDown(root(), { key: "Enter" });
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+  });
+
+  it("新規の入力欄では Space や Enter が欄の操作になり、欄の外で Enter を押すと作成する", async () => {
+    const user = userEvent.setup();
+    const create = vi.fn(async () => taskView({ id: "created" }));
+    const { c, root } = await newPage({ api: apiMock({ create }) });
+    const title = screen.getByLabelText("定期タスクの名前");
+    title.focus();
+    await user.type(title, "新しいタスク");
+    await user.keyboard("{Enter}");
+    expect(create).not.toHaveBeenCalled();
+    const prompt = screen.getByLabelText("指示");
+    prompt.focus();
+    await user.type(prompt, "指示 :j");
+    expect(prompt).toHaveValue("指示 :j");
+    expect(candidates()).toBeNull();
+    expect(c.snapshot().prefix).toBe("");
+    fireEvent.keyDown(root(), { key: "Enter" });
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(c.navigate).toHaveBeenCalledWith("/schedule/created"));
+  });
+
+  it("Space を押したときの候補に、会話を開いていないと使えない動作と会話かプロジェクトを開いていないと使えない動作は出ない", async () => {
+    const { c, root } = await listPage();
+    const runs = {
+      "stock.list": vi.fn(),
+      "thread.list": vi.fn(),
+      "stock.send.all": vi.fn(),
+      "subagent.list": vi.fn(),
+      "command.list": vi.fn(),
+      "files.tree": vi.fn(),
+      "files.grep": vi.fn(),
+    };
+    act(() => {
+      for (const [name, run] of Object.entries(runs)) {
+        c.actions.register({
+          name,
+          label: name,
+          group: "そのほか",
+          where: "テスト",
+          ...(name.startsWith("files.")
+            ? { requiresConversationOrProject: true }
+            : { requiresConversation: true }),
+          run,
+        });
+      }
+    });
+    press(root(), "<Space>");
+    const text = candidates()?.textContent ?? "";
+    expect(text).not.toContain("stock.list");
+    expect(text).not.toContain("thread.list");
+    expect(text).not.toContain("stock.send.all");
+    expect(text).not.toContain("subagent.list");
+    expect(text).not.toContain("command.list");
+    expect(text).not.toContain("files.tree");
+    expect(text).not.toContain("files.grep");
+    for (const key of ["l", "r", "a", "j", "e", "/"]) {
+      press(root(), "<Space>");
+      press(root(), key);
+    }
+    expect(Object.values(runs).every((run) => run.mock.calls.length === 0)).toBe(true);
   });
 });

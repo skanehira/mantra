@@ -1400,7 +1400,7 @@ const impCautions = (x, st) => [
    上から題名と件数・進捗の詳細、前回の反映、回の行、反映のボタンと確認、改善案のカードを並べる。
    改善案のカードは見出し・操作 (却下する / 採用する)・変更の背景・ファイルごとに開閉する変更の単位。
    変更の単位は差分 (25 行を超えるものは畳む)・ファイル全体の表示・コメントと AI の返信・コメントするの入力欄。
-   反映の確認は操作の欄に文と「はい (y)」「いいえ (n)」を出し、y / n / Esc でも答える。確認中は本体のボタンを押せない。キー操作は通常の部品と同じ (Tab で移り Enter / Space で押す)。 */
+   反映の確認は操作の欄に文と「はい (y)」「いいえ (n)」を出し、y / n / Esc でも答える。確認中は本体のボタンを押せない。キー操作は通常の部品と同じ (Tab で移り Enter で押す。Space はプレフィックス)。 */
 const impNow = () => "たった今";
 function impAiReply(text) {
   if (/(直して|変えて|修正|更新|足して|消して|追加)/.test(text))
@@ -2977,6 +2977,8 @@ function kmCandidates(conf, leader, view, mode, focus) {
   const next = new Map();
   for (const [suffix, label, id, change] of WHICH) {
     if (view === "home" && !["f", "n", "b", "o", "g", "h", "u", "w", "m", "P", "D"].includes(suffix)) continue;
+    /* スケッチでは定期タスクの詳細と新規も view を schedule として描く。会話が要る動作と会話だけの動作は、会話を開いていない画面の候補に出さない */
+    if (["improvements", "improvements-progress", "schedule", "schedule-task", "schedule-new", "settings", "stats"].includes(view) && ["q", "c", "l", "sa", "sq", "sc", "r", "a", "j", "e", "/", "z", ",", "k", "x"].includes(suffix)) continue;
     if (id === "right.close" && focus !== "right") continue;
     if (id === "prompt.open" && view !== "conv") continue;
     const visual = Object.hasOwn(KEY_EXAMPLES.範囲選択, id);
@@ -8045,7 +8047,7 @@ const SCREENS = [
   ["PC", "タイムライン", "先頭の概要、タスクの木、詳細、履歴、報告 (右のウィンドウ)", "US-069〜072, 093"],
   ["PC", "ファイル / 検索結果 / ターミナル", "ファイルツリー、rg の結果、コマンドの実行", "US-066〜068"],
   ["PC", "検索 / ヘルプ / 設定", "会話の検索 (検索欄の日本語入力は pc-search--ime)、:h、プロジェクトの設定", "US-026, 027"],
-  ["PC", "改善案", "スマホと同じカードの並びの通常の部品のページ。改善案ごとに見出し・操作 (却下する / 採用する)・変更の背景・ファイルごとに開閉する変更の単位を並べ、変更の単位は差分・ファイル全体の表示・コメントと AI の返信・コメントするの入力欄を出す。コメントはその場の入力欄に書き、AI が返信し、差分を直す指示を書くと差分を直す。反映は操作の欄の確認 (はい (y) / いいえ (n)) で行い、失敗したら前回の反映から AI と直す。改善を止めているときは件数を入れてまとめられる。左のツリーの「改善案」に件数", "US-089, UC-017"],
+  ["PC", "改善案", "スマホと同じカードの並びの通常の部品のページ。改善案ごとに見出し・操作 (却下する / 採用する)・変更の背景・ファイルごとに開閉する変更の単位を並べ、変更の単位は差分・ファイル全体の表示・コメントと AI の返信・コメントするの入力欄を出す。コメントはその場の入力欄に書き、AI が返信し、差分を直す指示を書くと差分を直す。反映は操作の欄の確認 (はい (y) / いいえ (n)) で行い、失敗したら前回の反映から AI と直す。改善を止めているときは件数を入れてまとめられる。左のツリーの「改善案」に件数。PC では Space をプレフィックスとして続けて押せるキーの候補を出し (pc-improvements--prefix。Space を押した状態を静的に描いた見本)、ボタンは Enter で押す", "US-089, UC-017"],
   ["PC", "利用量", "設定の「利用量を見る」か :usage で開く。プロバイダーとモデルの組ごとに、直近 5 時間と 7 日のトークン数を比べる。#screen=pc-usage / pc-usage--empty"],
   ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図とトークンの合計、左の表、選んだ行の内訳・時間の長いタスク・時間の長い呼び出し。題名の行に最終集計の日時と「今すぐ集計」。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error / pc-stats--aggregating / pc-stats--never", "US-092, UC-018"],
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
@@ -8063,7 +8065,7 @@ const SCREENS = [
     "phone-chat--threads-error / phone-chat--band-empty。" +
     "終了したスレッドだけのときは帯が出ないのは phone-chat--band-all-closed", "US-029, 081"],
   ["スマホ", "改善案", "下のタブの「改善案」から開く改善案の画面。一覧の上の「改善案 n 件」の帯からも開ける。改善案が 0 件でも開け、改善案ごとに題・状態・直す先・AI の説明を出し、改善案ごとに却下する・採用するを選び、変更の背景を改善案の見出しの下に出す。ファイルごとに開閉する変更の単位の差分とコメントを並べ、コメントはシートで書く。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
-  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。左のツリー・切り替えの窓・会話を検索の会話の行にも時計の印を示す (pc-home--tree-expanded、pc-conv--switch、pc-search)。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は pc-schedule-task--run-waiting、再開できないときの状態は pc-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は pc-schedule-task--no-conversation に示す (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)", "US-103, UC-019"],
+  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。左のツリー・切り替えの窓・会話を検索の会話の行にも時計の印を示す (pc-home--tree-expanded、pc-conv--switch、pc-search)。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。PC では Space をプレフィックスとして続けて押せるキーの候補を出す (pc-schedule--prefix、pc-schedule-task--prefix。Space を押した状態を静的に描いた見本)。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は pc-schedule-task--run-waiting、再開できないときの状態は pc-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は pc-schedule-task--no-conversation に示す (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)", "US-103, UC-019"],
   ["スマホ", "定期タスク", "下のタブの「定期タスク」から開く一覧と、詳細 (ルールと記録)・新規の画面、会話の上の帯の時計から開くシート。スマホの検索の結果の行にも時計の印を示す (phone-search--schedule)。削除は確認を挟まずにすぐ実行する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は phone-schedule-task--run-waiting、再開できないときの状態は phone-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は phone-schedule-task--no-conversation に示す (phone-schedule-new--explicit、phone-schedule-new--key-missing、phone-schedule-new--codex、phone-schedule-task--new-conversation、phone-schedule-task--new-conversation-explicit、phone-schedule-task--ai-changed)", "US-103, UC-019"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
@@ -8688,6 +8690,7 @@ const SKETCH_VIEWS = {
   "pc-settings--remove-finder-empty": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.removeFinder": { query: "", picked: 0, marks: [], empty: true } } }),
   "pc-settings--remove-finder-confirm": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.confirm": { a: "unregisterMany", t: "選んだ 2 件のプロジェクトの登録を解除しますか? AI を止める会話 9 件があります。リポジトリのファイルは消しません。" } } }),
   "pc-improvements": pc({ s: "improvements" }),
+  "pc-improvements--prefix": pc({ s: "improvements" }, null, { once: { "pc.leader": " " } }),
   "pc-improvements--file": pc({ s: "improvements" }, null, { once: { "pc.impConv": { fileView: "i1:0" } } }),
   "pc-improvements--comment": pc({ s: "improvements" }, null, { once: { "pc.impConv": { prompt: "comment" } } }),
   "pc-improvements--reject": pc({ s: "improvements" }, null, { once: { "pc.impConv": { prompt: "reject" } } }),
@@ -8707,9 +8710,11 @@ const SKETCH_VIEWS = {
   "pc-improvements-progress--failed": pc({ s: "improvements-progress" }, null, { keep: { "pc.impProgress": "failed" } }),
   "pc-improvements-progress--empty": pc({ s: "improvements-progress" }, null, { keep: { "pc.impProgress": "empty" } }),
   "pc-schedule": pc({ s: "schedule" }),
+  "pc-schedule--prefix": pc({ s: "schedule" }, null, { once: { "pc.leader": " " } }),
   "pc-schedule--empty": pc({ s: "schedule", empty: true }),
   "pc-schedule--ended": pc({ s: "schedule", ended: true }),
   "pc-schedule-task": pc({ s: "schedule", id: "st1" }),
+  "pc-schedule-task--prefix": pc({ s: "schedule", id: "st1" }, null, { once: { "pc.leader": " " } }),
   "pc-schedule-task--records": pc({ s: "schedule", id: "st1", tab: "records" }),
   "pc-schedule-task--records-pruned": pc({ s: "schedule", id: "st1", tab: "records", pruned: true }),
   "pc-schedule-task--delete": pc({ s: "schedule", id: "st1", deleteConfirm: true }),

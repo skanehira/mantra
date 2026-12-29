@@ -1,4 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { press } from "../../items/item-window.test-support";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type {
   Improvement,
@@ -10,6 +12,9 @@ import type {
 } from "../../../shared/api/improvements";
 import type { ImprovementView } from "../../../shared/settings/improvement";
 import type { ServerMessage } from "../../../shared/ws";
+import { BufferController } from "../../buffer/controller";
+import type { KeymapConfig } from "../../buffer/keymap/registry";
+import { Layout } from "../../buffer/Layout";
 import {
   createImprovementsStore,
   createUnconsumedConversationsStore,
@@ -168,6 +173,8 @@ async function mount(
     api?: Partial<ImprovementsApi>;
     id?: string;
     unconsumed?: number;
+    layout?: boolean;
+    keymap?: KeymapConfig;
   } = {},
 ) {
   let state: ImprovementsResponse = structuredClone(
@@ -228,25 +235,44 @@ async function mount(
   };
   const store = createImprovementsStore({ api, subscribe });
   const unconsumed = createUnconsumedConversationsStore({ api, subscribe });
-  render(
+  const controller = new BufferController({
+    url: "/improvements",
+    navigate,
+    ...(options.keymap
+      ? {
+          keymap: {
+            load: async () => options.keymap!,
+            subscribe: () => () => {},
+            save: vi.fn(),
+          },
+        }
+      : {}),
+  });
+  const page = (
     <ImprovementsPage
-      controller={{ navigate } as never}
+      controller={controller}
       store={store}
       unconsumed={unconsumed}
       api={api}
       formatTime={(at) => `時刻:${at}`}
       id={options.id}
-    />,
+    />
   );
+  const rendered = options.layout
+    ? render(<Layout controller={controller} main={page} />)
+    : render(page);
   await waitFor(() => expect(api.list).toHaveBeenCalled());
   await waitFor(() =>
     expect(screen.getByRole("heading", { level: 1, name: "改善案" })).toBeTruthy(),
   );
+  if (options.keymap) await act(async () => {});
   return {
     api,
     navigate,
     store,
     unconsumed,
+    controller,
+    rendered,
     setState: (next: ImprovementsResponse) => {
       state = structuredClone(next);
     },
@@ -671,9 +697,10 @@ it("採用した改善案を反映するボタンを押すと確認を出し、�
     .fn()
     .mockResolvedValueOnce(structuredClone(base))
     .mockResolvedValue(structuredClone(applying));
-  const { api } = await mount({
+  const { api, controller } = await mount({
     data: base,
     api: { list },
+    layout: true,
   });
   const button = screen.getByRole("button", { name: "採用した 1 件を反映する" });
   fireEvent.click(button);
@@ -683,14 +710,20 @@ it("採用した改善案を反映するボタンを押すと確認を出し、�
   const no = screen.getByRole("button", { name: "いいえ (n)" });
   expect(document.activeElement).toBe(no);
   expect(button.hasAttribute("disabled")).toBe(true);
-  fireEvent.keyDown(window, { key: "n" });
+  fireEvent.keyDown(no, { key: " " });
+  expect(screen.queryByLabelText("続けて押せるキー")).toBeNull();
+  expect(controller.snapshot().prefix).toBe("");
+  fireEvent.keyDown(no, { key: "m" });
+  expect(controller.snapshot().treeOpen).toBe(true);
+  expect(api.apply).not.toHaveBeenCalled();
+  fireEvent.keyDown(no, { key: "n" });
   expect(screen.queryByText(/まとめて反映しますか/)).toBeNull();
   await waitFor(() => expect(document.activeElement).toBe(button));
   fireEvent.click(button);
-  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.keyDown(button, { key: "Escape" });
   expect(screen.queryByText(/まとめて反映しますか/)).toBeNull();
   fireEvent.click(button);
-  fireEvent.keyDown(window, { key: "y" });
+  fireEvent.keyDown(button, { key: "y" });
   await waitFor(() =>
     expect(api.apply).toHaveBeenCalledWith([{ improvementId: "imp1", diffHash: "h1" }], undefined),
   );
@@ -720,6 +753,164 @@ it("反映の確認の y と n と Esc はフォーカスが入力欄にある�
   expect(screen.getByText(/まとめて反映しますか/)).toBeTruthy();
   fireEvent.keyDown(input, { key: "y" });
   expect(screen.getByText(/まとめて反映しますか/)).toBeTruthy();
+});
+
+function registerHome(controller: BufferController) {
+  controller.actions.register({
+    name: "home",
+    label: "一覧",
+    group: "開く・戻る",
+    where: "どこでも",
+    run: () => void controller.navigate("/"),
+  });
+}
+
+it("改善案の画面 (PC) で Space を押すと候補が出て、Space m でツリーを開閉し、Space h で一覧が開く", async () => {
+  const { controller, navigate } = await mount({ layout: true });
+  act(() => registerHome(controller));
+  const root = document.querySelector<HTMLElement>("[data-improvements-scroll]")!;
+  press(root, "<Space>");
+  expect(screen.getByLabelText("続けて押せるキー").textContent).toContain("m ツリーを開く・閉じる");
+  expect(screen.getByLabelText("続けて押せるキー").textContent).toContain("h 一覧");
+  press(root, "m");
+  expect(controller.snapshot().treeOpen).toBe(false);
+  press(root, "<Space>");
+  press(root, "m");
+  expect(controller.snapshot().treeOpen).toBe(true);
+  press(root, "<Space>");
+  press(root, "h");
+  expect(navigate).toHaveBeenCalledWith("/");
+});
+
+it("改善案の画面 (PC) で Space のあとに候補に無いキーか Esc を押すと、何もせずに候補が閉じ、ページのキーも働かない", async () => {
+  const { controller, navigate } = await mount({ layout: true });
+  act(() => registerHome(controller));
+  const root = document.querySelector<HTMLElement>("[data-improvements-scroll]")!;
+  press(root, "<Space>");
+  expect(screen.getByLabelText("続けて押せるキー")).toBeTruthy();
+  press(root, "q");
+  expect(screen.queryByLabelText("続けて押せるキー")).toBeNull();
+  expect(controller.snapshot().prefix).toBe("");
+  expect(controller.snapshot().treeOpen).toBe(true);
+  expect(navigate).not.toHaveBeenCalled();
+  press(root, "<Space>");
+  press(root, "<Esc>");
+  expect(screen.queryByLabelText("続けて押せるキー")).toBeNull();
+  expect(controller.snapshot().prefix).toBe("");
+});
+
+it("改善案の画面 (PC) で Ctrl+w のあとに h を押すとキーの割り当ての続きとして働き、候補に無いキーか Esc を押すと何もせずに続きを待つのをやめる", async () => {
+  const { controller } = await mount({ layout: true });
+  const root = document.querySelector<HTMLElement>("[data-improvements-scroll]")!;
+  const move = vi.spyOn(controller, "move");
+  press(root, "<C-w>");
+  expect(controller.snapshot().prefix).toBe("<C-w>");
+  press(root, "h");
+  expect(move.mock.calls).toEqual([[-1]]);
+  expect(controller.snapshot().prefix).toBe("");
+  press(root, "<C-w>");
+  press(root, "G");
+  expect(move.mock.calls).toEqual([[-1]]);
+  expect(controller.snapshot().prefix).toBe("");
+  press(root, "<C-w>");
+  press(root, "<Esc>");
+  expect(move.mock.calls).toEqual([[-1]]);
+  expect(controller.snapshot().prefix).toBe("");
+});
+
+it("改善案の画面 (PC) で Space のあとにマウスでページの要素を押すと、待っているキー列と候補を捨てる", async () => {
+  const { controller } = await mount({ layout: true });
+  const root = document.querySelector<HTMLElement>("[data-improvements-scroll]")!;
+  press(root, "<Space>");
+  expect(screen.getByLabelText("続けて押せるキー")).toBeTruthy();
+  fireEvent.pointerDown(screen.getByRole("heading", { level: 1, name: "改善案" }));
+  expect(controller.snapshot().prefix).toBe("");
+  expect(controller.snapshot().prefixChoices).toEqual([]);
+  expect(screen.queryByLabelText("続けて押せるキー")).toBeNull();
+});
+
+it("改善案の画面 (PC) のボタンは Enter で押せ、Space はプレフィックスとして候補を開く。プレフィックスを Space 以外にして Space で始まる固定の割り当ても無ければ Space でボタンを押せる", async () => {
+  const user = userEvent.setup();
+  const { api, controller } = await mount({ layout: true });
+  const button = screen.getByRole("button", { name: "今すぐまとめる" });
+  button.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.round).toHaveBeenCalledTimes(1));
+  button.focus();
+  await user.keyboard(" ");
+  expect(api.round).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText("続けて押せるキー")).toBeTruthy();
+  expect(controller.snapshot().prefix).toBe("<Space>");
+  cleanup();
+
+  const second = await mount({
+    layout: true,
+    keymap: { version: 1, leader: ",", entries: [] },
+  });
+  const other = screen.getByRole("button", { name: "今すぐまとめる" });
+  other.focus();
+  await user.keyboard(" ");
+  await waitFor(() => expect(second.api.round).toHaveBeenCalledTimes(1));
+  expect(screen.queryByLabelText("続けて押せるキー")).toBeNull();
+  expect(second.controller.snapshot().prefix).toBe("");
+});
+
+it("改善案の画面 (PC) で入力欄にフォーカスがあるあいだは、Space や : や j を打つと欄に文字が入り、候補を開かない。値の欄の増減も呼ばない", async () => {
+  const user = userEvent.setup();
+  const { controller } = await mount({ layout: true });
+  fireEvent.click(screen.getByRole("button", { name: "コメントする" }));
+  const input = screen.getByRole("textbox", { name: "コメント" });
+  input.focus();
+  await user.type(input, " :j");
+  expect(input).toHaveValue(" :j");
+  expect(controller.snapshot().prefix).toBe("");
+  expect(screen.queryByLabelText("続けて押せるキー")).toBeNull();
+  const run = vi.spyOn(controller, "run");
+  const root = document.querySelector<HTMLElement>("[data-improvements-scroll]")!;
+  expect(fireEvent.keyDown(root, { key: "a", ctrlKey: true })).toBe(true);
+  expect(run).not.toHaveBeenCalled();
+});
+
+it("改善案の画面 (PC) で Space を押したときの候補に、会話を開いていないと使えない動作と会話かプロジェクトを開いていないと使えない動作は出ない", async () => {
+  const { controller } = await mount({ layout: true });
+  const runs = {
+    "stock.list": vi.fn(),
+    "thread.list": vi.fn(),
+    "stock.send.all": vi.fn(),
+    "subagent.list": vi.fn(),
+    "command.list": vi.fn(),
+    "files.tree": vi.fn(),
+    "files.grep": vi.fn(),
+  };
+  act(() => {
+    for (const [name, run] of Object.entries(runs)) {
+      controller.actions.register({
+        name,
+        label: name,
+        group: "そのほか",
+        where: "テスト",
+        ...(name.startsWith("files.")
+          ? { requiresConversationOrProject: true }
+          : { requiresConversation: true }),
+        run,
+      });
+    }
+  });
+  const root = document.querySelector<HTMLElement>("[data-improvements-scroll]")!;
+  press(root, "<Space>");
+  const text = screen.getByLabelText("続けて押せるキー").textContent ?? "";
+  expect(text).not.toContain("stock.list");
+  expect(text).not.toContain("thread.list");
+  expect(text).not.toContain("stock.send.all");
+  expect(text).not.toContain("subagent.list");
+  expect(text).not.toContain("command.list");
+  expect(text).not.toContain("files.tree");
+  expect(text).not.toContain("files.grep");
+  for (const key of ["l", "r", "a", "j", "e", "/"]) {
+    press(root, "<Space>");
+    press(root, key);
+  }
+  expect(Object.values(runs).every((run) => run.mock.calls.length === 0)).toBe(true);
 });
 
 it("反映の確認中に採用した改善案か diffHash が変わったら確認を消して知らせ、何も送らない", async () => {

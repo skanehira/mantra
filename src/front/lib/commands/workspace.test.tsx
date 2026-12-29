@@ -905,3 +905,8 @@ it("詳細でカーソルが末尾にあるとき、上へ移した位置が描�
   await frame();
   expect(controller.windowPosition("right")?.line).toBe(last - 2);
 });
+
+it("command.list は会話を開いているときだけ使える動作として登録される", async () => {
+  const { controller } = await mount([], { initial: [baseEvents[0]] });
+  expect(controller.actions.describe("command.list")?.requiresConversation).toBe(true);
+});

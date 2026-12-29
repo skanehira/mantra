@@ -73,3 +73,36 @@ test("右のウィンドウのストックの一覧は、操作中の画面に�
     rendered.unmount();
   }
 });
+
+test("ストックの動作は会話を開いているときだけ使える印を持つ", () => {
+  const controller = new BufferController({ url: "/conversations/c1" });
+  const workspace = createStockWorkspace({
+    api: createStockApi(vi.fn<typeof fetch>()),
+    controller,
+    conversations: { upload: vi.fn() } as never,
+    env: { clientId: "tab", id: () => "entry", now: () => 0, schedule: () => () => {} },
+    completion: new ConversationCompletion({} as never, {
+      now: () => 0,
+      schedule: () => () => {},
+    }),
+    subscribe: () => () => {},
+    subscribeThread: () => () => {},
+    openFile: vi.fn(),
+    queuedId: () => undefined,
+    lookup: (id) => ({ id, title: `会話 ${id}` }),
+  });
+  const stop = workspace.start();
+  try {
+    for (const name of [
+      "stock.list",
+      "thread.list",
+      "stock.send.all",
+      "stock.send.questions",
+      "stock.send.instructions",
+    ]) {
+      expect(controller.actions.describe(name)?.requiresConversation).toBe(true);
+    }
+  } finally {
+    stop();
+  }
+});

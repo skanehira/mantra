@@ -13,6 +13,7 @@ import {
 } from "../../../shared/schedule/timing";
 import type { ServerMessage } from "../../../shared/ws";
 import type { BufferController } from "../../buffer/controller";
+import { usePageKeys } from "../../buffer/page-keys";
 import { useTicks, type Schedule } from "../../components/working-line";
 import { ScheduleApiError, type ScheduleApi, type ScheduleProject } from "../../lib/schedule/api";
 import { Skeleton } from "../../shell/loading";
@@ -34,7 +35,7 @@ import {
   type EditorState,
   type EditorValues,
 } from "./editor-state";
-import { ScheduleEditor, isEditableKeyTarget } from "./schedule-editor";
+import { ScheduleEditor } from "./schedule-editor";
 import { ScheduleRecords } from "./schedule-records";
 
 const defaultSchedule: Schedule = (callback, ms) => {
@@ -105,7 +106,7 @@ export function ScheduleDetailPage({
   schedule = defaultSchedule,
   now: nowOf,
 }: {
-  controller: Pick<BufferController, "navigate" | "notify">;
+  controller: BufferController;
   api: ScheduleApi;
   taskId: string;
   tab: "rules" | "records";
@@ -134,6 +135,8 @@ export function ScheduleDetailPage({
   const [syncedTask, setSyncedTask] = useState<ScheduleTaskView | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const confirmBoxRef = useRef<HTMLDivElement | null>(null);
+  const enterSaveRef = useRef<() => boolean>(() => false);
   const activeRef = useRef(true);
   const refreshGeneration = useRef(0);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -346,6 +349,22 @@ export function ScheduleDetailPage({
     void controller.navigate(next === "records" ? `${base}?tab=records` : base);
   };
 
+  const page = usePageKeys({
+    controller,
+    view: "schedule-task",
+    title: "定期タスク",
+    url: `/schedule/${encodeURIComponent(taskId)}`,
+    confirmation: {
+      active: confirming,
+      container: () => confirmBoxRef.current,
+      answer: (key) => {
+        if (key === "y") void deleteTask();
+        else setConfirming(false);
+      },
+    },
+    local: (_event, key) => (key === "<CR>" ? enterSaveRef.current() : false),
+  });
+
   if (taskData === undefined && isNotFound(taskError))
     return (
       <div className="min-h-0 flex-1 overflow-auto bg-ground p-4 text-[13px]">
@@ -420,6 +439,11 @@ export function ScheduleDetailPage({
     (editor.status === "editing" || editor.status === "failed") &&
     validation.ok &&
     !sameEditorValues(editor.values, editor.saved);
+  enterSaveRef.current = () => {
+    if (!canSave || locked) return false;
+    submit();
+    return true;
+  };
   const dirty = editor.status !== "display";
   const resumeReason = resumeDisabledReason(task, now, timeZone);
   const runDisabledReason = scheduleTargetDisabledReason(task, now, timeZone);
@@ -442,43 +466,9 @@ export function ScheduleDetailPage({
 
   return (
     <div
-      tabIndex={-1}
+      {...page.rootProps}
       className="min-h-0 flex-1 overflow-auto bg-ground p-4 text-[13px] leading-6"
       data-schedule-detail=""
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
-        if (
-          confirming &&
-          (event.key === "y" || event.key === "Y" || event.key === "n" || event.key === "N") &&
-          (event.metaKey || event.ctrlKey || event.altKey || isEditableKeyTarget(event))
-        )
-          return;
-        if (confirming && (event.key === "y" || event.key === "Y")) {
-          event.preventDefault();
-          void deleteTask();
-          return;
-        }
-        if (confirming && (event.key === "n" || event.key === "N")) {
-          event.preventDefault();
-          setConfirming(false);
-          return;
-        }
-        if (event.key !== "Enter") return;
-        const target = event.target as HTMLElement | null;
-        const tag = target?.tagName;
-        if (
-          tag === "INPUT" ||
-          tag === "TEXTAREA" ||
-          tag === "SELECT" ||
-          tag === "BUTTON" ||
-          tag === "A"
-        )
-          return;
-        if (canSave && !locked) {
-          event.preventDefault();
-          submit();
-        }
-      }}
     >
       <div className="mx-auto max-w-[52rem] rounded-xl border border-line bg-surface p-4">
         <button
@@ -540,7 +530,7 @@ export function ScheduleDetailPage({
           ))}
         </div>
         {confirming ? (
-          <div className="mt-3 rounded-md border border-line bg-raised p-3">
+          <div ref={confirmBoxRef} className="mt-3 rounded-md border border-line bg-raised p-3">
             <p className="text-[13px]">
               定期タスク「{task.title}」と配達の記録を削除しますか? 会話と届いた指示は残ります。
             </p>
@@ -723,7 +713,7 @@ export function ScheduleNewPage({
   initialProjectId,
   now: nowOf,
 }: {
-  controller: Pick<BufferController, "navigate" | "notify">;
+  controller: BufferController;
   api: ScheduleApi;
   initialProjectId?: string;
   now: () => number;
@@ -741,6 +731,7 @@ export function ScheduleNewPage({
   const [editorState, setEditor] = useState<EditorState | null>(null);
   const [initialized, setInitialized] = useState(false);
   const [busy, setBusy] = useState(false);
+  const enterCreateRef = useRef<() => boolean>(() => false);
   const editorRef = useRef<EditorState | null>(null);
   const timeZoneRef = useRef("UTC");
   const savingRef = useRef(false);
@@ -764,6 +755,13 @@ export function ScheduleNewPage({
   }
   editorRef.current = effectiveEditor;
   timeZoneRef.current = timeZone;
+  const page = usePageKeys({
+    controller,
+    view: "schedule-new",
+    title: "定期タスク",
+    url: "/schedule/new",
+    local: (_event, key) => (key === "<CR>" ? enterCreateRef.current() : false),
+  });
   if (loadError)
     return (
       <div className="min-h-0 flex-1 overflow-auto bg-ground p-5 text-[13px]">
@@ -839,26 +837,15 @@ export function ScheduleNewPage({
       setBusy(false);
     }
   };
+  enterCreateRef.current = () => {
+    void submit();
+    return true;
+  };
   return (
     <div
-      tabIndex={-1}
+      {...page.rootProps}
       className="min-h-0 flex-1 overflow-auto bg-ground p-5 text-[13px] leading-6"
       data-schedule-new=""
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.key !== "Enter") return;
-        const target = event.target as HTMLElement | null;
-        const tag = target?.tagName;
-        if (
-          tag === "INPUT" ||
-          tag === "TEXTAREA" ||
-          tag === "SELECT" ||
-          tag === "BUTTON" ||
-          tag === "A"
-        )
-          return;
-        event.preventDefault();
-        void submit();
-      }}
     >
       <div className="mx-auto max-w-[52rem] rounded-xl border border-line bg-surface p-4">
         <button

@@ -78,6 +78,7 @@ export function createSubagentWorkspace({
           label: "サブエージェントの一覧",
           group: "質問と指示",
           where: "会話",
+          requiresConversation: true,
           run: openList,
         }),
         ...["prompt.open", "stock.question", "stock.instruct"].map((name) =>

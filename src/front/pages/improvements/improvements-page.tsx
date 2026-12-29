@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
-// oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 配信の更新とキー入力の購読のため
+// oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 配信の更新の購読のため
 import { useEffect } from "react";
 import type {
   Improvement,
@@ -8,6 +8,7 @@ import type {
 } from "../../../shared/api/improvements";
 import type { ReadyScreen } from "../../App";
 import type { BufferController } from "../../buffer/controller";
+import { usePageKeys } from "../../buffer/page-keys";
 import {
   createImprovementsStore,
   createUnconsumedConversationsStore,
@@ -72,7 +73,7 @@ import {
 export const improvementsTitle = "改善案";
 
 type Props = {
-  controller: Pick<BufferController, "navigate">;
+  controller: BufferController;
   store: ImprovementsStore;
   unconsumed: UnconsumedConversationsStore;
   api: ImprovementsApi;
@@ -217,6 +218,7 @@ export function ImprovementsPage({ controller, store, unconsumed, api, formatTim
 
   const [confirmState, setConfirmState] = useState<ConfirmState>(initialConfirm);
   const confirmRef = useRef<ConfirmState>(initialConfirm);
+  const confirmBoxRef = useRef<HTMLDivElement | null>(null);
   const applyRef = useRef<HTMLButtonElement | null>(null);
   const yesRef = useRef<HTMLButtonElement | null>(null);
   const noRef = useRef<HTMLButtonElement | null>(null);
@@ -350,6 +352,29 @@ export function ImprovementsPage({ controller, store, unconsumed, api, formatTim
   }, [commentState]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const page = usePageKeys({
+    controller,
+    view: "improvements",
+    title: improvementsTitle,
+    url: "/improvements",
+    elementRef: scrollRef,
+    confirmation: {
+      active: confirmState.status === "confirming",
+      escape: true,
+      container: () => confirmBoxRef.current,
+      answer: (key) => {
+        if (key === "y") {
+          const adoptedCount = (store.snapshot().data?.improvements ?? []).filter(
+            (entry) => entry.state === "adopted",
+          ).length;
+          setError(null);
+          dispatchConfirm({ type: "request", adoptedCount });
+        } else {
+          dispatchConfirm({ type: "close" });
+        }
+      },
+    },
+  });
   const prevItemsRef = useRef<{ itemId: string; improvementId: string; index: number }[]>([]);
   useEffect(() => {
     if (!data) return;
@@ -484,35 +509,6 @@ export function ImprovementsPage({ controller, store, unconsumed, api, formatTim
       else dispatchFile(itemId, { type: "externalUpdate" });
     }
   }, [data]);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      )
-        return;
-      if (confirmRef.current.status !== "confirming") return;
-      const adoptedCount = (store.snapshot().data?.improvements ?? []).filter(
-        (entry) => entry.state === "adopted",
-      ).length;
-      if (event.key === "y") {
-        event.preventDefault();
-        dispatchConfirm({ type: "request", adoptedCount });
-      } else if (event.key === "n" || event.key === "Escape") {
-        event.preventDefault();
-        dispatchConfirm({ type: "close" });
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [store]);
 
   const [adoptingIds, setAdoptingIds] = useState<Set<string>>(new Set());
   const adopt = async (improvement: Improvement) => {
@@ -659,7 +655,7 @@ export function ImprovementsPage({ controller, store, unconsumed, api, formatTim
 
   return (
     <div
-      ref={scrollRef}
+      {...page.rootProps}
       data-improvements-scroll=""
       className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface"
     >
@@ -929,7 +925,10 @@ export function ImprovementsPage({ controller, store, unconsumed, api, formatTim
               : "採用した改善案を反映する"}
           </button>
           {confirmState.status === "confirming" ? (
-            <div className="flex flex-wrap items-center gap-2 rounded border border-line bg-raised px-3 py-2 text-[13px]">
+            <div
+              ref={confirmBoxRef}
+              className="flex flex-wrap items-center gap-2 rounded border border-line bg-raised px-3 py-2 text-[13px]"
+            >
               <span>{confirmMessage(adoptedCount)}</span>
               <button
                 type="button"
@@ -1213,7 +1212,7 @@ export function loadImprovementsScreen({
   formatTime,
   id,
 }: {
-  controller: Pick<BufferController, "navigate">;
+  controller: BufferController;
   api: ImprovementsApi;
   subscribe: Parameters<typeof createImprovementsStore>[0]["subscribe"];
   formatTime: (at: number) => string;

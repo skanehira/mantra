@@ -10,6 +10,7 @@ import { createContext, type ReactNode } from "react";
 import {
   ActionRegistry,
   type ActionContext,
+  type ActionDef,
   type KeymapConfig,
   type KeymapEntry,
   type SelectedQuote,
@@ -2483,17 +2484,38 @@ export class BufferController {
       this.update({});
     };
   }
+  private runnable(
+    action: ActionDef | undefined,
+    name: string,
+    view: string,
+    prompt: boolean,
+    marks: boolean,
+  ): boolean {
+    const conversationOpen = this.activeConversation() !== null;
+    const projectOpen = this.projectOpen();
+    const marked =
+      action !== undefined &&
+      (!marks || !action.requiresConversation || conversationOpen) &&
+      (!marks || !action.requiresConversationOrProject || conversationOpen || projectOpen);
+    return (
+      marked &&
+      action !== undefined &&
+      (!prompt || action.fromPrompt === true || name === "cmdline") &&
+      (!action.views || action.views.includes(view))
+    );
+  }
   canRun(name: string, view: string, prompt = false): boolean {
-    const action = this.actions.get(name);
     return (
       (!prompt &&
         [...(this.interceptors.get(name) ?? [])].some((entry) =>
           this.interceptorMatches(entry, view),
         )) ||
-      (action !== undefined &&
-        (!prompt || action.fromPrompt === true || name === "cmdline") &&
-        (!action.views || action.views.includes(view)))
+      this.runnable(this.actions.get(name), name, view, prompt, true)
     );
+  }
+  private projectOpen(): boolean {
+    const route = parseRoute(this.options.url ?? "/");
+    return route.kind === "project" && !!route.id;
   }
   run(name: string, context = this.context()): Promise<void> {
     const invoke = () => this.runAction(name, context);
@@ -2525,8 +2547,13 @@ export class BufferController {
   private async runAction(name: string, context: ActionContext): Promise<void> {
     const action = this.actions.get(name);
     const fromPrompt = this.state.active === "prompt";
-    if (!this.canRun(name, context.view, fromPrompt)) return;
     const interceptors = this.interceptors.get(name);
+    const allowed =
+      (!fromPrompt &&
+        !!interceptors &&
+        [...interceptors].some((entry) => this.interceptorMatches(entry, context.view))) ||
+      this.runnable(action, name, context.view, fromPrompt, false);
+    if (!allowed) return;
     await this.perform(async () => {
       if (!fromPrompt && interceptors)
         for (const interceptor of interceptors)

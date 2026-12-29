@@ -498,7 +498,13 @@ export function createFilesWorkspace({
       );
     },
     start() {
-      const action = (name: string, label: string, run: ActionDef["run"], views?: string[]) =>
+      const action = (
+        name: string,
+        label: string,
+        run: ActionDef["run"],
+        views?: string[],
+        requiresConversationOrProject?: boolean,
+      ) =>
         controller.actions.register({
           name,
           label,
@@ -506,6 +512,7 @@ export function createFilesWorkspace({
           where: "ファイル",
           views,
           run,
+          ...(requiresConversationOrProject ? { requiresConversationOrProject } : {}),
         });
       const oldTarget = controller.options.openTarget;
       const intercept: typeof oldTarget = (target, actionContext) => {
@@ -528,15 +535,21 @@ export function createFilesWorkspace({
       };
       controller.options.openTarget = intercept;
       const removers = [
-        action("files.tree", "ファイルツリー", () => {
-          const target = currentTarget();
-          if (!target) {
-            controller.notify("会話かプロジェクトを開いてから使えます", "error");
-            return;
-          }
-          currentTree()?.reveal(currentPath());
-          controller.openRight({ view: treeView(target.kind), target: target.id });
-        }),
+        action(
+          "files.tree",
+          "ファイルツリー",
+          () => {
+            const target = currentTarget();
+            if (!target) {
+              controller.notify("会話かプロジェクトを開いてから使えます", "error");
+              return;
+            }
+            currentTree()?.reveal(currentPath());
+            controller.openRight({ view: treeView(target.kind), target: target.id });
+          },
+          undefined,
+          true,
+        ),
         action("files.folder-open", "フォルダを開く", () => currentTree()?.folder(true), [
           "file-tree",
         ]),
@@ -551,9 +564,15 @@ export function createFilesWorkspace({
           },
           ["file-tree"],
         ),
-        action("files.grep", "ファイルの中身を検索する", () => {
-          if (requireSearchScope()) controller.openCommand("rg ");
-        }),
+        action(
+          "files.grep",
+          "ファイルの中身を検索する",
+          () => {
+            if (requireSearchScope()) controller.openCommand("rg ");
+          },
+          undefined,
+          true,
+        ),
         action(
           "files.open-path",
           "パスを開く",

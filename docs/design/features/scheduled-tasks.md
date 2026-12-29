@@ -82,7 +82,7 @@
 
 | 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
 | --- | --- | --- | --- | --- | --- |
-| アクセシビリティ | 未整備 (一般の手順で書く) | 管理画面と会話の時計を、キーボードと読み上げで確かめられる。スマホでは指で押せる大きさを確保する。一覧の行を見ただけでどのプロジェクトのタスクか分かり、押せない操作のボタンは見た目で押せないと分かる。左のツリー・切り替えの窓・検索の会話の行でも、時計の印と読み上げ名で定期タスクの会話だと分かる | 通常の部品のページ (ボタン・欄・タブ)、会話の見出しの時計のボタンとポップオーバー、スマホの 44px 以上のボタンとシート。読み上げ名に件数と状態を含める。左のツリー・切り替えの窓・検索の印は、時計のアイコンに読み上げ名「定期タスク <件数> 件」を付ける。エージェントと API プロバイダーとモデルの選択欄も同じ欄と大きさを使う。一覧の行は題名と同じ行の右端にプロジェクト名を出す。押せない操作のボタンは薄い灰色の地と灰色の文字にし、押せない理由の文を添える | 色だけで状態を伝えない (押せない操作のボタンは地の塗り・押せない形のカーソル・理由の文と `aria-disabled` でも伝える。プロジェクト名は長いとき末尾を切る)。フォーカスを奪わない。保存中もフォーカスを保つ。欄に表示名と役割を付ける。時計の印は読み上げ名にタスクの件数を含め、アイコンのグリフそのものは読み上げない。スマホの下のタブの「定期タスク」の名前・高さ・現在のタブの示し方は `features/phone.md`「特性と検証」に従う | 条件: 定期タスクの一覧・詳細・記録の画面と、会話の時計のポップオーバー、左のツリー・切り替えの窓・会話を検索・スマホの検索の画面を PC とスマホで描く。手順: `CI=1 vp test --run src/front/pages/schedule/schedule-page.test.tsx src/front/phone/screens/ScheduleScreens.test.tsx src/front/components/conversation/ScheduleClock.test.tsx src/front/components/tree.test.tsx src/front/components/switcher/Switcher.test.tsx src/front/components/conversation/ConversationSearch.test.tsx src/front/phone/screens/ListScreens.test.tsx` を流す。合格の基準: Tab と Enter で一覧から詳細を開き、欄を編集して保存し、一時停止・再開・今すぐ実行・削除までキーだけで操作でき、エージェントと API プロバイダーとモデルの欄も Tab で移って Enter で選べ、時計のボタンの読み上げ名に件数が入り、Esc でポップオーバーとシートを閉じられ、スマホのボタンと選択欄が 44px 以上ある。一覧の行の題名と同じ行の右端にプロジェクト名が出る。押せない操作のボタンは `aria-disabled` が真で、押せるボタンと違う灰色の地になり、理由の文が出る。左のツリー・切り替えの窓・会話を検索・スマホの検索で、結び付いた有効な定期タスクがある会話の印が `role="img"` と読み上げ名「定期タスク <件数> 件」を持ち、アイコンのグリフが `clock` (U+EA82) で、無い会話は吹き出し (左のツリーと切り替えの窓) かアイコンなし (検索) のままである |
+| アクセシビリティ | 未整備 (一般の手順で書く) | 管理画面と会話の時計を、キーボードと読み上げで確かめられる。PC では Space のプレフィックスから始まるキーの割り当ても使える。スマホでは指で押せる大きさを確保する。一覧の行を見ただけでどのプロジェクトのタスクか分かり、押せない操作のボタンは見た目で押せないと分かる。左のツリー・切り替えの窓・検索の会話の行でも、時計の印と読み上げ名で定期タスクの会話だと分かる | 通常の部品のページ (ボタン・欄・タブ)、Space のプレフィックスとキーの割り当て、会話の見出しの時計のボタンとポップオーバー、スマホの 44px 以上のボタンとシート。読み上げ名に件数と状態を含める。左のツリー・切り替えの窓・検索の印は、時計のアイコンに読み上げ名「定期タスク <件数> 件」を付ける。エージェントと API プロバイダーとモデルの選択欄も同じ欄と大きさを使う。一覧の行は題名と同じ行の右端にプロジェクト名を出す。押せない操作のボタンは薄い灰色の地と灰色の文字にし、押せない理由の文を添える | 色だけで状態を伝えない (押せない操作のボタンは地の塗り・押せない形のカーソル・理由の文と `aria-disabled` でも伝える。プロジェクト名は長いとき末尾を切る)。フォーカスを奪わない。保存中もフォーカスを保つ。欄に表示名と役割を付ける。時計の印は読み上げ名にタスクの件数を含め、アイコンのグリフそのものは読み上げない。Space はプレフィックスとして候補を開き、ボタンは Enter で押す。スマホの下のタブの「定期タスク」の名前・高さ・現在のタブの示し方は `features/phone.md`「特性と検証」に従う | 条件: 定期タスクの一覧・詳細・記録の画面と、会話の時計のポップオーバー、左のツリー・切り替えの窓・会話を検索・スマホの検索の画面を PC とスマホで描く。手順: `CI=1 vp test --run src/front/pages/schedule/schedule-page.test.tsx src/front/phone/screens/ScheduleScreens.test.tsx src/front/components/conversation/ScheduleClock.test.tsx src/front/components/tree.test.tsx src/front/components/switcher/Switcher.test.tsx src/front/components/conversation/ConversationSearch.test.tsx src/front/phone/screens/ListScreens.test.tsx` を流す。合格の基準: Tab と Enter で一覧から詳細を開き、欄を編集して保存し、一時停止・再開・今すぐ実行・削除までキーだけで操作でき、Space のあとに続けて押したキーがキーの割り当てとして働き、エージェントと API プロバイダーとモデルの欄も Tab で移って Enter で選べ、時計のボタンの読み上げ名に件数が入り、Esc でポップオーバーとシートを閉じられ、スマホのボタンと選択欄が 44px 以上ある。一覧の行の題名と同じ行の右端にプロジェクト名が出る。押せない操作のボタンは `aria-disabled` が真で、押せるボタンと違う灰色の地になり、理由の文が出る。左のツリー・切り替えの窓・会話を検索・スマホの検索で、結び付いた有効な定期タスクがある会話の印が `role="img"` と読み上げ名「定期タスク <件数> 件」を持ち、アイコンのグリフが `clock` (U+EA82) で、無い会話は吹き出し (左のツリーと切り替えの窓) かアイコンなし (検索) のままである |
 | データ量・境界 | 未整備 (一般の手順で書く) | 配達の記録が増え続けても保存する量を抑え、画面が読む件数を抑える。指示と題名の長さの上限で保存する量を決める | 配達の記録は、タスクごとに最新 200 件・30 日分だけ残し、追記のたびに消す (最新の 1 件は必ず残す)。画面は新しい順に 20 件ずつ読む。題名は 120 文字、指示は 8,000 文字まで | 古い記録を消したことを画面に出す。消した記録は戻せない。保持の日数や件数を超えても最新の 1 件は残る。タスクを削除すると記録も消える | 条件: タスク 1 件に配達を 201 回と、`delivered_at` を 31 日前にした配達を 1 回、用意する。手順: `CI=1 vp test --run src/runner/modules/schedule/schedule-integration.test.ts src/server/modules/schedule/adapter/schedule-routes.test.ts` を流す。合格の基準: 201 回の配達のあと記録は 200 件で、最も古い 1 件が消え、最新の 1 件は残り、`historyPruned` が真になる。31 日前の配達は、ほかの記録が 30 日以内でも消え、最新の 1 件は残る。配達の記録の API は 20 件ずつ新しい順に返し、`hasMore` と `before` で続きを読める |
 | 同時実行・二重実行 | `concurrency.md`「いつ選ぶか」「よくある手段と考慮すべきこと」「検証の手順」 | 時刻の配達と開発者の操作 (編集・一時停止・再開・今すぐ実行・削除) が重なっても、二重に配達せず、削除したタスクを配達せず、変更を取りこぼさない。会話の削除と配達が重なっても、紐付けの解除を取りこぼさず、新しい会話を 1 つだけ作る。同じタスクの配達は前の配達から 60 秒空ける | 状態を 1 か所で決める (タスクの行)、すべての管理の操作と配達と会話の削除による紐付けの解除をランナーの 1 つの FIFO で直列にする、版 (`revision`) を条件にした更新、冪等な操作 (削除と終了したタスクの一括削除は同じ要求を繰り返しても行が重複して消えない)、単一飛行 (同じタスクの配達は 1 つだけ) | 確認と書き込みのあいだに別の操作が割り込まないこと。配達の途中でタスクが一時停止・削除・編集されたときの扱い。配達の途中で会話が削除されたときの扱い。再起動のあとに遅れた回を 1 回だけ配達すること。60 秒の間隔のあいだの今すぐ実行と時刻の配達 | 条件: 時計を差し替えたランナーと本物の SQLite、Agent SDK の偽物で、1 つのタスクと 2 つのタスクを用意する。あわせて、`new_once` のタスクが作った会話を削除する。手順: `CI=1 vp test --run src/runner/modules/schedule/schedule-integration.test.ts src/runner/modules/schedule/domain/timing.test.ts src/runner/modules/schedule/domain/timing.prop.test.ts` を流す。合格の基準: (1) 時刻が来るのと同時に編集 (エージェントと API プロバイダーとモデルの変更を含む)・一時停止・削除・再開をしても、配達は 1 回だけで、削除・一時停止したタスクは配達されない。(2) 今すぐ実行のあと、応答で返った新しい `revision` を付けて 60 秒以内にもう一度送ると、`delivery_interval` の 409 で断られ、配達は 1 回だけ。(3) 時刻の配達と今すぐ実行が重なっても、同じ回を二重に配達せず、記録の `seq` が重複しない。(4) ランナーの起動時に過ぎた回が 3 回あっても、配達は最新の 1 回だけ。(5) 削除を 2 回送ると 2 回目は 404、終了したタスクの一括削除を 2 回送ると 2 回目は 0 件で、行は重複して消えない。(6) 会話の削除で紐付けが外れ、`revision` が 1 増える。有効で `next_run_at` が今以前のタスクは FIFO の続きで新しい会話を 1 つだけ作る。配達が確定する前に会話の削除が重なっても、解除は配達のあとに 1 回だけ行い、再配達では新しい会話を 1 つだけ作る。再配達のあとは、配達の記録の会話とタスクの `target_conversation_id` が合う |
 | 外部依存・障害 | 未整備 (一般の手順で書く) | ランナーの再起動、閉じた会話、登録を解除したプロジェクト、使えなくなった API プロバイダー、遠い未来の時刻でも、タスクを失わず、理由を画面で確かめられる | タスクの状態と次の回を SQLite に保存する。起動時に過ぎた回を 1 回だけ配達する。配達できないときは回を進めず理由を残し、タイマーの対象から外して、管理の操作・会話を開き直したとき・起動・別のタスクの時刻の配達のときに試す。会話が削除されたら紐付けを解除し、会話が原因の理由を消す。起動時にも、会話が残っていない `new_once` の紐付けを解除する。新しい会話を作る配達では、配達の前に使う組のクラウド接続先のキーの有無を確かめ、無ければ配達しない。2^31-1 ms を超える待ちは分けて仕掛け直す | 失敗の理由を利用者に見せる。配達できないあいだもタスクを残す。再起動のあとに同じ回を二重に配達しない。閉じた会話を勝手に開き直さない。削除された会話は開き直さず、新しい会話を作る。配達できないタスクでタイマーがすぐに起き続けない。キーが無いあいだもタスクを残し、キーが戻れば今すぐ実行や管理の操作で配達される。配達の途中で落ちたときに同じ回を配達し直さない (会話の作成・指示・記録・タスクの更新を 1 つの取引で行う) | 条件: 偽物の時計と本物の SQLite、Agent SDK の偽物で、(1) ランナーを起動し直す、(2) 配達先の会話を閉じる、(3) 配達先の会話を削除する、(4) プロジェクトの登録を解除する、(5) 次の回を 30 日後にする、(6) タスクで選んだ Fireworks のキーを外す。あわせて、プロジェクトの設定に従うタスクでプロジェクトの実効値が Fireworks のときにキーを外す。手順: `CI=1 vp test --run src/runner/modules/schedule/schedule-integration.test.ts` を流す。合格の基準: (1) 再起動で過ぎた回が 1 回だけ配達され、次の回は規則から求め直される。(2)(4) は配達せず、タスクは有効のまま理由が残り、タイマーがすぐに何度も起きない。閉じた会話を開き直すか、タスクを編集して保存するか、一時停止のタスクを再開するか、配達先が使えるようになったあとに今すぐ実行するか、起動し直すと配達される。(3) 紐付けが解除され、会話が原因の理由が消える。有効で次の回が来ていれば、次の予定時刻を待たずに新しい会話を作って配達する。起動時に、会話が残っていない `new_once` の紐付けも解除される。(5) 30 日後の時刻でもタイマーがすぐに起きず、時刻になると配達される。(6) どちらも会話を作らず、タスクは有効のままキーの案内が理由として残り、タイマーがすぐに何度も起きない。キーを戻して今すぐ実行すると配達される |
@@ -102,7 +102,7 @@
 - 完了かペンディングかマージ承認の会話への入力の扱いは `features/conversation-stage.md`「完了かペンディングかマージ承認の会話への開発者の入力」に従う。定期タスクの指示 (`origin` が `schedule`) を記録したときは、開発者の入力とは別に同じ工程の戻しを行う。ただし、PR の自動マージの記録があり開いている PR があるときは工程を戻さず、自動マージの記録も変えない
 - 画面の URL、通常の部品のページ、見た目の決まりは `features/buffer-ui.md` に従う。一覧のカードと左のツリーの記号は `features/inbox.md`、スマホの画面は `features/phone.md` に従う
 - 時刻は、ランナーが動く Mac のタイムゾーンで解釈し、画面にも Mac のタイムゾーンで出す。端末のタイムゾーンは使わない
-- スケッチは `pc-schedule`、`pc-schedule--empty`、`pc-schedule--ended`、`pc-schedule-task`、`pc-schedule-task--records`、`pc-schedule-task--records-pruned`、`pc-schedule-task--delete`、`pc-schedule-task--conflict`、`pc-schedule-task--unavailable`、`pc-schedule-task--run-waiting`、`pc-schedule-task--resume-disabled`、`pc-schedule-task--new-conversation`、`pc-schedule-task--new-conversation-explicit`、`pc-schedule-task--no-conversation`、`pc-schedule-task--ai-changed`、`pc-schedule-new`、`pc-schedule-new--explicit`、`pc-schedule-new--key-missing`、`pc-schedule-new--codex`、`pc-conv--schedule-clock`、`pc-home--schedule-mark`、`phone-schedule`、`phone-schedule--empty`、`phone-schedule-task`、`phone-schedule-task--records`、`phone-schedule-task--records-pruned`、`phone-schedule-task--unavailable`、`phone-schedule-task--run-waiting`、`phone-schedule-task--resume-disabled`、`phone-schedule-task--new-conversation`、`phone-schedule-task--new-conversation-explicit`、`phone-schedule-task--no-conversation`、`phone-schedule-task--ai-changed`、`phone-schedule-new`、`phone-schedule-new--explicit`、`phone-schedule-new--key-missing`、`phone-schedule-new--codex`、`phone-chat--schedule-clock`、`phone-inbox--schedule-mark`、`pc-home--tree-expanded`、`pc-conv--switch`、`pc-search`、`phone-search--schedule` である
+- スケッチは `pc-schedule`、`pc-schedule--prefix`、`pc-schedule--empty`、`pc-schedule--ended`、`pc-schedule-task`、`pc-schedule-task--prefix`、`pc-schedule-task--records`、`pc-schedule-task--records-pruned`、`pc-schedule-task--delete`、`pc-schedule-task--conflict`、`pc-schedule-task--unavailable`、`pc-schedule-task--run-waiting`、`pc-schedule-task--resume-disabled`、`pc-schedule-task--new-conversation`、`pc-schedule-task--new-conversation-explicit`、`pc-schedule-task--no-conversation`、`pc-schedule-task--ai-changed`、`pc-schedule-new`、`pc-schedule-new--explicit`、`pc-schedule-new--key-missing`、`pc-schedule-new--codex`、`pc-conv--schedule-clock`、`pc-home--schedule-mark`、`phone-schedule`、`phone-schedule--empty`、`phone-schedule-task`、`phone-schedule-task--records`、`phone-schedule-task--records-pruned`、`phone-schedule-task--unavailable`、`phone-schedule-task--run-waiting`、`phone-schedule-task--resume-disabled`、`phone-schedule-task--new-conversation`、`phone-schedule-task--new-conversation-explicit`、`phone-schedule-task--no-conversation`、`phone-schedule-task--ai-changed`、`phone-schedule-new`、`phone-schedule-new--explicit`、`phone-schedule-new--key-missing`、`phone-schedule-new--codex`、`phone-chat--schedule-clock`、`phone-inbox--schedule-mark`、`pc-home--tree-expanded`、`pc-conv--switch`、`pc-search`、`phone-search--schedule` である
 
 ### タスクの持ち方
 
@@ -312,13 +312,39 @@
 
 ### タスクの管理画面 (PC とスマホ)
 
-画面は、通常の部品のページとして作る (`features/buffer-ui.md`「ウィンドウの作り分け」)。ボタンと欄は Tab で移り、Enter と Space で押す。入力欄には `data-1p-ignore=""` を付ける。
+画面は、通常の部品のページとして作る (`features/buffer-ui.md`「ウィンドウの作り分け」)。ボタンと欄は Tab で移り、ボタンは Enter で押す。PC では Space のプレフィックスから始まるキーの割り当ても使える (「PC の画面のキー」)。入力欄には `data-1p-ignore=""` を付ける。
 
 - プロジェクトの選択肢と実効値は `GET /api/schedule/projects` から読む。作成・詳細画面 (PC とスマホ) は、読み込み中は Skeleton (スマホは読み込み中の表示) を出し、失敗したら「定期タスクを読み込めませんでした。」と「再読み込み」を出して、欄とボタンの代わりにその案内を出す (一覧の読み込みと同じ)
 
 #### 左のツリー (PC)
 
 左のツリーの下部の固定の部分に、アイコン付きの「定期タスク」を「改善案」の下、「統計」「設定」「ヘルプ」の行の上に置く。アイコンは `NfIcon` の `clock` (U+EA82) で、読み上げ名は「定期タスク」とする。開く画面は `/schedule` で、ほかの画面と同じく操作中の分割ウィンドウに開く。件数は出さない。
+
+#### PC の画面のキー
+
+一覧・詳細・記録のタブ・新規の画面は、通常の部品のページのキーの決まり (`features/buffer-ui.md`「通常の部品のページのキー」) に従い、アプリのキーの割り当てを使える。表示の名前 (view) は、一覧が `schedule`、詳細と記録のタブが `schedule-task`、新規が `schedule-new` とする。画面を開くと、ページの枠にフォーカスが置かれる。
+
+| 操作 | 画面に起きること |
+| --- | --- |
+| Tab / Shift+Tab | 次の / 前の欄・ボタン・タブへフォーカスを移す |
+| Enter (ボタン・タブ) | フォーカスのあるボタンを押す・タブを切り替える (ブラウザのふつうの操作) |
+| Enter (欄の外、詳細・新規) | 変更があり検査に通るとき、保存する。1 行の入力欄と選択欄の中の Enter は保存せず欄の操作、指示の複数行の欄の中では改行になる |
+| ← / → (タブ) | 「ルール」と「記録」のタブを切り替える |
+| Space (プレフィックスが Space のとき) | 続けて押せるキーの候補をステータス行の上に出す。Space のあとに続けて押したキーはキーの割り当てとして働く (例: Space h で一覧を開く、Space m で左のツリーを開閉する、Space p で切り替えの窓を開く)。プレフィックスを Space 以外にしていて Space で始まる固定の割り当ても無ければ、Space はフォーカスのあるボタンを押す・選択欄の選択肢を開く |
+| `y` / `n` (確認中) | 終了したタスクを消す・タスクを削除する確認に答える。`y` で実行し、`n` でやめる。フォーカスが入力欄・選択欄にあるときは受け取らない |
+| そのほか | アプリのキーの割り当てに従う (Ctrl+w h / l のウィンドウの移動、`:` のコマンド行、`-` の戻る、Ctrl+o のジャンプを戻るなど)。割り当ての無いキーはブラウザの通常の操作に渡す |
+
+- キー列の途中 (Space や Ctrl+w のあと) は、ページの独自のキーよりキーの割り当ての続きを先に照合する。Space のあとに候補に無いキーか Esc を押すと、何もせずに候補を閉じる。Ctrl+w のあとに割り当ての無いキーか Esc を押すと、何もせずに続きを待つのをやめる
+- 確認を出したら、待っているキー列と候補を捨てる。入力欄・選択欄にフォーカスがあるあいだは欄の操作を優先し、確認のキーも受け取らない。入力欄・選択欄にフォーカスがないときは、確認のキー (y / n) と確認のボタンの操作だけを使い、Tab / Shift+Tab は確認のボタンの間だけを移る。ほかのキーではキーの割り当ての動作を呼ばず、候補も開かない
+- 入力欄・選択欄にフォーカスがあるあいだは、Space・`:`・j などを打つと欄に文字が入り、候補を開かない。選択欄では Space で選択肢を開く
+- マウスでページの要素を押すと、待っているキー列と候補を捨てる
+- 値の欄の増減 (Ctrl+a / Ctrl+x) と入力欄を開く動作は、この画面では使わない (ブラウザに渡す)
+- 候補に出す動作は、今の画面 (表示の名前) で動くものだけを、ほかの画面と同じ判定で出す。会話を開いていることが要る動作は候補に出ず、キーを押しても呼ばれない
+- スマホの画面は Vim のキーを使わない (`features/phone.md`)
+
+決定: 定期タスクの管理画面 (PC) は、通常の部品のページのキーの決まりに従い、アプリのキーの割り当てを Space のプレフィックスから使えるようにする (開発者の要望)
+理由: ほかの画面と同じキーでツリーを開閉したり画面を移ったりでき、画面ごとにキーを覚えなくて済む。ボタンの実行は Enter で行う
+採らなかった案: Space でボタンを押すままにする (Space のあとに続けて押すキーを使えず、同じ Space の意味が画面で変わる)。この画面だけキーの割り当てを置かない (通常の部品のページを作るたびに同じ判断をする)
 
 #### PC の一覧 (`/schedule`)
 
@@ -337,7 +363,7 @@
 
 #### PC の詳細 (`/schedule/<id>`)
 
-- 見出しにタスクの題名と「一覧へ戻る」のボタンを置く。存在しないタスクの URL を開いたときは「定期タスクが見つかりません。」と「一覧へ戻る」を出す。タブ「ルール」と「記録」を置き、既定はルールとする。URL はルールが `/schedule/<id>`、記録が `/schedule/<id>?tab=records` とする。タブはボタンで、Tab で移って Enter と Space で切り替え、フォーカスがあるとき ← / → でも切り替える
+- 見出しにタスクの題名と「一覧へ戻る」のボタンを置く。存在しないタスクの URL を開いたときは「定期タスクが見つかりません。」と「一覧へ戻る」を出す。タブ「ルール」と「記録」を置き、既定はルールとする。URL はルールが `/schedule/<id>`、記録が `/schedule/<id>?tab=records` とする。タブはボタンで、Tab で移って Enter で切り替え、フォーカスがあるとき ← / → でも切り替える
 - ルールのタブの先頭に、一時停止中か終了なら状態の文 (「一時停止中」「終了」) を出し、配達できない理由があれば wait の色で `配達できません: <理由>` を出す
 - 欄は次のとおりとする。欄の値は、書き換えるまで保存済みのタスクの値を出す
 
@@ -699,6 +725,7 @@
 | 時計のアイコン `clock` | UI | `src/front/components/NfIcon.tsx` | 足す |
 | 定期タスクの API の呼び出しと状態 | UI | `src/front/lib/schedule/api.ts`、`src/front/lib/schedule/store.ts` | 作る |
 | PC の一覧・詳細・記録・新規の画面と編集の欄の状態 (一覧の行のプロジェクト名と操作のボタンの押せない見た目を含む) | UI | `src/front/pages/schedule/schedule-page.tsx`、`src/front/pages/schedule/schedule-detail-page.tsx`、`src/front/pages/schedule/schedule-editor.tsx`、`src/front/pages/schedule/schedule-records.tsx`、`src/front/pages/schedule/editor-state.ts` | 作る |
+| PC の画面のキーの割り当て。通常の部品のページの共通の仕組み (`features/buffer-ui.md`「通常の部品のページのキー」) でページを主のウィンドウとして登録し、ページの枠でキーを受ける。確認中はキーの割り当ての動作を呼ばず、確認のキーと確認のボタンの操作だけを受け、Tab / Shift+Tab は確認のボタンの間だけを移す。確認を出したら待っているキー列と候補を捨てる。入力欄・選択欄にフォーカスがあるあいだは欄の操作を優先する | UI | `src/front/pages/schedule/schedule-page.tsx`、`src/front/pages/schedule/schedule-detail-page.tsx` | 足す |
 | スマホの一覧・詳細・記録・新規の画面 (一覧の行のプロジェクト名と操作のボタンの押せない見た目を含む)。詳細の削除が成功したとき・詳細を開いているあいだに削除されたとき・見つからないとき・読み込みに失敗したときは、積んだ画面を戻って一覧のタブの画面に着く | UI | `src/front/phone/screens/ScheduleScreens.tsx` | 作る |
 | スマホの定期タスクの URL の解釈と画面の切り替え | UI | `src/front/phone/routes.ts`、`src/front/phone/PhoneApp.tsx` | 足す |
 | 会話の見出しの時計とポップオーバー | UI | `src/front/components/conversation/ScheduleClock.tsx` | 作る |
@@ -721,6 +748,7 @@
 | 画面の見本 (PC とスマホ) | 文書 | `docs/design/UI_SKETCH.html` | 足す |
 | 結合と単体のテスト、property テスト、画面のテスト (スマホの詳細から一覧へ戻るテストを含む) | テスト | `src/runner/modules/schedule/schedule-integration.test.ts`、`src/runner/modules/schedule/domain/task.test.ts`、`src/runner/modules/schedule/domain/timing.test.ts`、`src/runner/modules/schedule/domain/timing.prop.test.ts`、`src/runner/modules/schedule/adapter/schedule-tools.test.ts`、`src/server/modules/schedule/adapter/schedule-routes.test.ts`、`src/front/pages/schedule/schedule-page.test.tsx`、`src/front/phone/screens/ScheduleScreens.test.tsx`、`src/front/components/conversation/ScheduleClock.test.tsx` | 作る |
 | 配達の流れとツール呼び出しの E2E の台本 | テスト | `e2e/schedule.spec.ts`、`e2e/agent-scripts/conversation.json` | 足す |
+| PC の画面のキーの割り当てのテスト (Space のプレフィックス、候補に無いキーと Esc、Ctrl+w、マウスで押したとき、ボタンを Enter で押すことと Space のプレフィックス、確認中のキー、入力欄のキー、欄の外の Enter) | テスト | `src/front/pages/schedule/schedule-page.test.tsx` | 足す |
 
 マイグレーションは `DESIGN.md`「開発・検証コマンド」のマイグレーションの生成で `src/shared/db/migrations` の下に足す。この移行で、配達先が `conversation` のタスクを `new_once` に変え、`target_project_id` をその会話のプロジェクト (`conversations` が残っていなければ空)、`target_conversation_id` を空にする。
 
@@ -729,7 +757,7 @@
 1. 空・最小データ: タスクが 0 件なら一覧に「定期タスクはありません」を出す。題名と指示が 1 文字でも作れる。エージェントと API プロバイダーとモデルは選ばず (プロジェクトの設定に従う) 作れる。配達の記録が 0 件なら「配達の記録はまだありません」を出す。会話に結び付いた有効なタスクが無ければ、時計も印も出さない (左のツリーと切り替えの窓の会話の行は吹き出しと読み上げ名「会話」のままで、会話を検索とスマホの検索の結果の行にはアイコンを出さない)。配達の記録が 1 件だけのタスクの記録のタブは、その 1 件を出す。プロジェクト名が空のときは、一覧の行にプロジェクト名を出さない。登録中のプロジェクトが 0 件でも一覧と詳細は開け、配達先は選べない
 2. 上限・境界値: 題名は 120 文字、指示は 8,000 文字までをコードポイントで数え、超えたら切り捨てずに理由を返す。cron の式は 5 項目で、探索は 400 年を上限にする。毎月の日は 1〜31 で、月に無い日は月末に配達する。間隔は分が 1〜10080、時間が 1〜8760 とする。記録はタスクごとに最新 200 件・30 日分を残し、最新の 1 件は必ず残す。一覧の記録のページは 20 件で、上限は 100 件とする。タスクの件数に上限は設けない。エージェントと API プロバイダーとモデルに新しい上限は無い。モデル ID は 1〜100 文字の英数字と `.`・`_`・`:`・`-` とし、選べるのは「エージェント・API プロバイダー・モデル」の表の組だけである。長い題名と長いプロジェクト名は、一覧の行の 1 段目に収まらない分を末尾を `…` で切る (プロジェクト名は行の幅の 4 割まで)。左のツリーの会話の行と会話を検索の候補の行では時計のアイコンの幅を先に取り、長い題名は末尾を `…` で切る (会話を検索は折り返す)。スマホの検索の結果の行では題名の行の右の時計と経過の幅を先に取り、長い題名は末尾を `…` で切る
 3. エラー時に利用者へ見えるもの: API は `DESIGN.md`「横断規約 > エラー応答」の形で返し、画面は `message` を出す。保存時にエージェントと API プロバイダーとモデルの組が合わない・キーが無い・候補に無いモデル・配達先が受け付けられないときは 400 で理由を返し、画面は理由を出す。画面ではキーの無い接続先と候補に無いモデルを選べず、欄の下に案内を出す。配達できない理由 (キーが無いときの案内を含む) は詳細と一覧の行に出す。保存の失敗は欄の値を保って理由を出す。つながらないときは「保存できませんでした。もう一度お試しください。」を出す。配達の記録の読み込みに失敗したら、前に読めた記録を残して理由と「再読み込み」を出す。押せない理由があるときは、操作のボタンに理由の文を添える (今すぐ実行を押したあと 60 秒のあいだは次に実行できる時刻を含む。操作の要求を送っているあいだは理由の文を出さない)。左のツリー・切り替えの窓・検索の印はサーバーの応答の `scheduleTaskCount` から決め、印のために新しい失敗の表示を足さない。取得に失敗したときは、それぞれの画面の既存の失敗の表示に従う。削除で紐付けを解除したときは、会話が原因の配達できない理由を消す
-4. 並行操作・二重実行: すべての管理の操作と配達と会話の削除による紐付けの解除は、ランナーの 1 つの列で直列にする。更新・削除・一時停止・再開・今すぐ実行は `expected_revision` を照合し、合わなければ 409 で何も書かない。エージェントと API プロバイダーとモデルの変更を含む編集も同じで、`new_once` の対応付けを捨てる処理も同じ取引で行う。今すぐ実行を続けて 2 回送っても、2 回目は 60 秒の間隔で 409 になる。終了したタスクを消す操作を 2 回送っても、2 回目は 0 件で何もしない。削除の 2 回目は 404 になる。新しい会話の作成と配達は 1 つの取引で行い、途中で落ちても会話や記録が半端に残らない。会話の削除と配達が重なっても、解除は配達のあとに FIFO で 1 回だけ行い、新しい会話は 1 つだけ作る
+4. 並行操作・二重実行: すべての管理の操作と配達と会話の削除による紐付けの解除は、ランナーの 1 つの列で直列にする。更新・削除・一時停止・再開・今すぐ実行は `expected_revision` を照合し、合わなければ 409 で何も書かない。エージェントと API プロバイダーとモデルの変更を含む編集も同じで、`new_once` の対応付けを捨てる処理も同じ取引で行う。今すぐ実行を続けて 2 回送っても、2 回目は 60 秒の間隔で 409 になる。終了したタスクを消す操作を 2 回送っても、2 回目は 0 件で何もしない。削除の 2 回目は 404 になる。新しい会話の作成と配達は 1 つの取引で行い、途中で落ちても会話や記録が半端に残らない。会話の削除と配達が重なっても、解除は配達のあとに FIFO で 1 回だけ行い、新しい会話は 1 つだけ作る。PC の画面のキーの割り当ての続きを待っているあいだにマウスでページの要素を押すと、待っているキー列と候補を捨てる。確認を出しているあいだは、フォーカスが入力欄・選択欄にないときは確認のキーと確認のボタンの操作だけを受け付け、Tab / Shift+Tab は確認のボタンの間だけを移る。キーの割り当ての動作を呼ばない (入力欄・選択欄にフォーカスがあるあいだは欄の操作を優先する)
 5. 再表示時の整合: 一覧・詳細・記録は API から読み直し、配信の `schedule_changed` を受けたら読み直す。配信が途切れた端末も、開き直すと最新になる。左のツリーは `GET /api/projects` の読み直しで、切り替えの窓は開くたびと候補の更新 (配信の `inbox` の `changed` と `app` の `schedule_changed`) で、印の有無と件数を最新にする。会話を検索とスマホの検索は検索するたびに読み直し、開き直したときは前の候補の印のままである。記録は保存の順 (新しい順) に並べ、時計が戻っても順を変えない。詳細の欄は、表示のあいだは外からの更新に追従し、書き換えの途中は値を保って競合として知らせる。プロジェクトを変えると、プロジェクトの設定に従うの実効値の表示を新しいプロジェクトの値に変える。会話の削除による紐付けの解除でも `schedule_changed` を配り、詳細は配達先の状態を読み直す
 6. 表示の寿命: 削除の確認は「いいえ (n)」を押すか、別の画面へ移ると消える。お知らせ (削除した、終了したタスクを消した) は既存のお知らせの寿命に従う。詳細の競合の文は「最新を読み込む」を押すまで残る。会話の時計と一覧・左のツリー・切り替えの窓の印は、結び付いた有効なタスクが無くなったら消える (タスクを一時停止・終了・削除したときと、会話を閉じたとき)。会話を検索とスマホの検索の印は、検索した時点の候補の `scheduleTaskCount` で決まり、検索し直すまで変わらない。会話を検索とスマホの検索は閉じた会話とスレッドも候補に出すが、その行には印を出さない。配達できませんの理由は、次に配達できたときか、タスクを読み直したときに消える。エージェントと API プロバイダーとモデルの欄の下の案内は、接続先の利用可否か選択の状態が変わると消える
 7. 送る前のデータ: 詳細の欄の書きかけは画面を移ると捨てる。保存するまでタスクに反映せず、端末の画面ごとに持つ。エージェントと API プロバイダーとモデルの選択も同じく欄の書きかけとして扱う。削除の確認中にほかの端末でタスクが変わっても、確認を出した時点のタスクを対象にし、版が合わなければ失敗する
@@ -774,6 +802,7 @@
     - `src/front/pages/schedule/schedule-page.test.tsx` と `src/front/phone/screens/ScheduleScreens.test.tsx` から、既存の会話を配達先にするテストと `api.conversations` のモックを消す。配達先の選択肢が 2 つで会話の欄が無いことと `no-conversation` の状態を確かめる
     - `src/server/modules/conversation/adapter/lifecycle-http.test.ts` で削除のあとにランナーの口を呼ぶことを、`src/runner/modules/conversation/adapter/cleanup-conversations.integration.test.ts` で自動削除のあとに依存の `detach` に消した会話の ID が渡ることを確かめる。`src/server/modules/conversation/adapter/design-links.integration.test.ts` の `LifecycleDependencies` を合わせる
     - `e2e/agent-scripts/conversation.json` の配達先を `new_once` にし、`e2e/schedule.spec.ts` の配達先の選択と会話の欄の操作を、作った会話に届く流れに書き換える。`e2e/schedule.spec.ts` のタイトルと `capture` の文も新しい受け入れ基準に合わせる
+    - PC の画面で Space のプレフィックスとキーの割り当てを使えるようにする。`features/buffer-ui.md`「通常の部品のページのキー」の共通の仕組みを使い、`src/front/pages/schedule/schedule-page.tsx`・`src/front/pages/schedule/schedule-detail-page.tsx` のページの枠でキーを受け、確認中はキーの割り当ての動作を呼ばない。`src/front/pages/schedule/schedule-page.test.tsx` の欄の外の Enter と確認のキー (y / n) のテストを新しい決まりに合わせる。Space のプレフィックス・候補に無いキーと Esc・Ctrl+w・マウスで押したとき・ボタンを Enter で押すことと Space のプレフィックス・確認中のキー・入力欄のキーのテストを足す。`docs/design/USECASES.md` の UC-019 のフロー G と受け入れ基準、`docs/design/DESIGN.md`「画面の共通の作り」、`docs/design/UI_SKETCH.html` の `pc-schedule--prefix`・`pc-schedule-task--prefix` を合わせる
 
 ## テスト方針
 
@@ -835,6 +864,14 @@
 | （US-103）エージェントか API プロバイダーを変えると、モデルはその組の既定に戻る | 単体 |
 | （US-103）接続先の候補に無いモデルを API とツールに渡すと、作らず・変えずに理由を返す | 結合 |
 | （US-103）モデルの一覧を読めないときは、接続先の既定と保存済みのモデルだけを選べる (Codex は理由を出す) | 単体 |
+| （US-103）定期タスクの一覧・詳細・記録・新規の画面 (PC) で Space を押すと続けて押せるキーの候補が出て、Space のあとに h を押すと一覧が開き、m を押すと左のツリーが開閉する | 単体 |
+| （US-103）定期タスクの画面 (PC) で Space のあとに候補に無いキーか Esc を押すと、何もせずに候補が閉じ、ページのキーも働かない | 単体 |
+| （US-103）定期タスクの画面 (PC) で Ctrl+w のあとに h / l を押すとキーの割り当ての続きとして働き、候補に無いキーか Esc を押すと何もせずに続きを待つのをやめる | 単体 |
+| （US-103）定期タスクの画面 (PC) で Space のあとにマウスでページの要素を押すと、待っているキー列と候補を捨てる | 単体 |
+| （US-103）定期タスクの画面 (PC) のボタンは Enter で押せ、Space はプレフィックスとして候補を開く。プレフィックスを Space 以外にして Space で始まる固定の割り当ても無ければ、Space でボタンを押せる | 単体 |
+| （US-103）定期タスクの画面 (PC) の削除などの確認を出しているあいだは、y / n と確認のボタンの操作だけを使い、Space を押しても候補を開かず、キーの割り当ての動作を呼ばない | 単体 |
+| （US-103）定期タスクの詳細・新規の画面 (PC) で保存できるときは欄の外で Enter を押すと保存でき、入力欄の中では Space や Enter が欄の操作になり、候補を開かない | 単体 |
+| （US-103）定期タスクの画面 (PC) で Space を押したときの候補に、会話を開いていないと使えない動作 (ストックの一覧、スレッド、サブエージェントの一覧、実行中のコマンド) と、会話かプロジェクトを開いていないと使えない動作 (ファイルツリー、ファイルの中身の検索) は出ない | 単体 |
 
 - 結合は本物の SQLite と、偽物の時計、Agent SDK の偽物で確かめる。ランナーを起動し直すテストと、会話を閉じる・削除する・プロジェクトの登録を解除するテストは、偽物の時計と本物のランナーの起動の口で作る。エージェントと API プロバイダーとモデルのテストでは、偽物の台本で接続先の利用可否 (`ollama_available`・`fireworks_available`) とモデルの一覧 (`models`・`models_failed`) を指定し、偽物が受けた `agent` と `apiProvider` と `model` を確かめる
 - 左のツリー・切り替えの窓・会話を検索の `scheduleTaskCount` は、本物の SQLite に有効・一時停止・終了のタスクと、3 通りの結び付きの会話の行を入れて確かめる

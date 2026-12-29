@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import type { ScheduleTaskView } from "../../../shared/schedule/api";
 import {
   formatLocalDateTime,
@@ -8,11 +8,11 @@ import {
   parseOnceAt,
 } from "../../../shared/schedule/timing";
 import type { BufferController } from "../../buffer/controller";
+import { usePageKeys } from "../../buffer/page-keys";
 import { useTicks, type Schedule } from "../../components/working-line";
 import type { ScheduleApi } from "../../lib/schedule/api";
 import type { ScheduleStore } from "../../lib/schedule/store";
 import { Skeleton } from "../../shell/loading";
-import { isEditableKeyTarget } from "./schedule-editor";
 
 type Filter = "all" | "active" | "paused" | "ended";
 
@@ -64,7 +64,7 @@ export function SchedulePage({
   schedule = defaultSchedule,
   now: nowOf,
 }: {
-  controller: Pick<BufferController, "navigate" | "notify">;
+  controller: BufferController;
   api: ScheduleApi;
   store: ScheduleStore;
   schedule?: Schedule;
@@ -75,8 +75,10 @@ export function SchedulePage({
   const [query, setQuery] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const confirmBoxRef = useRef<HTMLDivElement | null>(null);
   useTicks(schedule, 30_000, true);
   const now = nowOf();
+  const loading = state.tasks === null && state.loading;
   const allTasks = state.tasks ?? [];
   const hasEnded = allTasks.some((task) => task.status === "ended");
   const tasks = allTasks.filter(
@@ -104,22 +106,25 @@ export function SchedulePage({
     allTasks.length === 0 || (filter === "all" && !query.trim())
       ? "定期タスクはありません"
       : "条件に合う定期タスクはありません";
+  const page = usePageKeys({
+    controller,
+    view: "schedule",
+    title: "定期タスク",
+    url: "/schedule",
+    confirmation: {
+      active: confirming,
+      container: () => confirmBoxRef.current,
+      answer: (key) => {
+        if (key === "y") void clearEnded();
+        else setConfirming(false);
+      },
+    },
+  });
   return (
     <div
+      {...(loading ? {} : page.rootProps)}
       className="min-h-0 flex-1 overflow-auto bg-ground p-5 text-[13px] leading-6"
       data-schedule-page=""
-      onKeyDown={(event) => {
-        if (!confirming || event.nativeEvent.isComposing) return;
-        if (event.metaKey || event.ctrlKey || event.altKey) return;
-        if (isEditableKeyTarget(event)) return;
-        if (event.key === "y" || event.key === "Y") {
-          event.preventDefault();
-          void clearEnded();
-        } else if (event.key === "n" || event.key === "N") {
-          event.preventDefault();
-          setConfirming(false);
-        }
-      }}
     >
       <div className="mx-auto max-w-[52rem] rounded-xl border border-line bg-surface p-5">
         <div className="flex items-center gap-3">
@@ -174,7 +179,7 @@ export function SchedulePage({
           ) : null}
         </div>
         {confirming ? (
-          <div className="mt-3 rounded-md border border-line bg-raised p-3">
+          <div ref={confirmBoxRef} className="mt-3 rounded-md border border-line bg-raised p-3">
             <p className="text-[13px]">終了した定期タスクと配達の記録をすべて削除しますか?</p>
             <div className="mt-2 flex gap-2">
               <button
@@ -196,7 +201,7 @@ export function SchedulePage({
           </div>
         ) : null}
         <div className="mt-4 border-t border-line">
-          {state.tasks === null && state.loading ? (
+          {loading ? (
             <div className="py-6" aria-label="定期タスクを読み込み中">
               <Skeleton side="main" />
             </div>

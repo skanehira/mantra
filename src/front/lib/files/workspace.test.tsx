@@ -80,3 +80,27 @@ test("右のウィンドウのファイルツリーは、操作中の画面に�
     rendered.unmount();
   }
 });
+
+test("ファイルツリーと中身の検索は会話かプロジェクトを開いているときだけ使える印を持つ", () => {
+  const controller = new BufferController({ url: "/projects/p1" });
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({}));
+  const workspace = createFilesWorkspace({
+    api: createFilesApi(fetcher),
+    projectApi: createFilesApi(fetcher, "projects"),
+    controller,
+    schedule: () => () => {},
+    watch: () => () => {},
+    prepare: async (scope) => scope,
+    readStart: (scope) => scope,
+    refreshScope: async (id) => ({ id, cwd: "", lastSeq: 0 }),
+    entryId: () => "entry",
+    scope: (id) => ({ id, cwd: "", lastSeq: 0 }),
+  });
+  const stop = workspace.start();
+  try {
+    expect(controller.actions.describe("files.tree")?.requiresConversationOrProject).toBe(true);
+    expect(controller.actions.describe("files.grep")?.requiresConversationOrProject).toBe(true);
+  } finally {
+    stop();
+  }
+});

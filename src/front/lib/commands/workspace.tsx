@@ -98,6 +98,7 @@ export function createCommandWorkspace({
           label: "実行中のコマンドの一覧",
           group: "そのほか",
           where: "会話",
+          requiresConversation: true,
           run: openList,
         }),
         controller.actions.register({

@@ -1299,3 +1299,8 @@ it("終了の記録が無い回の報告と、サブエージェントの結果�
   await waitFor(() => expect(text(view).join("\n")).toContain("二行目"));
   expect(second.requests).toContain("/api/conversations/c/events/5/content");
 });
+
+it("subagent.list は会話を開いているときだけ使える動作として登録される", async () => {
+  const { controller } = await mount("c", [], [events[0]]);
+  expect(controller.actions.describe("subagent.list")?.requiresConversation).toBe(true);
+});

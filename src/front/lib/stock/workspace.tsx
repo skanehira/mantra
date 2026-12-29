@@ -572,6 +572,7 @@ export function createStockWorkspace({
     run: ActionDef["run"],
     views?: string[],
     range?: boolean,
+    requiresConversation?: boolean,
   ) =>
     controller.actions.register({
       name,
@@ -581,6 +582,7 @@ export function createStockWorkspace({
       views,
       run,
       ...(range ? { range } : {}),
+      ...(requiresConversation ? { requiresConversation } : {}),
     });
 
   function prepareThread() {
@@ -668,14 +670,28 @@ export function createStockWorkspace({
           register(name, label, (ctx) => compose(kind, ctx), quoteViews, true),
         ];
       }),
-      register("stock.list", "ストックの一覧", () => {
-        const value = context();
-        if (value) openList(value.stock);
-      }),
-      register("thread.list", "スレッドの一覧", () => {
-        const value = context();
-        if (value) controller.openRight({ view: threadListView, target: value.stock.id });
-      }),
+      register(
+        "stock.list",
+        "ストックの一覧",
+        () => {
+          const value = context();
+          if (value) openList(value.stock);
+        },
+        undefined,
+        undefined,
+        true,
+      ),
+      register(
+        "thread.list",
+        "スレッドの一覧",
+        () => {
+          const value = context();
+          if (value) controller.openRight({ view: threadListView, target: value.stock.id });
+        },
+        undefined,
+        undefined,
+        true,
+      ),
       ...(["all", "questions", "instructions"] as const).map((kind) =>
         register(
           `stock.send.${kind}`,
@@ -695,6 +711,9 @@ export function createStockWorkspace({
               .find((line) => line.id === `stock.send.${kind}`)?.open;
             return controller.runMenu("right", async () => (sendFromList ?? send)());
           },
+          undefined,
+          undefined,
+          true,
         ),
       ),
       register("mark.next", "次の印へ", (ctx) => navigateMark(ctx, 1), quoteViews),

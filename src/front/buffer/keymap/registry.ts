@@ -24,6 +24,8 @@ export type ActionInfo = {
   fromPrompt?: boolean;
   views?: string[];
   lines?: LineKind[];
+  requiresConversation?: boolean;
+  requiresConversationOrProject?: boolean;
   range?: boolean;
 };
 export type ActionDef = ActionInfo & {

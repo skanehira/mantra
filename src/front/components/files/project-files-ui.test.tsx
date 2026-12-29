@@ -228,7 +228,7 @@ test("プロジェクトのファイルツリーを開いたまま別のプロ�
   await buffer("ファイル", "README.md");
 });
 
-test("（US-066）会話もプロジェクトも開いていない画面でファイルツリーを開こうとすると、「会話かプロジェクトを開いてから使えます」が出る", async () => {
+test("（US-066）会話もプロジェクトも開いていない画面では、ファイルツリーのキーは照合から外れて何も起きない", async () => {
   const app = mount("/");
   key(await buffer("一覧", "ボード"), " ", "e");
 
@@ -236,7 +236,7 @@ test("（US-066）会話もプロジェクトも開いていない画面でフ�
     notice: app.controller.snapshot().notice,
     right: app.controller.right.current,
   }).toEqual({
-    notice: { message: "会話かプロジェクトを開いてから使えます", kind: "error" },
+    notice: null,
     right: null,
   });
 });
