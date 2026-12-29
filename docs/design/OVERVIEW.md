@@ -136,6 +136,7 @@ stateDiagram-v2
 | 設定と運用 | [AI のエージェント](features/agent.md) | 全体・プロジェクト・会話の設定で Claude Code の接続先とモデルを選ぶ |
 | 設定と運用 | [ハーネス](features/harness.md) | ハーネスを mantra に置き、会話の AI に渡す。改善案は main に直で入れる |
 | 設定と運用 | [設計の特性とプレイブック](features/design-playbooks.md) | 特性の考慮点と検証を決める |
+| 設定と運用 | [アーキテクチャレビュー](features/architecture-review.md) | 構成を評価する |
 | 設定と運用 | [作業の統計](features/stats.md) | 過去の会話の計画を集計し、分類やサブエージェントごとの時間・トークン・長い呼び出しを見せる |
 | 設定と運用 | [教訓の台帳](features/lessons.md) | 会話が閉じると教訓を拾い、まとめて改善案にする |
 | 設定と運用 | [改善案のレビューと反映](features/improvements.md) | 差分を読み、採用・却下を選んで反映する |
