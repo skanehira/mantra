@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { subagentEvent } from "./event-mapping";
+import { outputEvents, subagentEvent } from "./event-mapping";
 
 const started = (prompt: string | null) =>
   ({
@@ -78,5 +78,32 @@ describe("サブエージェントの記録の写し", () => {
         ? { length: event.payload.summary.length, truncated: event.payload.truncated }
         : null,
     ).toEqual({ length: 65536, truncated });
+  });
+});
+
+describe("ツールの入力の写し", () => {
+  it("report_review_findings の入力は 16 KiB を超えても切らずに保存する", () => {
+    const evidence = "e".repeat(16 * 1024 + 1);
+    expect(
+      outputEvents({
+        kind: "tool_use",
+        uuid: "u",
+        toolUseId: "t",
+        name: "mcp__mantra__report_review_findings",
+        input: { findings: [{ evidence }] },
+        parentToolUseId: null,
+      }),
+    ).toEqual([
+      {
+        type: "tool_use",
+        sdkUuid: "u",
+        payload: {
+          tool_use_id: "t",
+          name: "mcp__mantra__report_review_findings",
+          input: { findings: [{ evidence }] },
+          parent_tool_use_id: null,
+        },
+      },
+    ]);
   });
 });

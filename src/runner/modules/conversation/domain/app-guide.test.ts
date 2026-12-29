@@ -36,6 +36,7 @@ it("（US-104）会話の AI に渡す機能の案内の文は、2,000 文字以
     "history_read",
     "report_conversation_stage",
     "report_pull_request",
+    "report_review_findings",
     "complete_design",
     "create_conversation",
     "list_created_conversations",

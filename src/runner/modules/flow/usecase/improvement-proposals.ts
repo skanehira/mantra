@@ -143,7 +143,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       if (!project || project.removedAt !== null) return ok(null);
       return ok({ path: project.path, defaultBranch: project.defaultBranch });
     }
-    if (target === "harness") {
+    if (target === "harness" || target === "app") {
       if (!deps.harnessAvailable()) return ok(null);
       const branch = await serializedGit(deps.appRepository, () =>
         git.defaultBranch(deps.appRepository),

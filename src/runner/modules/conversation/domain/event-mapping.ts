@@ -1,4 +1,5 @@
 import type { ConversationEvent } from "../../../../shared/events";
+import { reviewFindingToolName } from "../../../../shared/api/lessons";
 import type { AgentOutput, TokenUsage } from "./agent-port";
 function cut(text: string, limit: number): string {
   const encoded = new TextEncoder().encode(text);
@@ -122,7 +123,7 @@ export function outputEvents(output: AgentOutput): ConversationEvent[] {
           payload: {
             tool_use_id: output.toolUseId,
             name: output.name,
-            input: cutInput(output.input),
+            input: output.name === reviewFindingToolName ? output.input : cutInput(output.input),
             parent_tool_use_id: output.parentToolUseId,
           },
         },

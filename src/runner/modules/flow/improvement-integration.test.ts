@@ -269,6 +269,7 @@ function evidence(
   occurredAt: number,
   statement = "検索を足す設計では索引を確かめる",
   projectId = "p",
+  kind: "missing_viewpoint" | "review_finding" = "missing_viewpoint",
 ) {
   f.db
     .insert(lessonCandidates)
@@ -281,7 +282,7 @@ function evidence(
       seqFrom: 1,
       seqTo: 2,
       occurredAt,
-      kind: "missing_viewpoint",
+      kind,
       statement,
       appliesWhen: "検索を足すとき",
       ruleStatus: "absent",
@@ -298,16 +299,17 @@ function evidence(
 }
 function lesson(
   id = "L",
-  target: "project" | "harness" | "personal" = "project",
+  target: "project" | "harness" | "personal" | "app" = "project",
   statement = "検索を足す設計では索引を確かめる",
   projectId = "p",
+  kind: "missing_viewpoint" | "review_finding" = "missing_viewpoint",
 ) {
   f.db
     .insert(lessons)
     .values({
       id,
       projectId: target === "project" ? projectId : null,
-      kind: "missing_viewpoint",
+      kind,
       statement,
       appliesWhen: "検索を足すとき",
       ruleStatus: "absent",
@@ -318,8 +320,8 @@ function lesson(
       updatedAt: 1,
     })
     .run();
-  evidence(id, "A", 10, statement, projectId);
-  evidence(id, "B", 20, statement, projectId);
+  evidence(id, "A", 10, statement, projectId, kind);
+  evidence(id, "B", 20, statement, projectId, kind);
 }
 const rows = () => f.db.select().from(improvements).orderBy(improvements.createdAt).all();
 const itemsOf = (improvementId: string) =>
@@ -2683,6 +2685,63 @@ it("ハーネスの改善案で 1 プロジェクトだけの話は直す先が�
     projectId: null,
     dismissedAt: expect.any(Number),
   });
+});
+
+it("（US-089）レビュー指摘から作った教訓は、直す先がハーネス・プロジェクト・アプリのそれぞれのリポジトリの改善案になる", async () => {
+  const appRepo = f.appRepository;
+  f.git.init(appRepo, {
+    files: {
+      "docs/improvement-criteria.md": defaultCriteria,
+      "harness/skills/dev-spec/SKILL.md": "---\nname: dev-spec\ndescription: 設計\n---\n",
+      "harness/guidelines/core/rule.md": original,
+      "docs/rule.md": original,
+    },
+  });
+  f.git.addRemote(appRepo);
+  f.git.init(f.home, { files: { "docs/rule.md": original } });
+  f.git.addRemote(f.home);
+  setImprovementState();
+  const statement = "レビューでは同じ形の箇所を全部確かめる";
+  lesson("H", "harness", statement, "p", "review_finding");
+  lesson("P", "project", statement, "p", "review_finding");
+  lesson("A", "app", statement, "p", "review_finding");
+  await round();
+  const summary = rows()
+    .map((row) => ({
+      target: row.target,
+      repositoryPath: row.repositoryPath,
+      lessons: f.db
+        .select({ lessonId: improvementLessons.lessonId })
+        .from(improvementLessons)
+        .where(eq(improvementLessons.improvementId, row.id))
+        .all()
+        .map((link) => link.lessonId)
+        .sort(),
+      items: itemsOf(row.id)
+        .map((item) => item.path)
+        .sort(),
+    }))
+    .sort((a, b) => a.target.localeCompare(b.target));
+  expect(summary).toEqual([
+    {
+      target: "app",
+      repositoryPath: appRepo,
+      lessons: ["A"],
+      items: ["docs/rule.md"],
+    },
+    {
+      target: "harness",
+      repositoryPath: appRepo,
+      lessons: ["H"],
+      items: ["harness/guidelines/core/rule.md"],
+    },
+    {
+      target: "project",
+      repositoryPath: f.home,
+      lessons: ["P"],
+      items: ["docs/rule.md"],
+    },
+  ]);
 });
 
 it("既存のレビュー待ちの案と同じファイルを変える改善案は作られず、2 回やり直した後に回の失敗の理由を残す", async () => {

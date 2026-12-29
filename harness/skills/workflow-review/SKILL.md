@@ -72,6 +72,8 @@ report JSON を読み、severity 順に表示する:
 
 findings 0 件なら `checked` の内容とともに「指摘なし」と報告する。
 
+report JSON の findings を読んだら、周回ごとに 1 回、`mcp__mantra__report_review_findings` に `findings` 配列をそのまま渡して呼ぶ。`severity` を問わずすべての指摘を渡し、指摘が 0 件なら呼ばない。このツールが無い環境 (mantra の外) では呼ばない。
+
 ### Step 4: 修正アクション選択
 
 findings があれば、次の 3 択から 1 つだけ選ばせてユーザーに確認する: 「high と medium をメインループで直営修正 (推奨) / 指摘の詳細を表示 / 何もしない」。修正を選んだら、指摘箇所だけを直してテストを再実行し、必要なら Step 2 から再レビューする (`report_path` は別名にする)。`decision` と `preexisting` は修正の対象に含めない。`decision` は指摘ごとに決めてもらう。

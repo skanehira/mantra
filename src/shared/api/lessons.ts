@@ -14,8 +14,23 @@ export const lessonKinds = z.enum([
   "mechanical",
   "side_effect",
   "praised",
+  "review_finding",
 ]);
-export const lessonTargets = z.enum(["harness", "personal", "project", "none"]);
+export const lessonTargets = z.enum(["harness", "personal", "project", "app", "none"]);
+
+export const reviewFindingToolName = "mcp__mantra__report_review_findings";
+export const reviewFindingSchema = z.object({
+  severity: z.enum(["high", "medium", "decision", "preexisting"]),
+  category: z.string().min(1),
+  file: z.string().min(1),
+  line: z.number().int().min(0).optional(),
+  summary: z.string().min(1),
+  impact: z.string().min(1),
+  evidence: z.string().optional(),
+  fix_hint: z.object({ approach: z.string().min(1) }).optional(),
+  origin: z.string().optional(),
+  recurrence_of: z.string().optional(),
+});
 const statuses = z.enum([
   "merged",
   "proposed",

@@ -278,6 +278,8 @@ report_path: <SCRATCH>/review-impl-r1.json
 
 どちらも作業ツリーを書き換えない。レビューの前後で `git -C "$WT" diff` と `git -C "$WT" status --porcelain` の出力を比べ、レビューがファイルを変えていないことを確かめる。ハーネスを直したときは `git -C "$HARNESS_REPO" diff` と `git -C "$HARNESS_REPO" status --porcelain` の出力も比べる。変わっていれば元に戻す。結果の JSON を読み、`checked` と `coverage` が埋まり、`report_path` が存在することを確かめる。無い・パースできないときは同じ入力を 1 回だけ再実行し、再失敗なら止まって報告する。
 
+各レビューの findings JSON を読んだら、周回ごとに 1 回、その `findings` 配列をそのまま `mcp__mantra__report_review_findings` に渡して呼ぶ。`severity` を問わずすべての指摘を渡し、指摘が 0 件なら呼ばない。このツールが無い環境 (mantra の外) では呼ばない。
+
 指摘は次のように扱う。
 
 | 指摘 | 扱い |

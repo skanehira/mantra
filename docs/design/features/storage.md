@@ -62,7 +62,7 @@
 
 `tool_result` の本文は、zstd (水準 3) で圧縮して `conversation_events.content_z` に保存する。`payload` には本文を入れず、改行コードを `\n` にそろえたあとの空の行や空白だけの行を除いた行数 (`lines`) を保存する。本文の形は `features/runtime.md`「会話の記録の種類」が正本である。
 
-`tool_use` の `input` は、画面と機能が読む項目だけを保存する。ランナーは記録を作るときに本文を 64 KiB まで切り、保存するときに `event-storage.ts` と `tool-input.ts` で縮める。
+`tool_use` の `input` は、画面と機能が読む項目だけを保存する。ランナーは記録を作るときに `tool_use` の `input` の文字列を 16 KiB、`tool_result` の本文を 64 KiB まで切り、保存するときに `event-storage.ts` と `tool-input.ts` で縮める。例外として `report_review_findings` の入力は切らず、全文を残す。
 
 | ツール | 残す項目 |
 | --- | --- |

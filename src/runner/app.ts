@@ -11,6 +11,7 @@ import { createImprovementComments } from "./modules/flow/usecase/improvement-co
 import { createImprovementItems } from "./modules/flow/usecase/improvement-items";
 import { createImprovementActions } from "./modules/flow/usecase/improvement-actions";
 import { registerImprovementTools } from "./modules/flow/adapter/improvement-tools";
+import { registerReviewFindingsTool } from "./modules/flow/adapter/review-findings-tool";
 import { createImprovementReader } from "../shared/improvements/read-repository";
 import { appGuide } from "./modules/conversation/domain/app-guide";
 import { createImprovementFailureChat } from "./modules/flow/usecase/improvement-failure-chat";
@@ -864,6 +865,12 @@ export async function startRunnerApp(options: {
       list: (id) => store.createdConversations(id),
     });
     registerPullRequestTool(runtime.tools, { watch: pullRequests });
+    registerReviewFindingsTool(runtime.tools, {
+      conversation: (id) => {
+        const conversation = store.get(id);
+        return conversation ? { kind: conversation.kind } : null;
+      },
+    });
     registerAskTool(runtime.tools, {
       ask: (conversationId, questions) => runtime.askDeveloper(conversationId, questions),
     });

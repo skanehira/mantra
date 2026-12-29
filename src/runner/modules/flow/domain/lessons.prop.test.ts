@@ -339,3 +339,19 @@ it("（US-089）教訓を拾う AI に渡す直す先の分け方は、ハーネ
     expect(text).not.toContain("どのプロジェクトでも");
   }
 });
+
+it("（US-089）拾う AI の問いに review_finding を足し、直す先の分け方に app を含める", () => {
+  const prompt = extractionPrompt({ projectName: "在庫", kind: "chat" }, null, []);
+  const repair = extractionRepairPrompt("[]", "0.kind invalid_value");
+  for (const text of [prompt, repair]) {
+    expect(text).toContain(
+      "review_finding レビュー役の AI が返した指摘 (review_finding の行) のうち、繰り返し起きる原因を示すものはあるか (規約・手順・観点が無い、規約を守らなかった、規約が誤っている)。一度きりの誤りやレビュー役の誤りは拾わない",
+    );
+    expect(text).toContain(
+      "target は harness/personal（個人の指示）/project/app（AI を動かすアプリ自身）/none（どこを直しても防げない）。",
+    );
+    expect(text).toContain(
+      "app: AI を動かすアプリ自身 (mantra) のコードや、そのコードに含まれて会話に足される指示を直せば防げる。",
+    );
+  }
+});

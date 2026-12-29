@@ -445,6 +445,96 @@ it("（US-089）会話を閉じるとき、サブエージェントの報告と�
   ]);
 });
 
+it("（US-089）会話の AI が report_review_findings で知らせたレビュー役の指摘は会話の記録に残り、閉じたときの教訓の抽出で精査の問いと 1 件ずつの行が渡り、review_finding の候補になる", async () => {
+  const { runtime, lessons } = f.runner;
+  const finding = {
+    severity: "high",
+    category: "code-quality",
+    file: "src/a.ts",
+    line: 12,
+    summary: "同じ形の箇所の走査が漏れている",
+    impact: "同じ不具合が別の箇所に残る",
+    evidence: "別の箇所に同じ条件が残っていた",
+    fix_hint: { approach: "同じ形の箇所を全部確かめる", sites: ["src/b.ts:3"], risks: "ない" },
+    origin: "scope",
+  };
+  runtime.options.agent = new ScriptedAgent({
+    rules: [],
+    fallback: [
+      { tool: "mcp__mantra__report_review_findings", input: { findings: [finding] } },
+      { text: "指摘を記録しました" },
+      { end: "success" },
+    ],
+  });
+  const expected = {
+    ...candidate,
+    kind: "review_finding",
+    statement: "レビューでは同じ形の箇所を全部確かめる",
+    appliesWhen: "同じ形の箇所がある変更をレビューするとき",
+    firstFailedStage: "review",
+    target: "harness",
+    seqFrom: 1,
+    seqTo: 5,
+    note: "レビューで走査の漏れを指摘された",
+  } as const;
+  const originalComplete = f.agent.complete.bind(f.agent);
+  const complete = vi
+    .spyOn(f.agent, "complete")
+    .mockImplementation(async (params) =>
+      params.purpose === "lesson_extract" ? reply([expected]) : originalComplete(params),
+    );
+  const { conversationId: id } = (
+    await runtime.start({ kind: "chat", projectId: "p", cwd: f.home, title: "レビュー" })
+  )._unsafeUnwrap();
+  (
+    await runtime.send(id, { origin: "developer", text: "レビューして", images: [] })
+  )._unsafeUnwrap();
+  await f.until(() => runtime.store.events(id).some((event) => event.type === "turn_end"));
+  const events = runtime.store.events(id);
+  const use = events.find((event) => event.type === "tool_use")!;
+  const result = events.find((event) => event.type === "tool_result")!;
+  expect({
+    name: (use.payload as { name: string }).name,
+    input: (use.payload as { input: unknown }).input,
+    isError: (result.payload as { is_error: boolean }).is_error,
+  }).toEqual({
+    name: "mcp__mantra__report_review_findings",
+    input: { findings: [finding] },
+    isError: false,
+  });
+  await close(id);
+  const prompt = complete.mock.calls.find(([params]) => params.purpose === "lesson_extract")![0]
+    .prompt;
+  expect(prompt).toContain(
+    "review_finding レビュー役の AI が返した指摘 (review_finding の行) のうち、繰り返し起きる原因を示すものはあるか (規約・手順・観点が無い、規約を守らなかった、規約が誤っている)。一度きりの誤りやレビュー役の誤りは拾わない",
+  );
+  expect(prompt.split("会話の本文\n").at(-1)).toBe(
+    [
+      "1 user_message レビューして",
+      "2 review_finding high code-quality src/a.ts:12 summary: 同じ形の箇所の走査が漏れている — impact: 同じ不具合が別の箇所に残る — evidence: 別の箇所に同じ条件が残っていた — fix: 同じ形の箇所を全部確かめる — origin: scope",
+      "4 assistant_text 指摘を記録しました",
+    ].join("\n"),
+  );
+  const agent = (events.find((event) => event.type === "turn_end")!.payload as { agent: unknown })
+    .agent;
+  expect(candidates()).toEqual([
+    {
+      ...expected,
+      id: expect.any(String),
+      conversationId: id,
+      projectId: "p",
+      conversationTitle: "レビュー",
+      conversationStartedAt: 1000000,
+      occurredAt: 1000000,
+      createdAt: 1000000,
+      agent,
+      lessonId: null,
+      discardReason: null,
+    },
+  ]);
+  await lessons.idle();
+});
+
 it("（US-089）本文を content_z に圧縮した失敗したツールの実行結果も教訓を拾う AI に渡る", async () => {
   const complete = vi.spyOn(f.agent, "complete");
   const content = "テストが落ちた";

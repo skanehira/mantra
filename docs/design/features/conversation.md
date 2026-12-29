@@ -1100,10 +1100,10 @@ PC ではブラウザの貼り付けで画像と文字を受け取る。入力�
 
 | 会話の種類 (`conversations.kind`) | 渡すツール |
 | --- | --- |
-| `chat` | `ask_developer`、`timeline_tasks`、`timeline_read`、`history_search`、`history_read`、`report_conversation_stage`、`report_pull_request`、`complete_design`、`create_conversation`、`list_created_conversations`、`schedule_create`、`schedule_list`、`schedule_view`、`schedule_edit`、`improvement_list`、`improvement_view`、`improvement_adopt`、`improvement_reject`、`improvement_round` |
+| `chat` | `ask_developer`、`timeline_tasks`、`timeline_read`、`history_search`、`history_read`、`report_conversation_stage`、`report_pull_request`、`report_review_findings`、`complete_design`、`create_conversation`、`list_created_conversations`、`schedule_create`、`schedule_list`、`schedule_view`、`schedule_edit`、`improvement_list`、`improvement_view`、`improvement_adopt`、`improvement_reject`、`improvement_round` |
 | `thread` | `ask_developer`、`timeline_tasks`、`timeline_read`、`history_search`、`history_read` |
 
-- `ask_developer`、計画と履歴のツール、`report_conversation_stage`、`report_pull_request` は `autoAllow` を真にする。どれも会話の記録と画面の表示だけを変え、ファイルに触れないので、許可の確認で開発者を待たせない
+- `ask_developer`、計画と履歴のツール、`report_conversation_stage`、`report_pull_request`、`report_review_findings` は `autoAllow` を真にする。どれも会話の記録と画面の表示だけを変え、ファイルに触れないので、許可の確認で開発者を待たせない
 - `complete_design` も `autoAllow` を真にする。設計の承認と実装スキルは会話で確かめるので、実行の可否を重ねて聞かない。入力と照合は `features/design-implementation.md`「設計の完了を知らせるツール」に従う
 - `create_conversation` と `list_created_conversations` も `autoAllow` を真にする。会話と worktree を作るか読むだけで、ファイルの中身を変えないためである。入力と照合は `features/conversation-creation.md`「新しい会話を作るツール」「作った会話の一覧を読むツール」に従う
 - 定期タスクの 4 つのツール (`schedule_create`・`schedule_list`・`schedule_view`・`schedule_edit`) も `autoAllow` を真にする。タスクを作り・読み・変えるだけで、ファイルの中身を変えないためである。入力と照合は `features/scheduled-tasks.md`「AI に渡すツール」に従う
@@ -1184,6 +1184,10 @@ PC ではブラウザの貼り付けで画像と文字を受け取る。入力�
 #### 会話の工程と PR を知らせるツール
 
 - `report_conversation_stage` は会話の工程を、`report_pull_request` は会話が作った PR の URL を知らせる。引数・戻り・失敗は `features/conversation-stage.md`「AI が知らせる工程」「AI が知らせる PR」に従う
+
+#### レビュー指摘を知らせるツール
+
+- `report_review_findings` は、コードレビュー役の AI が返した指摘を会話の記録に残す。引数・戻り・失敗と、拾う AI への渡し方は `features/lessons.md`「レビュー指摘の記録」「拾う AI」に従う
 
 #### 新しい会話を作るツール
 

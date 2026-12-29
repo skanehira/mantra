@@ -4,6 +4,8 @@ import {
   candidateSchema,
   consolidationSchema,
   redactLessonText,
+  reviewFindingSchema,
+  reviewFindingToolName,
   type CompletionFinishReason,
   type LessonFailure,
   type LessonFields,
@@ -35,14 +37,17 @@ const questions: Record<LessonFields["kind"], string> = {
     "返答の言語の変化や公開リポジトリへの業務名の混入など、機械で見つかる逸脱があったか。",
   side_effect: "AI が認めた誤り、果たさなかった約束、外への副作用があったか。",
   praised: "開発者がはっきり認めた進め方は何か。",
+  review_finding:
+    "レビュー役の AI が返した指摘 (review_finding の行) のうち、繰り返し起きる原因を示すものはあるか (規約・手順・観点が無い、規約を守らなかった、規約が誤っている)。一度きりの誤りやレビュー役の誤りは拾わない",
 };
 const format = `statement は次に AI がすることを 1 文で、固有の値は project の場合だけ使う。appliesWhen は当てはまる場面。各 200 文字以内。
 kind は問いの種類。ruleStatus は absent（規約なし）/not_followed（違反）/wrong（規約の誤り）。direction は short（不足）/excess（過剰）。praised のときだけ両方 none。
-firstFailedStage は requirements/design/implementation/test/review/verification/report/question/environment/none。target は harness/personal（個人の指示）/project/none（防げない）。`;
+firstFailedStage は requirements/design/implementation/test/review/verification/report/question/environment/none。target は harness/personal（個人の指示）/project/app（AI を動かすアプリ自身）/none（どこを直しても防げない）。`;
 const targets = `target は次を上から順に見て、最初に当てはまるものにする。
 none: どこを直しても防げない。継承した環境変数や外のサービスの障害など、外の事情で起きた。
 project: そのプロジェクトのリポジトリの規約・設計書を直せば防げる。
 personal: 開発者の個人の指示を直せば防げる。
+app: AI を動かすアプリ自身 (mantra) のコードや、そのコードに含まれて会話に足される指示を直せば防げる。
 harness: 上のどれにも当たらず、ハーネスの規約・スキルを直せば防げる。ハーネスは mantra 専用なので、mantra 自身のアプリのツール・機能・規約についての教訓も、ハーネスの規約・スキルを直せば防げるならここに含む`;
 const mantraNote = `mantra_message の行は mantra が会話に送った発言で、開発者の発言ではない。`;
 
@@ -69,9 +74,61 @@ const recordKinds: Record<Origin, "user_message" | "mantra_message"> = {
   pr_merge: "mantra_message",
   schedule: "mantra_message",
 };
+const reviewFindingText = (text: string) => text.replace(/\r?\n/g, " ");
+function reviewFindingLine(raw: unknown): string | null {
+  const parsed = reviewFindingSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const finding = parsed.data;
+  const category = reviewFindingText(finding.category);
+  const file = reviewFindingText(finding.file);
+  const summary = reviewFindingText(finding.summary);
+  const impact = reviewFindingText(finding.impact);
+  const evidence = finding.evidence === undefined ? "" : reviewFindingText(finding.evidence);
+  const fix = finding.fix_hint === undefined ? "" : reviewFindingText(finding.fix_hint.approach);
+  const origin = finding.origin === undefined ? "" : reviewFindingText(finding.origin);
+  const location = finding.line === undefined ? file : `${file}:${finding.line}`;
+  const parts = [
+    `${finding.severity} ${category} ${location} summary: ${summary}`,
+    `impact: ${impact}`,
+  ];
+  if (evidence) parts.push(`evidence: ${evidence}`);
+  if (fix) parts.push(`fix: ${fix}`);
+  if (origin) parts.push(`origin: ${origin}`);
+  return parts.join(" — ");
+}
+type BodyMessage = { seq: number; prefix: string; type: string; lines: string[] };
+const renderMessage = ({ prefix, lines }: BodyMessage) => prefix + lines.join("\n" + prefix);
+const bodyMarker = "（中略）";
+function truncatedBody(messages: readonly BodyMessage[]): { seq: number; text: string }[] {
+  const first = messages.find((message) => message.type === "user_message");
+  const head = first
+    ? Array.from(renderMessage(first)).slice(0, bodyLimit - bodyMarker.length - 1)
+    : [];
+  let left = bodyLimit - bodyMarker.length - head.length - (first ? 1 : 0);
+  const tail: { seq: number; text: string }[] = [];
+  collect: for (const message of [...messages].reverse()) {
+    if (message === first) continue;
+    const { seq, prefix, lines } = message;
+    for (const line of [...lines].reverse()) {
+      if (left <= prefix.length + 1) break collect;
+      const text = Array.from(line);
+      const length = Math.min(left - prefix.length - 1, text.length);
+      tail.push({ seq, text: prefix + text.slice(text.length - length).join("") });
+      left -= 1 + prefix.length + length;
+      if (length < text.length) break collect;
+    }
+  }
+  const ordered = tail.reverse();
+  const pieces: { seq: number; text: string }[] = [];
+  if (head.length) pieces.push({ seq: first!.seq, text: head.join("") });
+  pieces.push({ seq: ordered[0]?.seq ?? Number.POSITIVE_INFINITY, text: bodyMarker });
+  pieces.push(...ordered);
+  return pieces;
+}
 function conversationBody(events: readonly LessonEvent[]) {
   const descriptions = new Map<string, string>();
   const toolNames = new Map<string, string>();
+  const toolResults = new Map<string, boolean>();
   for (const { type, payload } of events) {
     if (type === "subagent_started") {
       const value = payload as { task_id?: unknown; description?: unknown };
@@ -81,9 +138,37 @@ function conversationBody(events: readonly LessonEvent[]) {
       const value = payload as { tool_use_id?: unknown; name?: unknown };
       if (typeof value.tool_use_id === "string" && typeof value.name === "string")
         toolNames.set(value.tool_use_id, value.name);
+    } else if (type === "tool_result") {
+      const value = payload as { tool_use_id?: unknown; is_error?: unknown };
+      if (typeof value.tool_use_id === "string")
+        toolResults.set(value.tool_use_id, value.is_error === true);
     }
   }
-  const messages = events.flatMap(({ seq, type: recorded, payload }) => {
+  const messages: BodyMessage[] = events.flatMap(({ seq, type: recorded, payload }) => {
+    if (recorded === "tool_use") {
+      const value = payload as {
+        tool_use_id?: unknown;
+        name?: unknown;
+        input?: unknown;
+        parent_tool_use_id?: unknown;
+      };
+      if (
+        value.name !== reviewFindingToolName ||
+        (value.parent_tool_use_id !== null &&
+          value.parent_tool_use_id !== undefined &&
+          value.parent_tool_use_id !== "") ||
+        typeof value.tool_use_id !== "string" ||
+        toolResults.get(value.tool_use_id) !== false
+      )
+        return [];
+      const input = value.input as { findings?: unknown } | null | undefined;
+      if (!input || typeof input !== "object" || !Array.isArray(input.findings)) return [];
+      return input.findings.flatMap((finding) => {
+        const line = reviewFindingLine(finding);
+        if (line === null) return [];
+        return [{ seq, prefix: seq + " review_finding ", type: "review_finding", lines: [line] }];
+      });
+    }
     if (recorded === "subagent_ended") {
       const value = payload as { task_id?: unknown; summary?: unknown };
       if (typeof value.task_id !== "string" || typeof value.summary !== "string") return [];
@@ -93,7 +178,7 @@ function conversationBody(events: readonly LessonEvent[]) {
         .join("")
         .replace(/\r?\n/g, " ");
       const type = "subagent_report";
-      return [{ prefix: seq + " " + type + " ", type, lines: [`${description}: ${summary}`] }];
+      return [{ seq, prefix: seq + " " + type + " ", type, lines: [`${description}: ${summary}`] }];
     }
     if (recorded === "tool_result") {
       const value = payload as { tool_use_id?: unknown; is_error?: unknown; content?: unknown };
@@ -104,7 +189,7 @@ function conversationBody(events: readonly LessonEvent[]) {
           ? Array.from(value.content).slice(0, reportLimit).join("").replace(/\r?\n/g, " ")
           : "";
       const type = "tool_error";
-      return [{ prefix: seq + " " + type + " ", type, lines: [`${name}: ${content}`] }];
+      return [{ seq, prefix: seq + " " + type + " ", type, lines: [`${name}: ${content}`] }];
     }
     if (!["user_message", "assistant_text", "question", "answer", "stopped"].includes(recorded))
       return [];
@@ -117,36 +202,17 @@ function conversationBody(events: readonly LessonEvent[]) {
         ? (payload as { text: string }).text
         : JSON.stringify(payload);
     const prefix = seq + " " + type + " ";
-    return [{ prefix, type, lines: text.split("\n") }];
+    return [{ seq, prefix, type, lines: text.split("\n") }];
   });
-  const render = ({ prefix, lines }: (typeof messages)[number]) =>
-    prefix + lines.join("\n" + prefix);
-  const body = messages.map(render).join("\n");
-  if (Array.from(body).length <= bodyLimit) return body;
-  const first = messages.find((message) => message.type === "user_message");
-  const marker = "（中略）";
-  let head = first ? Array.from(render(first)).slice(0, bodyLimit - marker.length - 1) : [];
-  let left = bodyLimit - marker.length - head.length - (first ? 1 : 0);
-  const tail = [];
-  collect: for (const message of messages.reverse()) {
-    if (message === first) {
-      tail.push(head.join(""));
-      head = [];
-      continue;
-    }
-    const { prefix, lines } = message;
-    for (const line of lines.reverse()) {
-      if (left <= prefix.length + 1) break collect;
-      const text = Array.from(line);
-      const length = Math.min(left - prefix.length - 1, text.length);
-      tail.push(prefix + text.slice(text.length - length).join(""));
-      left -= 1 + prefix.length + length;
-      if (length < text.length) break collect;
-    }
-  }
-  tail.push(marker);
-  if (head.length) tail.push(head.join(""));
-  return tail.reverse().join("\n");
+  const findings = messages.filter((message) => message.type === "review_finding");
+  const others = messages.filter((message) => message.type !== "review_finding");
+  const othersBody = others.map(renderMessage).join("\n");
+  if (Array.from(othersBody).length <= bodyLimit) return messages.map(renderMessage).join("\n");
+  const pieces = [
+    ...truncatedBody(others),
+    ...findings.map((message) => ({ seq: message.seq, text: renderMessage(message) })),
+  ].sort((a, b) => a.seq - b.seq);
+  return pieces.map((piece) => piece.text).join("\n");
 }
 
 const extractionExample = `[
