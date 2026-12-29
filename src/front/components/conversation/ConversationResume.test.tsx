@@ -11,33 +11,56 @@ import { createResumeApi } from "../../lib/conversation/resume-api";
 import { ConversationPreview } from "../../pages/conversation/ConversationPreview";
 import { registerConversationResume } from "./ConversationResume";
 
-function mockScrollGeometry(view: EditorView) {
-  const scrollDOM = view.scrollDOM;
-  let top = 0;
-  Object.defineProperty(scrollDOM, "clientHeight", { value: 400, configurable: true });
-  Object.defineProperty(scrollDOM, "scrollTop", {
-    get: () => top,
-    set: (value: number) => {
-      top = value;
-    },
-    configurable: true,
-  });
-  scrollDOM.getBoundingClientRect = () => new DOMRect(0, 0, 400, 400);
-  view.contentDOM.getBoundingClientRect = () => new DOMRect(0, -top, 400, 400);
-  const block = (index: number) =>
+function mockScrollGeometryFromCreate() {
+  const scrollTops = new WeakMap<Element, number>();
+  const originalRect = Object.getOwnPropertyDescriptor(Element.prototype, "getBoundingClientRect")
+    ?.value as (this: Element) => DOMRect;
+  const block = (view: EditorView, index: number) =>
     ({
       from: view.state.doc.line(index + 1).from,
       top: index * 24,
       bottom: (index + 1) * 24,
       height: 24,
-    }) as unknown as ReturnType<typeof view.lineBlockAt>;
-  view.lineBlockAt = ((pos: number) =>
-    block(view.state.doc.lineAt(pos).number - 1)) as typeof view.lineBlockAt;
-  view.lineBlockAtHeight = ((height: number) =>
-    block(
-      Math.max(0, Math.min(view.state.doc.lines - 1, Math.floor(height / 24))),
-    )) as typeof view.lineBlockAtHeight;
-  return () => top;
+    }) as unknown as ReturnType<typeof EditorView.prototype.lineBlockAt>;
+  const spies = [
+    vi.spyOn(EditorView.prototype, "lineBlockAt").mockImplementation(function (
+      this: EditorView,
+      pos: number,
+    ) {
+      return block(this, this.state.doc.lineAt(pos).number - 1);
+    } as typeof EditorView.prototype.lineBlockAt),
+    vi.spyOn(EditorView.prototype, "lineBlockAtHeight").mockImplementation(function (
+      this: EditorView,
+      height: number,
+    ) {
+      return block(this, Math.max(0, Math.min(this.state.doc.lines - 1, Math.floor(height / 24))));
+    } as typeof EditorView.prototype.lineBlockAtHeight),
+    vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(function (this: Element) {
+      return scrollTops.get(this) ?? 0;
+    }),
+    vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (
+      this: Element,
+      value: number,
+    ) {
+      scrollTops.set(this, value);
+    }),
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.classList.contains("cm-scroller")) return new DOMRect(0, 0, 400, 400);
+      if (this.classList.contains("cm-content")) {
+        const scroller = this.parentElement;
+        return new DOMRect(0, -(scroller ? (scrollTops.get(scroller) ?? 0) : 0), 400, 400);
+      }
+      return originalRect.call(this);
+    }),
+  ];
+  return {
+    top: (view: EditorView) => scrollTops.get(view.scrollDOM) ?? 0,
+    restore: () => {
+      for (const spy of spies) spy.mockRestore();
+    },
+  };
 }
 
 async function settleScroll() {
@@ -985,6 +1008,7 @@ it("モーダルを閉じてから開き直すと段階・プロジェクト・�
   expect(screen.queryByRole("dialog", { name: "会話を探す" })).toBeNull();
   const readsBefore = reads.length;
   const clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+  const geometry = mockScrollGeometryFromCreate();
   try {
     await act(async () => {
       await controller.command(":resume");
@@ -1004,16 +1028,16 @@ it("モーダルを閉じてから開き直すと段階・プロジェクト・�
     expect(restoredView.state.doc.lineAt(restoredView.state.selection.main.head).number - 1).toBe(
       21,
     );
-    const restoredTop = mockScrollGeometry(restoredView);
     await settleScroll();
+    const scrollTop = geometry.top(restoredView);
     expect({
       topLine:
-        restoredView.state.doc.lineAt(restoredView.lineBlockAtHeight(restoredTop()).from).number -
-        1,
-      scrollTop: restoredTop(),
+        restoredView.state.doc.lineAt(restoredView.lineBlockAtHeight(scrollTop).from).number - 1,
+      scrollTop,
     }).toEqual({ topLine: 21, scrollTop: 21 * 24 });
     expect(reads.length).toBe(readsBefore);
   } finally {
+    geometry.restore();
     clientHeight.mockRestore();
   }
 });
