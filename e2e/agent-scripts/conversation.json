@@ -1237,7 +1237,7 @@
               "time": "09:00"
             },
             "target": {
-              "kind": "this_conversation"
+              "kind": "new_once"
             }
           }
         },

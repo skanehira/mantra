@@ -156,6 +156,10 @@ export const scheduleDeliveriesQuerySchema = z.object({
 
 export const scheduleRetryBodySchema = z.strictObject({ conversation_id: z.string().min(1) });
 
+export const scheduleDetachBodySchema = z.strictObject({
+  conversation_ids: z.array(z.string().min(1)),
+});
+
 export const scheduleMessages = {
   notFound: "定期タスクが見つかりません。",
   revisionMismatch: "ほかでタスクが変わりました。最新を読み込んでから、もう一度編集してください。",

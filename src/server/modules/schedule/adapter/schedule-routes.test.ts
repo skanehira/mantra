@@ -113,7 +113,7 @@ function seedTask(values: Partial<typeof scheduledTasks.$inferInsert> & { id: st
       title: values.id,
       prompt: "確認してください。",
       timing: { kind: "daily", time: "09:00" },
-      targetKind: "conversation",
+      targetKind: "new_once",
       targetConversationId: "c1",
       targetProjectId: "p",
       status: "active",
@@ -150,7 +150,7 @@ it("タスクの一覧を有効は次の回の早い順、一時停止と終了�
     id: "early",
     timing: { kind: "daily", time: "09:00" },
     target: {
-      kind: "conversation",
+      kind: "new_once",
       conversationId: "c1",
       projectId: "p",
       projectName: "shop-api",
@@ -221,7 +221,7 @@ it("作成・変更・今すぐ実行・削除・終了したタスクの削除�
     title: "デプロイの確認",
     prompt: "状態を確認してください。",
     timing: { kind: "daily", time: "09:00" },
-    target: { kind: "conversation", conversationId: "c1" },
+    target: { kind: "new_once", projectId: "p" },
   };
   const created = await request("/schedule/tasks", json("POST", createBody));
   expect(created.status).toBe(201);
@@ -261,6 +261,32 @@ it("入力の検査に落ちたときは 400 invalid_input を返し、ランナ
   expect(noRevision.status).toBe(400);
   const noDeleteRevision = await request("/schedule/tasks/t1", json("DELETE", {}));
   expect(noDeleteRevision.status).toBe(400);
+  expect(forward).not.toHaveBeenCalled();
+});
+
+it("配達先に既存の会話やこの会話を指定すると 400 invalid_input を返し、ランナーへ渡さない", async () => {
+  for (const target of [
+    { kind: "conversation", conversationId: "c1" },
+    { kind: "this_conversation" },
+  ]) {
+    const created = await request(
+      "/schedule/tasks",
+      json("POST", {
+        title: "確認",
+        prompt: "状態を見て",
+        timing: { kind: "daily", time: "09:00" },
+        target,
+      }),
+    );
+    expect(created.status).toBe(400);
+    expect(created.body.error.code).toBe("invalid_input");
+    const edited = await request(
+      "/schedule/tasks/t1",
+      json("PATCH", { expected_revision: 1, target }),
+    );
+    expect(edited.status).toBe(400);
+    expect(edited.body.error.code).toBe("invalid_input");
+  }
   expect(forward).not.toHaveBeenCalled();
 });
 
@@ -407,7 +433,7 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
     prompt: "確認してください。",
     timing: { kind: "daily", time: "09:00" },
     target: {
-      kind: "conversation",
+      kind: "new_once",
       conversationId: "c2",
       projectId: "p",
       projectName: "shop-api",
@@ -494,7 +520,7 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
     prompt: "確認してください。",
     timing: { kind: "daily", time: "09:00" },
     target: {
-      kind: "conversation",
+      kind: "new_once",
       conversationId: "c1",
       projectId: "p",
       projectName: "shop-api",
@@ -529,7 +555,7 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
     prompt: "確認してください。",
     timing: { kind: "daily", time: "09:00" },
     target: {
-      kind: "conversation",
+      kind: "new_once",
       conversationId: "c1",
       projectId: "p",
       projectName: "shop-api",
@@ -563,7 +589,7 @@ it("画面の API は actor_conversation_id を受け付けず、ランナーへ
       title: "確認",
       prompt: "状態を見て",
       timing: { kind: "daily", time: "09:00" },
-      target: { kind: "conversation", conversationId: "c1" },
+      target: { kind: "new_once", projectId: "p" },
       actor_conversation_id: "c1",
     }),
   );

@@ -169,6 +169,7 @@ const cleanup = startCleanupSchedule(
     cleanupConsumedConversations({
       sqlite: openedDatabase.sqlite,
       notice: (notice) => runnerApp.changes.publish(notice),
+      detach: (conversationIds) => runnerApp.schedule.detachConversations(conversationIds),
       log: (message, error) => log({ level: "warn", component: "runner.cleanup", message, error }),
     });
   },

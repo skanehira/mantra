@@ -181,13 +181,13 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `worktree_preparations` | 画面のサーバー、ランナー | ランナーが会話の作成と同じ取引で行を足す。画面のサーバーが状態・段階・失敗の理由・注意の文を書き、作り直しと起動時の付け替えを行う (`features/worktree-preparation.md`) |
 | `design_completions` | ランナー | 設計の完了、作成予約と実装先を記録する。設計の会話を削除したときは外部キーにより対応も消える |
 | `conversation_creations` | ランナー | AI が新しい会話を作る依頼の予約、作った会話と元の会話の対応を記録する。元の会話を削除したときは外部キーにより対応も消え、作った会話を削除しても記録は残る (`features/conversation-creation.md`) |
-| `scheduled_tasks`、`scheduled_task_deliveries`、`scheduled_task_involvements` | ランナー | 定期タスクの管理の操作と配達を 1 つの列で行うのはランナーである。画面のサーバーは読み取り、変更はランナーの口へ渡す (`features/scheduled-tasks.md`) |
+| `scheduled_tasks`、`scheduled_task_deliveries`、`scheduled_task_involvements` | ランナー | 定期タスクの管理の操作と配達と会話の削除による紐付けの解除を 1 つの列で行うのはランナーである。画面のサーバーは読み取り、変更はランナーの口へ渡す (`features/scheduled-tasks.md`) |
 | `worktrees.keep_after_conversation` | ランナー | CLI の会話から引き継ぐ worktree に付け、会話の確定と同時に書く (`features/conversation-resume.md`「CLI の会話を開く」) |
 | `cli_session_imports` | ランナー、画面のサーバー | ランナーが試行と成功の記録を書く。画面のサーバーは、会話の削除と同時に対応行のリンクを外す |
 | `conversations.codex_import_tools` | ランナー | Codex の引き継ぎとスレッドの分岐、エージェントの切り替えで書く (`features/agent.md`「アプリのツール」) |
 | `worktrees` の `removed_at` | 画面のサーバー、ランナー | 書く場面は `features/worktree-terminal.md`「書くプロセス」に従う |
 | `notifications`、`push_subscriptions` | 画面のサーバー | 通知と Web Push を出すのは画面のサーバーだけである (`features/inbox.md`) |
-| 削除する会話とスレッドの、全テーブルの行と、参照の無くなった `image_blobs` の行 | 画面のサーバー | ランナーが実行を手放したあとに消す。`conversation_images` は外部キーで会話の行と同時に消え、`image_blobs` は参照の残らない行だけをコミットのあとに消す (`features/conversation-lifecycle.md`) |
+| 削除する会話とスレッドの、全テーブルの行と、参照の無くなった `image_blobs` の行 | 画面のサーバー、ランナー | 画面のサーバーは、ランナーが実行を手放したあとに消す。ランナーは、毎日 03:30 の自動削除で消す。`conversation_images` は外部キーで会話の行と同時に消え、`image_blobs` は参照の残らない行だけをコミットのあとに消す。画面のサーバーは消した会話の ID をランナーの口 `POST /schedule/detach` へ渡し、自動削除のときはランナーが消した ID を定期タスクの列へ直接渡して、定期タスクの紐付けを解除する (`features/conversation-lifecycle.md`、`features/scheduled-tasks.md`「会話の削除による紐付けの解除」) |
 
 2 つのプロセスが同じ列やキーを書けるのは、次の箇所だけである。既存の行を更新するときは、元の値を条件に付け、後から書いた方が前の変化を上書きしないようにする。
 
@@ -260,7 +260,8 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/schedule/tasks/:id/run` | 定期タスクの指示を今すぐ 1 回配達する | `expected_revision` | `conversation_id`、`conversation_title`、`delivered_at` |
 | POST | `/schedule/tasks/:id/delete` | 定期タスクと配達の記録を消す | `expected_revision` | `deleted: true` |
 | POST | `/schedule/tasks/clear-ended` | 終了した定期タスクと配達の記録を消す | なし | `deleted` (件数) |
-| POST | `/schedule/retry` | 会話を開き直したときに、その会話を配達先とする配達できない有効なタスクをもう一度試す (`features/scheduled-tasks.md`「配達と管理の操作の順」) | `conversation_id` | なし |
+| POST | `/schedule/retry` | 会話を開き直したときに、その会話を `new_once` の配達先とする配達できない有効なタスクをもう一度試す (`features/scheduled-tasks.md`「配達と管理の操作の順」) | `conversation_id` | なし |
+| POST | `/schedule/detach` | 削除した会話を配達先にしていた `new_once` のタスクの紐付けを解除する (`features/scheduled-tasks.md`「会話の削除による紐付けの解除」) | `conversation_ids` (消した会話とスレッドの ID の配列) | なし |
 | POST | `/test/clock/advance` | テスト用の時計を進める。`MANTRA_FAKE_CLOCK=1` のときだけ登録する (`features/operations.md`「環境変数」) | `ms` | `now` |
 | GET | `/agents/:agent/models` | エージェントのモデル一覧と接続先の利用可否 | クエリ `apiProvider?` | `models`、`apiProviders` (`features/agent.md`「モデルの一覧」) |
 | GET | `/health` | 生きているかと版 | なし | `pid`、`started_at`、`version` |
@@ -336,7 +337,7 @@ type RunnerNotice =
 - `improvement` は、改善案か変更の単位を足したときと、改善案の状態・`reject_reason`・`error`・`head_commit`・題・本文・変更の単位の `replying_since`・`conflict_resolved` を書き替えたときに出す。コメントか失敗の会話のメッセージを足したときと、反映の回の状態・`applied_count`・`failures`・`finished_at` を書き替えたときにも出す (閉じる操作は `improvement_apply` を出す)。画面のサーバーは、配信の `improvements` に `changed` を送る
 - `improvement_apply` は、反映の回を新しく閉じたときに出す。画面のサーバーは、配信の `improvements` に `changed` を送る
 - `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。回の進み具合 (`progress`) だけを書き替えたときと、回の外で教訓の抽出が成功して候補を保存したとき (候補が 0 件のときも含む) にも出す。回の外は、会話を閉じたときと、閉じたときに番が動いていて番の終わりを待った会話である。このとき `settings` の `improvement_state` は書き替えない。画面のサーバーは、配信の `app` の `settings_changed` を送る
-- `schedule` は、定期タスクの作成・変更・一時停止・再開・今すぐ実行・削除・終了したタスクの削除・配達のあとに出す。画面のサーバーは、配信の `app` の `schedule_changed` を送る
+- `schedule` は、定期タスクの作成・変更・一時停止・再開・今すぐ実行・削除・終了したタスクの削除・配達・会話の削除による紐付けの解除のあとに出す。画面のサーバーは、配信の `app` の `schedule_changed` を送る
 - タイムラインの更新を保存したときも、`conversation_parts` (`timeline`) を出す (`features/work-monitor.md`「タイムラインの更新」)。この知らせのために会話のイベント番号を進めない
 - `notice` は、開発者に知らせる AI 側の出来事である。例: 預けた指示の画像が見つからず外して届けた。画面のサーバーは、これを AI 側の知らせの通知にする (`features/notices.md`「AI 側の知らせ」)。同じ処理で会話を失敗 (`failed`) か `stopped` (`error`) に移すときは送らない。失敗は判断待ちの通知で知らせるためである
 - `conversations_deleted` は、ランナーが消費済みの閉じた会話を削除したときに出す。`conversations` は消した会話とそのプロジェクト、`notifications` は消す前に読んだ、その会話を対象とする通知の ID である。画面のサーバーは、`notifications` の ID をそのまま使って push を取り下げて `notification_dismissed` を配信し、配信の `inbox` に消した会話の ID とプロジェクトの ID の `changed` を送る。通知の行はもう消えているので、行を引き直さない (`features/operations.md`「データの削除」)

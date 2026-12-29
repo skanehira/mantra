@@ -11,12 +11,7 @@ import {
 } from "../../../shared/schedule/timing";
 import type { ServerMessage } from "../../../shared/ws";
 import { useTicks, type Schedule } from "../../components/working-line";
-import {
-  ScheduleApiError,
-  type ScheduleApi,
-  type ScheduleConversationOption,
-  type ScheduleProject,
-} from "../../lib/schedule/api";
+import { ScheduleApiError, type ScheduleApi, type ScheduleProject } from "../../lib/schedule/api";
 import {
   buildCreateSend,
   buildUpdateSend,
@@ -285,17 +280,6 @@ export function ScheduleDetailScreen({
     !projectList.some((project) => project.id === targetProjectId)
       ? [...projectList, { id: targetProjectId, name: targetProjectName }]
       : projectList;
-  const projectId = editorState?.values.projectId ?? taskData?.target.projectId ?? "";
-  const {
-    data: conversationsData,
-    error: conversationsError,
-    mutate: mutateConversations,
-  } = useSWR(
-    projectId ? ["phone-schedule-conversations", projectId] : null,
-    () => services.api.conversations(projectId),
-    { shouldRetryOnError: false },
-  );
-  const conversations: ScheduleConversationOption[] = conversationsData ?? [];
 
   const applyEffect = useCallback(
     (effect: EditorEffect) => {
@@ -553,11 +537,9 @@ export function ScheduleDetailScreen({
       ? `前の配達から 60 秒たっていません。${formatLocalTimeSeconds(task.runNowAvailableAt, timeZone)} 以降に実行できます。`
       : task.target.projectRemoved
         ? "配達先のプロジェクトの登録が解除されています。"
-        : (task.target.kind === "conversation" || task.target.conversationId !== null) &&
-            !task.target.conversationExists
+        : task.target.conversationId !== null && !task.target.conversationExists
           ? "配達先の会話が見つかりません。"
-          : (task.target.kind === "conversation" || task.target.conversationId !== null) &&
-              task.target.conversationClosed
+          : task.target.conversationId !== null && task.target.conversationClosed
             ? "配達先の会話が閉じています。"
             : null;
   const timing = storedTimingSchema.parse(task.timing) as StoredTiming;
@@ -654,7 +636,6 @@ export function ScheduleDetailScreen({
               validation={editor.validation}
               timeZone={timeZone}
               projects={projects}
-              conversations={conversations}
               savedTask={editor.savedTask}
               locked={locked}
               now={() => services.now()}
@@ -665,13 +646,7 @@ export function ScheduleDetailScreen({
                   ? errorMessage(projectsError, "定期タスクを読み込めませんでした。")
                   : null
               }
-              conversationsError={
-                conversationsError
-                  ? errorMessage(conversationsError, "定期タスクを読み込めませんでした。")
-                  : null
-              }
               onRetryProjects={() => void mutateProjects()}
-              onRetryConversations={() => void mutateConversations()}
             />
             {dirty ? (
               <div className="mt-4 flex gap-2">
@@ -804,17 +779,6 @@ export function ScheduleNewScreen({
     setEditorState(next);
   }
   editorRef.current = effectiveEditor;
-  const projectId = effectiveEditor?.values.projectId ?? "";
-  const {
-    data: conversationsData,
-    error: conversationsError,
-    mutate: mutateConversations,
-  } = useSWR(
-    projectId ? ["phone-schedule-conversations", projectId] : null,
-    () => services.api.conversations(projectId),
-    { shouldRetryOnError: false },
-  );
-  const conversations: ScheduleConversationOption[] = conversationsData ?? [];
   const projects: ScheduleProject[] = projectsData ?? [];
   if (projectsError)
     return (
@@ -915,18 +879,11 @@ export function ScheduleNewScreen({
           validation={editor.validation}
           timeZone={timeZone}
           projects={projects}
-          conversations={conversations}
           savedTask={null}
           locked={locked}
           now={() => services.now()}
           openUrl={(url) => navigation.open(url)}
           phone
-          conversationsError={
-            conversationsError
-              ? errorMessage(conversationsError, "定期タスクを読み込めませんでした。")
-              : null
-          }
-          onRetryConversations={() => void mutateConversations()}
         />
       </div>
       <div className="flex shrink-0 gap-2 border-t border-line bg-surface p-3">

@@ -28,16 +28,21 @@ function fixture() {
     { kind: "conversations_deleted" }
   >[] = [];
   const logs: { message: string; error?: unknown }[] = [];
+  const detached: string[][] = [];
   return {
     home,
     database,
     sqlite,
     notices: deletedNotices,
     logs,
+    detached,
     cleanup() {
       return cleanupConsumedConversations({
         sqlite,
         notice: (notice) => deletedNotices.push(notice),
+        detach: (ids) => {
+          detached.push(ids);
+        },
         log: (message, error) => logs.push({ message, error }),
       });
     },
@@ -248,6 +253,7 @@ describe("過去の会話の削除", () => {
       sqlite.prepare("UPDATE conversations SET worktree_id = 'w1' WHERE id = 'a'").run();
 
       expect(f.cleanup()).toEqual({ deleted: ["a"] });
+      expect(f.detached).toEqual([["a"]]);
       expect(f.notices).toEqual([
         {
           kind: "conversations_deleted",
@@ -501,6 +507,29 @@ describe("過去の会話の削除", () => {
       } finally {
         await schedule.stop();
       }
+    } finally {
+      f.close();
+    }
+  });
+
+  it("紐付けの解除に失敗したときは理由をログに残し、削除は成功する", () => {
+    const f = fixture();
+    try {
+      conversation(f.sqlite, "a");
+      scan(f.sqlite, "a");
+      const result = cleanupConsumedConversations({
+        sqlite: f.sqlite,
+        notice: () => {},
+        detach: () => {
+          throw new Error("解除の失敗");
+        },
+        log: (message, error) => f.logs.push({ message, error }),
+      });
+      expect(result).toEqual({ deleted: ["a"] });
+      expect(f.logs).toEqual([
+        { message: "定期タスクの紐付けを解除できませんでした。", error: new Error("解除の失敗") },
+      ]);
+      expect(f.sqlite.prepare("SELECT id FROM conversations").all()).toEqual([]);
     } finally {
       f.close();
     }

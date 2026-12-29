@@ -73,6 +73,7 @@ function fixture() {
       return cleanupConsumedConversations({
         sqlite,
         notice: (notice) => notices.push(notice),
+        detach: () => {},
         log: () => {},
       });
     },
@@ -342,6 +343,7 @@ describe.skipIf(!copyPath)("実データの写しでのデータ量・境界の�
         const cleaned = cleanupConsumedConversations({
           sqlite: db,
           notice: () => {},
+          detach: () => {},
           log: (message, error) => console.error(message, error),
         });
         expect(cleaned.deleted).toEqual(targets);

@@ -77,6 +77,7 @@ async function fixture(
   const environment = testEnvironment(home);
   const runnerRequests: string[] = [];
   const releaseReplies: { path: string; status: number }[] = [];
+  const detachRequests: unknown[] = [];
   const launchRunner = () =>
     startRunnerApp({
       database: runnerDb,
@@ -142,6 +143,7 @@ async function fixture(
             await before();
           }
           if (path.endsWith("/release/complete")) await beforeComplete?.(path);
+          if (path === "/schedule/detach") detachRequests.push(input);
           const response = await link.forward(method, path, input);
           if (path.endsWith("/release/complete"))
             releaseReplies.push({ path, status: response.status });
@@ -263,6 +265,7 @@ async function fixture(
     project,
     runnerRequests,
     releaseReplies,
+    detachRequests,
     hash,
     sqlite,
     connections: [sqlite, runnerDb.sqlite],
@@ -546,6 +549,7 @@ it("通知を先に取り下げて会話と子のデータと画像を消し、�
   expect(f.withdrawals).toEqual([
     { ids: ["chat", "thread"], present: [{ id: "chat" }, { id: "thread" }] },
   ]);
+  await expect.poll(() => f.detachRequests).toEqual([{ conversation_ids: ["chat", "thread"] }]);
   expect(f.inboxChanges).toEqual([["chat", "thread"]]);
   for (const table of [
     "conversation_events",
@@ -586,6 +590,7 @@ it("スレッドだけを削除すると元の会話とストックが残り、�
   expect(f.sqlite.prepare("SELECT id,state,thread_conversation_id FROM stock_items").all()).toEqual(
     [{ id: "question", state: "sent", thread_conversation_id: null }],
   );
+  await expect.poll(() => f.detachRequests).toEqual([{ conversation_ids: ["thread"] }]);
 });
 
 it("US-048: 削除が予約の確認で失敗したときは 409 を返し、会話とスレッドを残す", async () => {
@@ -897,7 +902,7 @@ it("（US-103）検索の結果に結び付いた有効な定期タスクの sch
         id,
         "確認してください。",
         JSON.stringify({ kind: "daily", time: "09:00" }),
-        "conversation",
+        "new_once",
         values.targetConversationId ?? null,
         values.lastDeliveryConversationId ?? null,
         values.status ?? "active",

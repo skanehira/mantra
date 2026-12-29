@@ -653,7 +653,7 @@ it("切り替えの窓を開いているあいだに配信の app の schedule_c
       "デプロイの確認",
       "確認してください。",
       JSON.stringify({ kind: "daily", time: "09:00" }),
-      "conversation",
+      "new_once",
       conversation,
       "active",
     );

@@ -39,6 +39,8 @@ export const conversationClosedReason = "配達先の会話が閉じています
 export const conversationMissingReason = "配達先の会話が見つかりません";
 export const projectRemovedReason = "配達先のプロジェクトの登録が解除されています";
 export const conversationThreadReason = "配達先の会話はスレッドのため配達できません";
+export const conversationSendMissingReason = "会話が見つかりません。";
+export const conversationChangedReason = "会話の状態が変わりました。もう一度操作してください。";
 
 export type DeliveryTargetCheck =
   | { ok: true; kind: "conversation"; conversationId: string }
@@ -49,15 +51,6 @@ export function checkDeliveryTarget(
   repo: DeliveryRepository,
   task: StoredTask,
 ): DeliveryTargetCheck {
-  if (task.targetKind === "conversation") {
-    const conversation = repo.conversation(task.targetConversationId);
-    if (!conversation) return { ok: false, reason: conversationMissingReason };
-    if (conversation.closedAt !== null) return { ok: false, reason: conversationClosedReason };
-    if (conversation.kind !== "chat") return { ok: false, reason: conversationThreadReason };
-    const project = repo.project(conversation.projectId);
-    if (!project || project.removedAt !== null) return { ok: false, reason: projectRemovedReason };
-    return { ok: true, kind: "conversation", conversationId: conversation.id };
-  }
   if (task.targetKind === "new_once" && task.targetConversationId !== null) {
     const conversation = repo.conversation(task.targetConversationId);
     if (!conversation) return { ok: false, reason: conversationMissingReason };

@@ -32,7 +32,7 @@ test("（US-103）左のツリーから定期タスクを開き、題名・指�
   await capture(page, "一覧に並んだ作った定期タスク");
 });
 
-test("（US-103）時刻になると、選んだ会話に定期タスクの札の指示が届き、会話の AI がその指示を読んで作業を始める", async ({
+test("（US-103）時刻になると、プロジェクトに作った会話に「定期タスク」の札の指示が届き、会話の AI がその指示を読んで作業を始める", async ({
   page,
 }) => {
   await page.goto("/");
@@ -41,7 +41,6 @@ test("（US-103）時刻になると、選んだ会話に定期タスクの札�
   ).toBeFocused();
   await startInProjectDirectory(page, "shop-api");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-  const conversationUrl = page.url();
   await page.keyboard.type("予約の確認を準備して");
   await page.keyboard.press("Escape");
   await page.keyboard.press("Enter");
@@ -52,13 +51,7 @@ test("（US-103）時刻になると、選んだ会話に定期タスクの札�
   await expect(page).toHaveURL("/schedule");
   await page.getByRole("button", { name: "新しい定期タスク" }).click();
   await expect(page).toHaveURL("/schedule/new");
-  await page.getByRole("combobox", { name: /^配達先/ }).selectOption("conversation");
   await page.getByRole("combobox", { name: /^プロジェクト/ }).selectOption({ label: "shop-api" });
-  const conversationSelect = page.getByRole("combobox", { name: /^会話/ });
-  await expect(
-    conversationSelect.locator("option", { hasText: "予約の確認を準備して" }),
-  ).toHaveCount(1);
-  await conversationSelect.selectOption({ label: "予約の確認を準備して" });
   const clock = await page.request.post("/api/test/clock/advance", { data: { ms: 0 } });
   const { now: runnerNow } = (await clock.json()) as { now: number };
   const due = Math.ceil((runnerNow + 2 * 60 * 1000) / 60_000) * 60_000;
@@ -75,18 +68,19 @@ test("（US-103）時刻になると、選んだ会話に定期タスクの札�
   await page.getByRole("button", { name: "作成する" }).click();
   await expect(page).toHaveURL(/\/schedule\/[^/?]+$/);
   await expect(page.getByRole("heading", { name: "デプロイの確認" })).toBeVisible();
-  await capture(page, "既存の会話に届ける定期タスクを作った詳細");
+  await capture(page, "新しい会話を作って使い回す定期タスクを作った詳細");
 
-  await page.goto(conversationUrl);
-  await expect(
-    conversation.getByText("予約の確認を準備して", { exact: true }).first(),
-  ).toBeVisible();
   await page.request.post("/api/test/clock/advance", { data: { ms: due - runnerNow } });
+  const openConversation = page.getByRole("button", { name: "作った会話へ　デプロイの確認" });
+  await expect(openConversation).toBeVisible();
+  await capture(page, "時刻が来て作った会話ができた定期タスクの詳細");
+  await openConversation.click();
+  await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   await expect(conversation.getByText("定期タスクの指示を確認しました。").first()).toBeVisible({
     timeout: 15_000,
   });
   await expect(conversation.getByText("定期タスク", { exact: true }).first()).toBeVisible();
-  await capture(page, "時刻が来て選んだ会話に定期タスクの指示が届き、AI が作業を始めた状態");
+  await capture(page, "時刻が来て作った会話に定期タスクの指示が届き、AI が作業を始めた状態");
 });
 
 test("（US-103）会話で AI に頼むと、AI が schedule_create で定期タスクを作り、会話の見出しの時計からそのタスクの詳細を開ける", async ({

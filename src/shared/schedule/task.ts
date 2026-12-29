@@ -23,7 +23,7 @@ export const deliveryIntervalMs = 60_000;
 
 export const taskStatuses = ["active", "paused", "ended"] as const;
 export type TaskStatus = (typeof taskStatuses)[number];
-export const targetKinds = ["conversation", "new_once", "new"] as const;
+export const targetKinds = ["new_once", "new"] as const;
 export type TargetKind = (typeof targetKinds)[number];
 
 export type TaskAgentGroup = {
@@ -45,8 +45,6 @@ export type TaskAgentGroupCheck =
 export const emptyAgentGroup: TaskAgentGroup = { agent: null, apiProvider: null, model: null };
 
 export const agentGroupMessages = {
-  conversationSpecified:
-    "既存の会話に届けるタスクでは、エージェントと API プロバイダーとモデルを指定できません。",
   incomplete:
     "エージェントと API プロバイダーとモデルは 3 つとも指定するか、3 つとも省略してください。",
   followWithProvider: "プロジェクトの設定に従うときは、API プロバイダーとモデルを指定できません。",
@@ -58,19 +56,7 @@ export const agentGroupMessages = {
   invalidModel: "モデル ID は 1〜100 文字の英数字と . _ : - で指定してください。",
 } as const;
 
-export function checkTaskAgentGroup(
-  targetKind: TargetKind,
-  input: TaskAgentInput,
-): TaskAgentGroupCheck {
-  if (targetKind === "conversation") {
-    if (
-      (input.agent ?? null) !== null ||
-      (input.apiProvider ?? null) !== null ||
-      (input.model ?? null) !== null
-    )
-      return { ok: false, message: agentGroupMessages.conversationSpecified };
-    return { ok: true, group: { ...emptyAgentGroup } };
-  }
+export function checkTaskAgentGroup(input: TaskAgentInput): TaskAgentGroupCheck {
   const anyDefined =
     input.agent !== undefined || input.apiProvider !== undefined || input.model !== undefined;
   if (!anyDefined) return { ok: true, group: { ...emptyAgentGroup } };
@@ -194,18 +180,15 @@ export function validatePrompt(input: unknown): TaskValidation {
 }
 
 export type ScheduleTargetInput =
-  | { kind: "conversation"; conversationId: string }
   | { kind: "new_once"; projectId: string }
   | { kind: "new"; projectId: string };
 
 export const scheduleTargetInputSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("conversation"), conversationId: z.string().min(1) }),
   z.strictObject({ kind: z.literal("new_once"), projectId: z.string().min(1) }),
   z.strictObject({ kind: z.literal("new"), projectId: z.string().min(1) }),
 ]);
 
 export const scheduleToolTargetSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("this_conversation") }),
   z.strictObject({ kind: z.literal("new_once") }),
   z.strictObject({ kind: z.literal("new") }),
 ]);
@@ -221,7 +204,6 @@ export const scheduleTaskSummarySchema = z.object({
 export type ScheduleTaskSummary = z.infer<typeof scheduleTaskSummarySchema>;
 
 export type ToolTaskTarget =
-  | { kind: "conversation"; conversation_id: string }
   | { kind: "new_once"; project_id: string; conversation_id?: string }
   | { kind: "new"; project_id: string };
 
@@ -249,15 +231,13 @@ export type ToolTask = {
 export function toolTask(task: StoredTask, timeZone: string): ToolTask {
   const nextRunAt = task.status === "active" ? task.nextRunAt : null;
   const target: ToolTaskTarget =
-    task.targetKind === "conversation"
-      ? { kind: "conversation", conversation_id: task.targetConversationId ?? "" }
-      : task.targetKind === "new_once"
-        ? {
-            kind: "new_once",
-            project_id: task.targetProjectId ?? "",
-            ...(task.targetConversationId ? { conversation_id: task.targetConversationId } : {}),
-          }
-        : { kind: "new", project_id: task.targetProjectId ?? "" };
+    task.targetKind === "new_once"
+      ? {
+          kind: "new_once",
+          project_id: task.targetProjectId ?? "",
+          ...(task.targetConversationId ? { conversation_id: task.targetConversationId } : {}),
+        }
+      : { kind: "new", project_id: task.targetProjectId ?? "" };
   return {
     id: task.id,
     title: task.title,

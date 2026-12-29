@@ -18,6 +18,7 @@ import {
   deleteScheduleTaskBodySchema,
   patchScheduleTaskBodySchema,
   runScheduleTaskBodySchema,
+  scheduleDetachBodySchema,
   scheduleRetryBodySchema,
 } from "./schedule/api";
 
@@ -197,6 +198,7 @@ export const scheduleRunIpcSchema = runScheduleTaskBodySchema;
 export const scheduleDeleteIpcSchema = deleteScheduleTaskBodySchema;
 export const scheduleClearEndedIpcSchema = clearEndedScheduleTasksBodySchema;
 export const scheduleRetryIpcSchema = scheduleRetryBodySchema;
+export const scheduleDetachIpcSchema = scheduleDetachBodySchema;
 export const RELEASE_RESERVATION_PREFIX = "runner-release:";
 export const closeWithdrawalKeyPrefix = "conversation-close-withdraw:";
 export const releaseReservationKey = (id: string) => `${RELEASE_RESERVATION_PREFIX}${id}`;

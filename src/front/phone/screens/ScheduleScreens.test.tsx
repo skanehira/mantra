@@ -26,7 +26,7 @@ function taskView(overrides: Partial<ScheduleTaskView> = {}): ScheduleTaskView {
     prompt: "デプロイの状態を確認してください。",
     timing: { kind: "daily", time: "09:00" },
     target: {
-      kind: "conversation",
+      kind: "new_once",
       conversationId: "c1",
       projectId: "p",
       projectName: "shop-api",
@@ -92,7 +92,6 @@ function apiMock(overrides: Partial<ScheduleApi> = {}): ScheduleApi {
         { id: "fireworks" as const, available: true },
       ],
     })),
-    conversations: vi.fn(async () => [{ id: "c1", title: "デプロイの確認" }]),
     ...overrides,
   };
 }
@@ -393,24 +392,6 @@ describe("スマホの定期タスク", () => {
     expect(screen.getByRole("button", { name: "作成する" })).toBeInTheDocument();
   });
 
-  it("新規の画面で会話の一覧の読み込みに失敗したら理由と再読み込みを出し、再読み込みで選択肢が戻る", async () => {
-    const conversations = vi
-      .fn<ScheduleApi["conversations"]>()
-      .mockRejectedValueOnce(new Error("会話を読み込めません"))
-      .mockResolvedValueOnce([{ id: "c1", title: "デプロイの確認" }]);
-    renderSwr(
-      <ScheduleNewScreen
-        services={services({ api: apiMock({ conversations }) })}
-        navigation={createMemoryNavigation("/schedule/new")}
-      />,
-    );
-    fireEvent.change(await screen.findByLabelText("配達先"), { target: { value: "conversation" } });
-    expect(await screen.findByText("会話を読み込めません")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
-    await waitFor(() => expect(conversations).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole("option", { name: "デプロイの確認" })).toBeInTheDocument();
-  });
-
   it("会話の画面の上の帯に時計のボタンを出し、押すとシートを開き、行を押すと詳細を開き、Esc で閉じる", async () => {
     const data = snapshot();
     data.scheduleTasks = [
@@ -652,25 +633,6 @@ describe("スマホの定期タスク", () => {
     expect(await screen.findByLabelText("定期タスクの名前")).toBeInTheDocument();
   });
 
-  it("詳細で会話の一覧の読み込みに失敗したら、欄の近くに理由と再読み込みを出す", async () => {
-    const conversations = vi
-      .fn<ScheduleApi["conversations"]>()
-      .mockRejectedValueOnce(new Error("会話を読み込めません"))
-      .mockResolvedValueOnce([{ id: "c1", title: "デプロイの確認" }]);
-    renderSwr(
-      <ScheduleDetailScreen
-        id="t1"
-        tab="rules"
-        services={services({ api: apiMock({ conversations }) })}
-        navigation={createMemoryNavigation("/schedule/t1")}
-      />,
-    );
-    expect(await screen.findByText("会話を読み込めません")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
-    await waitFor(() => expect(conversations).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByText("会話を読み込めません")).not.toBeInTheDocument());
-  });
-
   it("詳細は 60 秒たつと今すぐ実行が押せるようになる", async () => {
     let now = NOW;
     const timers: (() => void)[] = [];
@@ -906,7 +868,7 @@ describe("スマホの定期タスク", () => {
   });
 });
 
-it("作成・詳細画面でエージェントと API プロバイダーとモデルの欄が新しい会話のときだけ出て、実効値と Codex の OpenAI を出し、選択欄が 44px 以上ある", async () => {
+it("作成・詳細画面でエージェントと API プロバイダーとモデルの欄が常に出て、実効値と Codex の OpenAI を出し、選択欄が 44px 以上ある", async () => {
   const projects = vi.fn(async () => [
     {
       id: "p",
@@ -935,8 +897,12 @@ it("作成・詳細画面でエージェントと API プロバイダーとモ�
   fireEvent.change(agent, { target: { value: "codex" } });
   expect(provider).toBeDisabled();
   expect(provider).toHaveDisplayValue("OpenAI");
-  fireEvent.change(screen.getByLabelText("配達先"), { target: { value: "conversation" } });
-  expect(screen.queryByLabelText("エージェント")).not.toBeInTheDocument();
+  expect(
+    Array.from(screen.getByLabelText("配達先").querySelectorAll("option")).map(
+      (option) => option.textContent,
+    ),
+  ).toEqual(["最初の実行で会話を作り、使い回す", "実行のたびに新しい会話を作る"]);
+  expect(screen.queryByLabelText("会話")).not.toBeInTheDocument();
   cleanup();
   const newOnce = {
     kind: "new_once" as const,
@@ -970,6 +936,7 @@ it("作成・詳細画面でエージェントと API プロバイダーとモ�
   expect(await screen.findByLabelText("エージェント")).toHaveValue("claude");
   expect(screen.getByLabelText("API プロバイダー")).toHaveValue("default");
   expect(screen.getByLabelText("モデル")).toHaveValue("opus");
+  expect(screen.getByText("まだ会話を作っていません")).toBeInTheDocument();
   cleanup();
   renderSwr(
     <ScheduleDetailScreen
@@ -979,6 +946,6 @@ it("作成・詳細画面でエージェントと API プロバイダーとモ�
       navigation={createMemoryNavigation("/schedule/t1")}
     />,
   );
-  expect(await screen.findByLabelText("定期タスクの名前")).toBeInTheDocument();
-  expect(screen.queryByLabelText("エージェント")).not.toBeInTheDocument();
+  expect(await screen.findByLabelText("エージェント")).toBeInTheDocument();
+  expect(screen.queryByLabelText("会話")).not.toBeInTheDocument();
 });

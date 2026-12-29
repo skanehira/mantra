@@ -18,6 +18,7 @@ type DeletedNotice = Extract<RunnerNotice, { kind: "conversations_deleted" }>;
 export type CleanupConversationDependencies = {
   sqlite: Database.Database;
   notice: (notice: DeletedNotice) => void;
+  detach: (conversationIds: string[]) => void | Promise<void>;
   log: (message: string, error?: unknown) => void;
 };
 
@@ -136,6 +137,14 @@ export function cleanupConsumedConversations(deps: CleanupConversationDependenci
     conversations: ids.map((id) => ({ conversation_id: id, project_id: projects.get(id)! })),
     notifications,
   });
+
+  try {
+    void Promise.resolve(deps.detach(ids)).catch((error) => {
+      deps.log("定期タスクの紐付けを解除できませんでした。", error);
+    });
+  } catch (error) {
+    deps.log("定期タスクの紐付けを解除できませんでした。", error);
+  }
 
   try {
     const autoVacuum = sqlite.pragma("auto_vacuum", { simple: true }) as number;

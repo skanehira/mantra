@@ -113,7 +113,6 @@ export function appServices(
         { id: "fireworks" as const, available: true },
       ],
     })),
-    conversations: vi.fn(async () => []),
   } satisfies ScheduleApi;
   const schedule: PhoneScheduleServices = {
     api: scheduleApi,

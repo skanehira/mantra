@@ -56,6 +56,7 @@ function deleteReserved(
       });
       if (result.isErr()) return result;
       await Promise.all(ids.map((id) => deps.removeImages(id)));
+      deps.scheduleDetach(ids);
       deps.changed(
         current.projectId,
         ids,

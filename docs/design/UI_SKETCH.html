@@ -7843,15 +7843,15 @@ function Phone() {
               <div className="flex flex-col gap-3">
                 <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">定期タスクの名前</span><input readOnly data-1p-ignore="" value={t.title} className={fld} /></label>
                 <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">指示</span><textarea readOnly data-1p-ignore="" rows={3} value={t.prompt} className={fld} /></label>
-                <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">配達先</span><PhoneSelect defaultValue={t.targetKind}><option>既存の会話</option><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></PhoneSelect></label>
+                <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">配達先</span><PhoneSelect defaultValue={t.targetKind}><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></PhoneSelect></label>
                 <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">プロジェクト</span><PhoneSelect defaultValue={t.project}>{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</PhoneSelect></label>
-                {t.targetKind === "既存の会話" ? <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">会話</span><PhoneSelect defaultValue={t.conversation}><option>{t.conversation}</option></PhoneSelect><span className="mt-1 block text-[12px] text-muted">会話「{t.conversation}」は開いています</span></label> : <span className="-mt-1 block text-[12px] text-muted">配達先: {t.target}</span>}
-                {t.targetKind !== "既存の会話" ? <>
+                <span className="-mt-1 block text-[12px] text-muted">配達先: {t.targetKind === "最初の実行で会話を作り、使い回す" && (s.noConversation || !t.conversation) ? "まだ会話を作っていません" : t.target}</span>
+                <>
                   <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">エージェント</span><PhoneSelect defaultValue={t.agent ?? "プロジェクトの設定に従う"}><option>プロジェクトの設定に従う</option><option>Claude Code</option><option>Codex</option></PhoneSelect>{!t.agent ? <span className="mt-1 block text-[12px] text-muted">プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定</span> : null}</label>
                   <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">API プロバイダー</span><PhoneSelect defaultValue={t.agent === "Codex" ? "OpenAI" : t.agent ? (t.provider ?? "デフォルト") : "プロジェクトの設定に従う"} disabled={!t.agent || t.agent === "Codex"}>{t.agent === "Codex" ? <option>OpenAI</option> : t.agent ? <><option>デフォルト</option><option disabled={!!s.noKey}>Ollama Cloud</option><option disabled={!!s.noKey}>Fireworks</option></> : <option>プロジェクトの設定に従う</option>}</PhoneSelect>{s.noKey ? <><span role="status" className="mt-1 block text-[12px] text-wait">Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。</span></> : null}</label>
                   <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">モデル</span><PhoneSelect defaultValue={!t.agent ? "プロジェクトの設定に従う" : t.agent === "Codex" ? (t.model ?? "Codex の既定") : t.provider === "Ollama Cloud" ? (t.model ?? CLOUD_DEFAULT) : t.provider === "Fireworks" ? (t.model ?? FW_DEFAULT) : (t.model ?? "Claude Code の既定")} disabled={!t.agent}>{!t.agent ? <option>プロジェクトの設定に従う</option> : t.agent === "Codex" ? <><option>Codex の既定</option><option>gpt-5</option></> : t.provider === "Ollama Cloud" ? <>{CLOUD_MODELS.map((m) => <option key={m}>{m === CLOUD_DEFAULT ? m + " (既定)" : m}</option>)}</> : t.provider === "Fireworks" ? <option>{FW_DEFAULT} (既定)</option> : <><option>Claude Code の既定</option><option>opus</option><option>sonnet</option><option>haiku</option></>}</PhoneSelect></label>
                   {s.aiChanged && t.targetKind === "最初の実行で会話を作り、使い回す" ? <p className="text-[12px] text-muted">エージェントか API プロバイダーかモデルを変えると、次の配達で新しい会話を作ります。</p> : null}
-                </> : null}
+                </>
                 <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">実行時刻</span><PhoneSelect defaultValue={{ once: "1 回", interval: "N 分ごと", daily: "毎日", weekly: "毎週", monthly: "毎月", cron: "cron" }[t.timing]}><option>1 回</option><option>N 分ごと</option><option>N 時間ごと</option><option>毎日</option><option>毎週</option><option>毎月</option><option>cron</option></PhoneSelect>
                   <span className="mt-2 flex flex-wrap items-end gap-2">
                     {t.timing === "once" ? <><input readOnly data-1p-ignore="" value={t.at || "2026-12-27"} aria-label="日付" className={fld + " max-w-[10rem]"} /><input readOnly data-1p-ignore="" value={t.time || "09:00"} aria-label="時刻" className={fld + " max-w-[7rem]"} /></> : null}
@@ -7875,12 +7875,12 @@ function Phone() {
         </>);
       })()}
       {s.p === "schedule-new" && (<>
-        <Bar title="新しい定期タスク" sub="時刻になったら指示を届けます" />
+        <Bar title="新しい定期タスク" sub="プロジェクトに会話を作って指示を届けます" />
         <div className="flex-1 overflow-auto px-4 py-3 text-[15px] leading-6">
           <div className="flex flex-col gap-3">
             <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">定期タスクの名前</span><input readOnly data-1p-ignore="" placeholder="例: デプロイの確認" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px]" /></label>
             <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">指示</span><textarea readOnly data-1p-ignore="" rows={4} placeholder="時刻になったら AI に届ける指示を書きます" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px]" /></label>
-            <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">配達先</span><PhoneSelect defaultValue="最初の実行で会話を作り、使い回す"><option>既存の会話</option><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></PhoneSelect></label>
+            <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">配達先</span><PhoneSelect defaultValue="最初の実行で会話を作り、使い回す"><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></PhoneSelect></label>
             <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">プロジェクト</span><PhoneSelect defaultValue="shop-api">{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</PhoneSelect></label>
             <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">エージェント</span><PhoneSelect defaultValue={s.aiAgent ?? "プロジェクトの設定に従う"}><option>プロジェクトの設定に従う</option><option>Claude Code</option><option>Codex</option></PhoneSelect>{!s.aiAgent || s.aiAgent === "プロジェクトの設定に従う" ? <span className="mt-1 block text-[12px] text-muted">プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定</span> : null}</label>
             <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">API プロバイダー</span><PhoneSelect defaultValue={s.aiAgent === "Codex" ? "OpenAI" : s.aiAgent && s.aiAgent !== "プロジェクトの設定に従う" ? (s.aiProvider ?? "デフォルト") : "プロジェクトの設定に従う"} disabled={!s.aiAgent || s.aiAgent === "プロジェクトの設定に従う" || s.aiAgent === "Codex"}>{s.aiAgent === "Codex" ? <option>OpenAI</option> : s.aiAgent && s.aiAgent !== "プロジェクトの設定に従う" ? <><option>デフォルト</option><option disabled={!!s.noKey}>Ollama Cloud</option><option disabled={!!s.noKey}>Fireworks</option></> : <option>プロジェクトの設定に従う</option>}</PhoneSelect>{s.noKey ? <><span role="status" className="mt-1 block text-[12px] text-wait">Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。</span></> : null}</label>
@@ -8063,8 +8063,8 @@ const SCREENS = [
     "phone-chat--threads-error / phone-chat--band-empty。" +
     "終了したスレッドだけのときは帯が出ないのは phone-chat--band-all-closed", "US-029, 081"],
   ["スマホ", "改善案", "下のタブの「改善案」から開く改善案の画面。一覧の上の「改善案 n 件」の帯からも開ける。改善案が 0 件でも開け、改善案ごとに題・状態・直す先・AI の説明を出し、改善案ごとに却下する・採用するを選び、変更の背景を改善案の見出しの下に出す。ファイルごとに開閉する変更の単位の差分とコメントを並べ、コメントはシートで書く。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
-  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。左のツリー・切り替えの窓・会話を検索の会話の行にも時計の印を示す (pc-home--tree-expanded、pc-conv--switch、pc-search)。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は pc-schedule-task--run-waiting、再開できないときの状態は pc-schedule-task--resume-disabled に示す。新しい会話に届けるタスクでは、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)", "US-103, UC-019"],
-  ["スマホ", "定期タスク", "下のタブの「定期タスク」から開く一覧と、詳細 (ルールと記録)・新規の画面、会話の上の帯の時計から開くシート。スマホの検索の結果の行にも時計の印を示す (phone-search--schedule)。削除は確認を挟まずにすぐ実行する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は phone-schedule-task--run-waiting、再開できないときの状態は phone-schedule-task--resume-disabled に示す。新しい会話に届けるタスクでは、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる (phone-schedule-new--explicit、phone-schedule-new--key-missing、phone-schedule-new--codex、phone-schedule-task--new-conversation、phone-schedule-task--new-conversation-explicit、phone-schedule-task--ai-changed)", "US-103, UC-019"],
+  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。左のツリー・切り替えの窓・会話を検索の会話の行にも時計の印を示す (pc-home--tree-expanded、pc-conv--switch、pc-search)。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は pc-schedule-task--run-waiting、再開できないときの状態は pc-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は pc-schedule-task--no-conversation に示す (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)", "US-103, UC-019"],
+  ["スマホ", "定期タスク", "下のタブの「定期タスク」から開く一覧と、詳細 (ルールと記録)・新規の画面、会話の上の帯の時計から開くシート。スマホの検索の結果の行にも時計の印を示す (phone-search--schedule)。削除は確認を挟まずにすぐ実行する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は phone-schedule-task--run-waiting、再開できないときの状態は phone-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は phone-schedule-task--no-conversation に示す (phone-schedule-new--explicit、phone-schedule-new--key-missing、phone-schedule-new--codex、phone-schedule-task--new-conversation、phone-schedule-task--new-conversation-explicit、phone-schedule-task--ai-changed)", "US-103, UC-019"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
 const FLOWS = [
@@ -8223,11 +8223,11 @@ const keysScreen = (demo = {}, values = {}) => pc({ s: "settings", keys: true },
 });
 /* 定期タスク (features/scheduled-tasks.md)。PC の一覧・詳細・記録・新規の見本 */
 const SCHEDULE_TASKS = [
-  { id: "st1", title: "デプロイの確認", prompt: "デプロイの状態を確認してください。問題があれば原因と直し方を報告してください。", kind: "毎日 09:00", targetKind: "既存の会話", target: "既存の会話「デプロイの確認」", project: "shop-api", conversation: "デプロイの確認", status: "有効", next: "12/28 09:00", rel: "あと 2 時間", error: null, timing: "daily", time: "09:00", day: "", weekdays: [], interval: "", cron: "" },
-  { id: "st2", title: "見張りの PR チェック", prompt: "開いている PR の CI が失敗していないか確かめてください。", kind: "15 分ごと", targetKind: "実行のたびに新しい会話を作る", target: "実行のたびに新しい会話 (notes-cli)", project: "notes-cli", conversation: null, agent: null, provider: null, model: null, status: "有効", next: "12/27 17:45", rel: "あと 3 分", error: null, timing: "interval", time: "", day: "", weekdays: [], interval: "15", cron: "" },
+  { id: "st1", title: "デプロイの確認", prompt: "デプロイの状態を確認してください。問題があれば原因と直し方を報告してください。", kind: "毎日 09:00", targetKind: "最初の実行で会話を作り、使い回す", target: "作った会話へ　デプロイの確認", project: "shop-api", conversation: "デプロイの確認", status: "有効", next: "12/28 09:00", rel: "あと 2 時間", error: null, timing: "daily", time: "09:00", day: "", weekdays: [], interval: "", cron: "" },
+  { id: "st2", title: "見張りの PR チェック", prompt: "開いている PR の CI が失敗していないか確かめてください。", kind: "15 分ごと", targetKind: "実行のたびに新しい会話を作る", target: "notes-cli", project: "notes-cli", conversation: null, agent: null, provider: null, model: null, status: "有効", next: "12/27 17:45", rel: "あと 3 分", error: null, timing: "interval", time: "", day: "", weekdays: [], interval: "15", cron: "" },
   { id: "st3", title: "週報の下書き", prompt: "今週の会話から、週報に書く進捗と詰まりをまとめてください。", kind: "毎週 月・水・金 18:00", targetKind: "最初の実行で会話を作り、使い回す", target: "作った会話へ　週報の下書き", project: "notes-cli", conversation: "週報の下書き", agent: "Claude Code", provider: "Ollama Cloud", model: CLOUD_DEFAULT, status: "一時停止", next: null, rel: null, error: null, timing: "weekly", time: "18:00", day: "", weekdays: ["月", "水", "金"], interval: "", cron: "" },
-  { id: "st4", title: "依存の更新確認", prompt: "依存の新しい版があるか確かめ、安全に上げられるか調べてください。", kind: "1 回", targetKind: "既存の会話", target: "既存の会話「依存の更新」", project: "booking-web", conversation: "依存の更新", status: "終了", next: null, rel: null, error: null, timing: "once", time: "09:00", day: "", weekdays: [], interval: "", cron: "", at: "2026-12-27" },
-  { id: "st5", title: "リリース前チェック", prompt: "リリース前の確認をしてください。", kind: "cron 0 9 * * 1-5", targetKind: "既存の会話", target: "既存の会話「リリース前チェック」", project: "shop-api", conversation: "リリース前チェック", status: "有効", next: "12/28 09:00", rel: "あと 2 時間", error: "配達先の会話が閉じています", timing: "cron", time: "", day: "", weekdays: [], interval: "", cron: "0 9 * * 1-5" },
+  { id: "st4", title: "依存の更新確認", prompt: "依存の新しい版があるか確かめ、安全に上げられるか調べてください。", kind: "1 回", targetKind: "最初の実行で会話を作り、使い回す", target: "作った会話へ　依存の更新", project: "booking-web", conversation: "依存の更新", status: "終了", next: null, rel: null, error: null, timing: "once", time: "09:00", day: "", weekdays: [], interval: "", cron: "", at: "2026-12-27" },
+  { id: "st5", title: "リリース前チェック", prompt: "リリース前の確認をしてください。", kind: "cron 0 9 * * 1-5", targetKind: "最初の実行で会話を作り、使い回す", target: "作った会話へ　リリース前チェック", project: "shop-api", conversation: "リリース前チェック", status: "有効", next: "12/28 09:00", rel: "あと 2 時間", error: "配達先の会話が閉じています", timing: "cron", time: "", day: "", weekdays: [], interval: "", cron: "0 9 * * 1-5" },
 ];
 const SCHEDULE_RECORDS = [
   { at: "2026-12-27 09:00", conv: "デプロイの確認", prompt: "デプロイの状態を確認してください。問題があれば原因と直し方を報告してください。" },
@@ -8260,11 +8260,11 @@ function SchedulePage({ v, open }) {
         <div className="mx-auto max-w-[52rem] rounded-xl border border-line bg-surface p-4">
           <button type="button" onClick={() => open({ s: "schedule" })} className="mb-2 text-[12px] text-muted hover:underline">‹ 一覧へ戻る</button>
           <h1 className="text-[18px] font-bold">新しい定期タスク</h1>
-          <p className="mt-1 text-[12px] text-muted">時刻になると、決めた指示を選んだ会話に届けます。</p>
+          <p className="mt-1 text-[12px] text-muted">時刻になると、プロジェクトに会話を作って、決めた指示を届けます。</p>
           <div className="mt-3 flex flex-col gap-2">
             <SchedField label="定期タスクの名前"><input readOnly data-1p-ignore="" value="" placeholder="例: デプロイの確認" className={schedInput} /></SchedField>
             <SchedField label="指示"><textarea readOnly data-1p-ignore="" rows={2} value="" placeholder="時刻になったら AI に届ける指示を書きます" className="w-full rounded-md border border-line bg-surface px-3 py-2 text-[13px]" /></SchedField>
-            <SchedField label="配達先"><SchedSelect defaultValue="最初の実行で会話を作り、使い回す"><option>既存の会話</option><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></SchedSelect></SchedField>
+            <SchedField label="配達先"><SchedSelect defaultValue="最初の実行で会話を作り、使い回す"><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></SchedSelect></SchedField>
             <SchedField label="プロジェクト"><SchedSelect defaultValue="shop-api">{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</SchedSelect></SchedField>
             <SchedField label="エージェント" hint={!v.aiAgent || v.aiAgent === "プロジェクトの設定に従う" ? <span className="block text-[12px] text-muted">プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定</span> : null}><SchedSelect defaultValue={v.aiAgent ?? "プロジェクトの設定に従う"}><option>プロジェクトの設定に従う</option><option>Claude Code</option><option>Codex</option></SchedSelect></SchedField>
             <SchedField label="API プロバイダー"><SchedSelect defaultValue={v.aiAgent === "Codex" ? "OpenAI" : v.aiAgent && v.aiAgent !== "プロジェクトの設定に従う" ? (v.aiProvider ?? "デフォルト") : "プロジェクトの設定に従う"} disabled={!v.aiAgent || v.aiAgent === "プロジェクトの設定に従う" || v.aiAgent === "Codex"}>{v.aiAgent === "Codex" ? <option>OpenAI</option> : v.aiAgent && v.aiAgent !== "プロジェクトの設定に従う" ? <><option>デフォルト</option><option disabled={!!v.noKey}>Ollama Cloud</option><option disabled={!!v.noKey}>Fireworks</option></> : <option>プロジェクトの設定に従う</option>}</SchedSelect>{v.noKey ? <><span role="status" className="mt-1 block text-[12px] text-wait">Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。</span></> : null}</SchedField>
@@ -8337,20 +8337,19 @@ function SchedulePage({ v, open }) {
                 <SchedField label="定期タスクの名前"><input readOnly data-1p-ignore="" value={task.title} className={schedInput} /></SchedField>
                 <SchedField label="指示"><textarea readOnly data-1p-ignore="" rows={2} value={task.prompt} className="w-full rounded-md border border-line bg-surface px-3 py-2 text-[13px]" /></SchedField>
                 <div className="grid grid-cols-2 gap-2">
-                  <SchedField label="配達先"><SchedSelect defaultValue={task.targetKind}><option>既存の会話</option><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></SchedSelect></SchedField>
+                  <SchedField label="配達先"><SchedSelect defaultValue={task.targetKind}><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></SchedSelect></SchedField>
                   <SchedField label="プロジェクト"><SchedSelect defaultValue={task.project}>{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</SchedSelect></SchedField>
                 </div>
-                {task.targetKind !== "既存の会話" ? <p className="text-[12px] text-muted">配達先: {task.target}</p> : null}
-                {task.targetKind !== "既存の会話" ? <>
+                <p className="text-[12px] text-muted">配達先: {task.targetKind === "最初の実行で会話を作り、使い回す" && (v.noConversation || !task.conversation) ? "まだ会話を作っていません" : task.target}</p>
+                <>
                   <div className="grid grid-cols-3 gap-2">
                     <SchedField label="エージェント" hint={!task.agent ? <span className="block text-[12px] text-muted">プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定</span> : null}><SchedSelect defaultValue={task.agent ?? "プロジェクトの設定に従う"}><option>プロジェクトの設定に従う</option><option>Claude Code</option><option>Codex</option></SchedSelect></SchedField>
                     <SchedField label="API プロバイダー"><SchedSelect defaultValue={task.agent === "Codex" ? "OpenAI" : task.agent ? (task.provider ?? "デフォルト") : "プロジェクトの設定に従う"} disabled={!task.agent || task.agent === "Codex"}>{task.agent === "Codex" ? <option>OpenAI</option> : task.agent ? <><option>デフォルト</option><option disabled={!!v.noKey}>Ollama Cloud</option><option disabled={!!v.noKey}>Fireworks</option></> : <option>プロジェクトの設定に従う</option>}</SchedSelect>{v.noKey ? <><span role="status" className="mt-1 block text-[12px] text-wait">Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。</span></> : null}</SchedField>
                     <SchedField label="モデル"><SchedSelect defaultValue={!task.agent ? "プロジェクトの設定に従う" : task.agent === "Codex" ? (task.model ?? "Codex の既定") : task.provider === "Ollama Cloud" ? (task.model ?? CLOUD_DEFAULT) : task.provider === "Fireworks" ? (task.model ?? FW_DEFAULT) : (task.model ?? "Claude Code の既定")} disabled={!task.agent}>{!task.agent ? <option>プロジェクトの設定に従う</option> : task.agent === "Codex" ? <><option>Codex の既定</option><option>gpt-5</option></> : task.provider === "Ollama Cloud" ? <>{CLOUD_MODELS.map((m) => <option key={m}>{m === CLOUD_DEFAULT ? m + " (既定)" : m}</option>)}</> : task.provider === "Fireworks" ? <option>{FW_DEFAULT} (既定)</option> : <><option>Claude Code の既定</option><option>opus</option><option>sonnet</option><option>haiku</option></>}</SchedSelect></SchedField>
                   </div>
                   {v.aiChanged && task.targetKind === "最初の実行で会話を作り、使い回す" ? <p className="text-[12px] text-muted">エージェントか API プロバイダーかモデルを変えると、次の配達で新しい会話を作ります。</p> : null}
-                </> : null}
+                </>
                 <div className="grid grid-cols-2 gap-2">
-                  {task.targetKind === "既存の会話" ? <SchedField label="会話"><SchedSelect defaultValue={task.conversation}><option>{task.conversation}</option><option>予約 API の壁打ち</option></SchedSelect><span className="mt-1 block text-[12px] text-muted">会話「{task.conversation}」は開いています</span></SchedField> : null}
                   <SchedField label="実行時刻">
                     <div className="flex flex-wrap items-end gap-2">
                       <SchedSelect defaultValue={{ once: "1 回", interval: "N 分ごと", daily: "毎日", weekly: "毎週", monthly: "毎月", cron: "cron" }[task.timing]} className="w-[9rem]"><option>1 回</option><option>N 分ごと</option><option>N 時間ごと</option><option>毎日</option><option>毎週</option><option>毎月</option><option>cron</option></SchedSelect>
@@ -8724,6 +8723,7 @@ const SKETCH_VIEWS = {
   "pc-schedule-new--explicit": pc({ s: "schedule", new: true, aiAgent: "Claude Code", aiProvider: "Ollama Cloud" }),
   "pc-schedule-task--new-conversation": pc({ s: "schedule", id: "st2" }),
   "pc-schedule-task--new-conversation-explicit": pc({ s: "schedule", id: "st3" }),
+  "pc-schedule-task--no-conversation": pc({ s: "schedule", id: "st1", noConversation: true }),
   "pc-schedule-task--ai-changed": pc({ s: "schedule", id: "st3", aiChanged: true }),
   "pc-conv--schedule-clock": pc({ ...CONV_V, scheduleClock: true }),
   "pc-home--schedule-mark": pc({ s: "home", scheduleMark: true }),
@@ -8865,6 +8865,7 @@ const SKETCH_VIEWS = {
   "phone-schedule-new--explicit": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-new", aiAgent: "Claude Code", aiProvider: "Ollama Cloud" }]),
   "phone-schedule-task--new-conversation": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st2" }]),
   "phone-schedule-task--new-conversation-explicit": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st3" }]),
+  "phone-schedule-task--no-conversation": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st1", noConversation: true }]),
   "phone-schedule-task--ai-changed": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st3", aiChanged: true }]),
   "phone-chat--schedule-clock": phone([{ p: "chat", x: { ...LIST[1], scheduleClock: true } }], { once: { "phone.sheet": "schedule" } }),
   "phone-inbox--schedule-mark": phone([{ p: "inbox" }], { once: { "phone.list": "schedule-mark" } }),

@@ -336,13 +336,37 @@ export function createScheduleRepository(
         sqlite
           .prepare(
             `SELECT * FROM scheduled_tasks
-             WHERE status = 'active' AND last_error IS NOT NULL AND (
-               (target_kind = 'conversation' AND target_conversation_id = ?)
-               OR (target_kind = 'new_once' AND target_conversation_id = ?)
-             )
+             WHERE status = 'active' AND last_error IS NOT NULL
+               AND target_kind = 'new_once' AND target_conversation_id = ?
              ORDER BY next_run_at ASC, id ASC`,
           )
-          .all(conversationId, conversationId) as TaskRow[]
+          .all(conversationId) as TaskRow[]
+      ).map(toTask),
+    tasksTargetingConversations: (conversationIds: string[]): StoredTask[] => {
+      if (conversationIds.length === 0) return [];
+      const placeholders = conversationIds.map(() => "?").join(", ");
+      return (
+        sqlite
+          .prepare(
+            `SELECT * FROM scheduled_tasks
+             WHERE target_kind = 'new_once' AND target_conversation_id IN (${placeholders})
+             ORDER BY next_run_at ASC, id ASC`,
+          )
+          .all(...conversationIds) as TaskRow[]
+      ).map(toTask);
+    },
+    tasksWithMissingTargetConversation: (): StoredTask[] =>
+      (
+        sqlite
+          .prepare(
+            `SELECT * FROM scheduled_tasks
+             WHERE target_kind = 'new_once' AND target_conversation_id IS NOT NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM conversations WHERE conversations.id = scheduled_tasks.target_conversation_id
+               )
+             ORDER BY next_run_at ASC, id ASC`,
+          )
+          .all() as TaskRow[]
       ).map(toTask),
     conversation: conversationRow,
     project: projectRow,

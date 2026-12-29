@@ -216,7 +216,7 @@ describe("定期タスクの AI のツール", () => {
         title: "確認",
         prompt: "状態を見て",
         timing: { kind: "daily", time: "09:00" },
-        target: { kind: "this_conversation" },
+        target: { kind: "new_once" },
       },
       { conversationId: "t1", projectId: "p" },
     );
@@ -233,7 +233,7 @@ describe("定期タスクの AI のツール", () => {
       title: "デプロイの確認",
       prompt: "状態を確認してください。",
       timing: { kind: "daily", time: "09:00" },
-      target: { kind: "this_conversation" },
+      target: { kind: "new_once" },
     });
     expect(created.isError).toBe(false);
     expect(created.json).toEqual({
@@ -241,7 +241,7 @@ describe("定期タスクの AI のツール", () => {
       title: "デプロイの確認",
       prompt: "状態を確認してください。",
       timing: { kind: "daily", time: "09:00" },
-      target: { kind: "conversation", conversation_id: "c1" },
+      target: { kind: "new_once", project_id: "p" },
       agent: null,
       api_provider: null,
       model: null,
@@ -329,19 +329,19 @@ describe("定期タスクの AI のツール", () => {
       title: "毎日",
       prompt: "a",
       timing: { kind: "daily", time: "09:00" },
-      target: { kind: "this_conversation" },
+      target: { kind: "new_once" },
     });
     await f.call("schedule_create", {
       title: "5 分ごと",
       prompt: "b",
       timing: { kind: "cron", expression: "*/5 * * * *" },
-      target: { kind: "this_conversation" },
+      target: { kind: "new_once" },
     });
     await f.call("schedule_create", {
       title: "一時停止",
       prompt: "c",
       timing: { kind: "daily", time: "12:00" },
-      target: { kind: "this_conversation" },
+      target: { kind: "new_once" },
     });
     await f.call("schedule_edit", { id: "task-3", action: "update", active: false });
     f.clock.time = T0 + 60_000;
@@ -407,7 +407,7 @@ describe("定期タスクの AI のツール", () => {
         title: "確認",
         prompt: "状態を見て",
         timing: entry.timing,
-        target: { kind: "this_conversation" },
+        target: { kind: "new_once" },
       });
       expect({ timing: entry.timing, isError: result.isError, text: result.text }).toEqual({
         timing: entry.timing,
@@ -425,7 +425,7 @@ describe("定期タスクの AI のツール", () => {
       title: "確認",
       prompt: "状態を見て",
       timing: { kind: "daily", time: "09:00" },
-      target: { kind: "this_conversation" },
+      target: { kind: "new_once" },
     });
     const mismatch = await f.call("schedule_edit", {
       id: "task-1",
@@ -541,18 +541,9 @@ describe("定期タスクの AI のツール", () => {
     expect((await f.call("schedule_view", { id: "task-1" })).json).toEqual(changed.json);
   });
 
-  it("既存の会話に届けるタスクでは組を指定できず、組の合わない指定も断る", async () => {
+  it("組の合わない指定は作らずに理由を返す", async () => {
     const f = fixture();
     const cases: { input: Record<string, unknown>; text: string }[] = [
-      {
-        input: {
-          target: { kind: "this_conversation" },
-          agent: "claude",
-          api_provider: "default",
-          model: null,
-        },
-        text: "既存の会話に届けるタスクでは、エージェントと API プロバイダーとモデルを指定できません。",
-      },
       {
         input: { target: { kind: "new_once" }, agent: "claude", api_provider: null, model: null },
         text: "Claude Code を選んだときは、API プロバイダーを指定してください。",
@@ -610,36 +601,6 @@ describe("定期タスクの AI のツール", () => {
       });
     }
     expect((await f.call("schedule_list", {})).json.total).toBe(0);
-    const conversation = await f.call("schedule_create", {
-      title: "既存",
-      prompt: "確認",
-      timing: { kind: "daily", time: "09:00" },
-      target: { kind: "this_conversation" },
-    });
-    const specified = await f.call("schedule_edit", {
-      id: conversation.json.id,
-      action: "update",
-      agent: "claude",
-      api_provider: "default",
-      model: null,
-    });
-    expect(specified).toEqual({
-      isError: true,
-      text: "既存の会話に届けるタスクでは、エージェントと API プロバイダーとモデルを指定できません。",
-      json: null,
-    });
-    const nullsOnly = await f.call("schedule_edit", {
-      id: conversation.json.id,
-      action: "update",
-      agent: null,
-      api_provider: null,
-      model: null,
-    });
-    expect(nullsOnly).toEqual({
-      isError: true,
-      text: "変える項目を 1 つ以上指定してください。",
-      json: null,
-    });
     const newTask = await f.call("schedule_create", {
       title: "新しい",
       prompt: "確認",
@@ -656,6 +617,49 @@ describe("定期タスクの AI のツール", () => {
       text: "エージェントと API プロバイダーとモデルは 3 つとも指定するか、3 つとも省略してください。",
       json: null,
     });
+  });
+
+  it("配達先に既存の会話やこの会話を指定すると作らず・変えずに理由を返す", async () => {
+    const f = fixture();
+    for (const target of [
+      { kind: "this_conversation" },
+      { kind: "conversation", conversation_id: "c1" },
+    ]) {
+      const created = await f.call("schedule_create", {
+        title: "確認",
+        prompt: "状態を見て",
+        timing: { kind: "daily", time: "09:00" },
+        target,
+      });
+      expect(created).toEqual({
+        isError: true,
+        text: "題名・指示・実行時刻・配達先を正しい形で指定してください。配達先は new_once か new のどちらかにしてください。",
+        json: null,
+      });
+    }
+    expect((await f.call("schedule_list", {})).json.total).toBe(0);
+    const task = await f.call("schedule_create", {
+      title: "確認",
+      prompt: "状態を見て",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new_once" },
+    });
+    for (const target of [
+      { kind: "this_conversation" },
+      { kind: "conversation", conversation_id: "c1" },
+    ]) {
+      const edited = await f.call("schedule_edit", {
+        id: task.json.id,
+        action: "update",
+        target,
+      });
+      expect(edited).toEqual({
+        isError: true,
+        text: "id と action (update か delete) を正しい形で指定してください。配達先は new_once か new のどちらかにしてください。",
+        json: null,
+      });
+    }
+    expect((await f.call("schedule_view", { id: task.json.id })).json).toEqual(task.json);
   });
 
   it("キーの無い接続先と候補に無いモデルは保存せず、候補の取得に失敗したときは既定と保存済みのモデルだけを受け付ける", async () => {

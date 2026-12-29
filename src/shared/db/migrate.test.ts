@@ -877,3 +877,64 @@ it("scheduled_tasks に agent・api_provider・model を足す移行は、既存
     removeTempHome(home);
   }
 });
+
+it("配達先が既存の会話だったタスクを new_once に変える移行は、その会話のプロジェクトを配達先にし、会話が無ければ空にし、組を空にする", () => {
+  const home = createTempHome();
+  const opened = openDatabase(directoriesIn(home));
+  const { sqlite } = opened;
+  try {
+    const before = migrations.findIndex(({ tag }) => tag.startsWith("0064_"));
+    expect(before).toBeGreaterThan(0);
+    applyMigrations(sqlite, migrations.slice(0, before))._unsafeUnwrap();
+    sqlite.exec(`
+      INSERT INTO workspaces (id, name, created_at) VALUES ('w', '仕事', 0);
+      INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES ('p', 'p', '/p', 'main', 'w');
+      INSERT INTO conversations (id, project_id, kind, cwd, title, last_seq) VALUES ('c1', 'p', 'chat', '/p', '会話', 1);
+      INSERT INTO scheduled_tasks
+        (id, title, prompt, timing, target_kind, target_conversation_id, target_project_id, agent, api_provider, model, status, next_run_at, revision, history_pruned, created_at, updated_at)
+      VALUES
+        ('t1', '題名', '指示', '{"kind":"daily","time":"09:00"}', 'conversation', 'c1', NULL, 'claude', 'default', 'opus', 'active', 1000, 1, 0, 10, 10),
+        ('t2', '題名', '指示', '{"kind":"daily","time":"09:00"}', 'conversation', 'missing', NULL, NULL, NULL, NULL, 'active', 1000, 1, 0, 10, 10),
+        ('t3', '題名', '指示', '{"kind":"daily","time":"09:00"}', 'new_once', NULL, 'p', 'claude', 'default', 'opus', 'active', 1000, 1, 0, 10, 10)
+    `);
+    applyMigrations(sqlite, migrations)._unsafeUnwrap();
+    expect(
+      sqlite
+        .prepare(
+          "SELECT id, target_kind, target_project_id, target_conversation_id, agent, api_provider, model FROM scheduled_tasks ORDER BY id",
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: "t1",
+        target_kind: "new_once",
+        target_project_id: "p",
+        target_conversation_id: null,
+        agent: null,
+        api_provider: null,
+        model: null,
+      },
+      {
+        id: "t2",
+        target_kind: "new_once",
+        target_project_id: null,
+        target_conversation_id: null,
+        agent: null,
+        api_provider: null,
+        model: null,
+      },
+      {
+        id: "t3",
+        target_kind: "new_once",
+        target_project_id: "p",
+        target_conversation_id: null,
+        agent: "claude",
+        api_provider: "default",
+        model: "opus",
+      },
+    ]);
+  } finally {
+    opened.close();
+    removeTempHome(home);
+  }
+});

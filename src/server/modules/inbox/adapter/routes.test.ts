@@ -1252,7 +1252,7 @@ describe("会話のステータスを手動で変える API と一覧", () => {
           title: id,
           prompt: "確認してください。",
           timing: { kind: "daily", time: "09:00" },
-          targetKind: "conversation",
+          targetKind: "new_once",
           status: "active",
           revision: 1,
           createdAt: 100,

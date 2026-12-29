@@ -154,6 +154,21 @@ export function createLifecycleDependencies(options: {
       }),
     changed: options.changed,
     conversationChanged: options.conversationChanged,
+    scheduleDetach(conversationIds) {
+      const failure = (error: unknown) =>
+        options.log({
+          level: "warn",
+          component: "server.conversation",
+          message: "定期タスクの紐付けを解除できませんでした。",
+          error,
+        });
+      void options.runner
+        .forward("POST", "/schedule/detach", { conversation_ids: conversationIds })
+        .then((response) => {
+          if (!response.ok) failure(`HTTP ${response.status}`);
+        })
+        .catch(failure);
+    },
     ...(options.mergeChanged ? { mergeChanged: options.mergeChanged } : {}),
     mergeCleanup,
     now: options.now,

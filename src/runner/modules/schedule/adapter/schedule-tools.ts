@@ -90,7 +90,7 @@ export function registerScheduleTools(
     {
       name: "schedule_create",
       description:
-        "定期タスクを作ります。開発者が頼んだときだけ作ってください。時刻になると、決めた指示を配達先の会話に届けます。時刻は Mac のタイムゾーンで解釈し、1 回 (once: at はずれ付きの RFC 3339)・N 分/時間ごと (every)・毎日 (daily)・毎週 (weekly)・毎月 (monthly)・cron (5 項目) で指定できます。配達先は、この会話 (this_conversation)、最初の実行で作って使い回す会話 (new_once)、実行のたびに新しい会話を作る (new) のどれかです。新しい会話に届けるときは agent (claude か codex) と api_provider (claude なら default・ollama-cloud・fireworks、codex なら null) と model (空は接続先の既定) を 3 つとも指定するか、3 つとも省略するか null にしてプロジェクトの設定に従わせます。既存の会話に届けるときは指定できません。会話 ID やプロジェクトの ID は引数で指定しません。",
+        "定期タスクを作ります。開発者が頼んだときだけ作ってください。時刻になると、決めた指示を配達先の会話に届けます。時刻は Mac のタイムゾーンで解釈し、1 回 (once: at はずれ付きの RFC 3339)・N 分/時間ごと (every)・毎日 (daily)・毎週 (weekly)・毎月 (monthly)・cron (5 項目) で指定できます。配達先は、最初の実行で作って使い回す会話 (new_once) と実行のたびに新しい会話を作る (new) の 2 種で、どちらも呼び出した会話のプロジェクトに会話を作ります。既存の会話やこの会話を配達先にはできません。エージェントと API プロバイダーとモデルは agent (claude か codex) と api_provider (claude なら default・ollama-cloud・fireworks、codex なら null) と model (空は接続先の既定) を 3 つとも指定するか、3 つとも省略するか null にしてプロジェクトの設定に従わせます。会話 ID やプロジェクトの ID は引数で指定しません。",
       input: createShape,
       alwaysLoad: true,
       autoAllow: true,
@@ -99,7 +99,9 @@ export function registerScheduleTools(
         if (refused) return rejected(refused);
         const parsed = createSchema.safeParse(value);
         if (!parsed.success)
-          return rejected("題名・指示・実行時刻・配達先を正しい形で指定してください。");
+          return rejected(
+            "題名・指示・実行時刻・配達先を正しい形で指定してください。配達先は new_once か new のどちらかにしてください。",
+          );
         const target = deps.service.resolveToolTarget(
           parsed.data.target as ScheduleToolTarget,
           toolContext(context),
@@ -177,7 +179,7 @@ export function registerScheduleTools(
     {
       name: "schedule_edit",
       description:
-        "定期タスクを変える (action=update) か、消す (action=delete) ツールです。開発者が頼んだときだけ変えてください。定期タスクとして届いた指示の続きで、そのタスクを一時停止・削除・変更することは、開発者が頼んだとみなします。update は変える項目を 1 つ以上指定します。active=false で一時停止、active=true で再開します。timing を変えると次の回を求め直し、終了したタスクは有効に戻ります。新しい会話に届けるタスクでは agent と api_provider と model を 3 つとも指定して組を変え、3 つとも null にするとプロジェクトの設定に従うに戻します。expected_revision を付けると、保存済みの版と合わないときは何も書かずに断ります。",
+        "定期タスクを変える (action=update) か、消す (action=delete) ツールです。開発者が頼んだときだけ変えてください。定期タスクとして届いた指示の続きで、そのタスクを一時停止・削除・変更することは、開発者が頼んだとみなします。update は変える項目を 1 つ以上指定します。active=false で一時停止、active=true で再開します。timing を変えると次の回を求め直し、終了したタスクは有効に戻ります。配達先は new_once か new のどちらかで、既存の会話やこの会話には変えられません。agent と api_provider と model は 3 つとも指定して組を変え、3 つとも null にするとプロジェクトの設定に従うに戻します。expected_revision を付けると、保存済みの版と合わないときは何も書かずに断ります。",
       input: editShape,
       alwaysLoad: true,
       autoAllow: true,
@@ -186,7 +188,9 @@ export function registerScheduleTools(
         if (refused) return rejected(refused);
         const parsed = editSchema.safeParse(value);
         if (!parsed.success)
-          return rejected("id と action (update か delete) を正しい形で指定してください。");
+          return rejected(
+            "id と action (update か delete) を正しい形で指定してください。配達先は new_once か new のどちらかにしてください。",
+          );
         const input = parsed.data;
         if (input.action === "delete") {
           if (

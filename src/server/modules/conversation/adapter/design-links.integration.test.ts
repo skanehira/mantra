@@ -277,6 +277,7 @@ describe("会話を削除したときの相手への連絡", () => {
     removeImages: async () => {},
     changed: () => {},
     conversationChanged: (ids) => notified.push(ids),
+    scheduleDetach: () => {},
     logWithdrawalFailure: () => {},
     now: () => 1000,
     serial: (_id, run) => run(),

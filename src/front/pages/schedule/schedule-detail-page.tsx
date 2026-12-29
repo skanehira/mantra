@@ -14,12 +14,7 @@ import {
 import type { ServerMessage } from "../../../shared/ws";
 import type { BufferController } from "../../buffer/controller";
 import { useTicks, type Schedule } from "../../components/working-line";
-import {
-  ScheduleApiError,
-  type ScheduleApi,
-  type ScheduleConversationOption,
-  type ScheduleProject,
-} from "../../lib/schedule/api";
+import { ScheduleApiError, type ScheduleApi, type ScheduleProject } from "../../lib/schedule/api";
 import { Skeleton } from "../../shell/loading";
 import {
   buildUpdateSend,
@@ -78,7 +73,7 @@ export function scheduleTargetDisabledReason(
     return `前の配達から 60 秒たっていません。${formatLocalTimeSeconds(task.runNowAvailableAt, timeZone)} 以降に実行できます。`;
   const target = task.target;
   if (target.projectRemoved) return "配達先のプロジェクトの登録が解除されています。";
-  if (target.kind === "conversation" || target.conversationId !== null) {
+  if (target.conversationId !== null) {
     if (!target.conversationExists) return "配達先の会話が見つかりません。";
     if (target.conversationClosed) return "配達先の会話が閉じています。";
   }
@@ -175,17 +170,6 @@ export function ScheduleDetailPage({
     taskProjectId && taskProjectName && !projectList.some((project) => project.id === taskProjectId)
       ? [...projectList, { id: taskProjectId, name: taskProjectName }]
       : projectList;
-  const projectId = editorState?.values.projectId ?? taskData?.target.projectId ?? "";
-  const {
-    data: conversationsData,
-    error: conversationsError,
-    mutate: mutateConversations,
-  } = useSWR(
-    projectId ? ["schedule-conversations", projectId] : null,
-    () => api.conversations(projectId),
-    { shouldRetryOnError: false },
-  );
-  const conversations: ScheduleConversationOption[] = conversationsData ?? [];
 
   const applyEffect = useCallback(
     (effect: EditorEffect) => {
@@ -636,7 +620,6 @@ export function ScheduleDetailPage({
               validation={editor.validation}
               timeZone={timeZone}
               projects={projects}
-              conversations={conversations}
               savedTask={editor.savedTask}
               locked={locked}
               now={nowOf}
@@ -646,13 +629,7 @@ export function ScheduleDetailPage({
                   ? errorMessage(projectsError, "定期タスクを読み込めませんでした。")
                   : null
               }
-              conversationsError={
-                conversationsError
-                  ? errorMessage(conversationsError, "定期タスクを読み込めませんでした。")
-                  : null
-              }
               onRetryProjects={() => void mutateProjects()}
-              onRetryConversations={() => void mutateConversations()}
             />
             {dirty ? (
               <div className="mt-4 flex items-center gap-2">
@@ -787,17 +764,6 @@ export function ScheduleNewPage({
   }
   editorRef.current = effectiveEditor;
   timeZoneRef.current = timeZone;
-  const projectId = effectiveEditor?.values.projectId ?? "";
-  const {
-    data: conversationsData,
-    error: conversationsError,
-    mutate: mutateConversations,
-  } = useSWR(
-    projectId ? ["schedule-conversations", projectId] : null,
-    () => api.conversations(projectId),
-    { shouldRetryOnError: false },
-  );
-  const conversations: ScheduleConversationOption[] = conversationsData ?? [];
   if (loadError)
     return (
       <div className="min-h-0 flex-1 overflow-auto bg-ground p-5 text-[13px]">
@@ -924,17 +890,10 @@ export function ScheduleNewPage({
             validation={editor.validation}
             timeZone={timeZone}
             projects={projects}
-            conversations={conversations}
             savedTask={null}
             locked={locked}
             now={nowOf}
             openUrl={(url) => controller.navigate(url)}
-            conversationsError={
-              conversationsError
-                ? errorMessage(conversationsError, "定期タスクを読み込めませんでした。")
-                : null
-            }
-            onRetryConversations={() => void mutateConversations()}
           />
         </div>
         <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">

@@ -19,7 +19,6 @@ import {
   type ScheduleDeliveryView,
   type ScheduleTaskView,
 } from "../../../shared/schedule/api";
-import { projectConversationsSchema } from "../../../shared/lifecycle";
 import { systemTimeZone } from "../../../shared/schedule/timing";
 import type { CreateScheduleTaskBody, PatchScheduleTaskBody } from "../../../shared/schedule/api";
 
@@ -56,8 +55,6 @@ export type ScheduleProject = {
   resolvedApiProvider?: ApiProvider | null;
   resolvedModel?: string | null;
 };
-export type ScheduleConversationOption = { id: string; title: string };
-
 export function createScheduleApi(fetcher: typeof fetch) {
   const request = async (path: string, init?: RequestInit): Promise<unknown> => {
     let response: Response;
@@ -165,17 +162,6 @@ export function createScheduleApi(fetcher: typeof fetch) {
       return agentModelsSchema.parse(
         await request(`/api/agents/${encodeURIComponent(agent)}/models${query}`),
       );
-    },
-    conversations: async (projectId: string): Promise<ScheduleConversationOption[]> => {
-      const body = projectConversationsSchema.parse(
-        await request(`/api/projects/${encodeURIComponent(projectId)}/conversations`),
-      );
-      return body.conversations
-        .filter((conversation) => conversation.closedAt === null)
-        .map((conversation) => ({
-          id: conversation.id,
-          title: conversation.title || "(題名なし)",
-        }));
     },
   };
 }

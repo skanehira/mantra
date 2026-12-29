@@ -15,7 +15,6 @@ import {
 import {
   checkTaskAgentGroup,
   deliveryIntervalMs,
-  emptyAgentGroup,
   sortTasksForList,
   validatePrompt,
   validateTitle,
@@ -39,8 +38,10 @@ import {
 } from "../domain/task";
 import {
   checkDeliveryTarget,
+  conversationChangedReason,
   conversationClosedReason,
   conversationMissingReason,
+  conversationSendMissingReason,
   conversationThreadReason,
   deliverTaskInstruction,
   projectRemovedReason,
@@ -108,6 +109,8 @@ export type ScheduleServiceRepository = DeliveryRepository & {
   dueTasks(now: number): StoredTask[];
   timerCandidate(): number | null;
   retryTargets(conversationId: string): StoredTask[];
+  tasksTargetingConversations(conversationIds: string[]): StoredTask[];
+  tasksWithMissingTargetConversation(): StoredTask[];
   taskView(task: StoredTask): ScheduleTaskView;
   transaction<T>(operation: () => T): T;
 };
@@ -129,6 +132,13 @@ const targetReasons = new Set([
   conversationMissingReason,
   conversationThreadReason,
   projectRemovedReason,
+]);
+const conversationErrorReasons = new Set([
+  conversationClosedReason,
+  conversationMissingReason,
+  conversationThreadReason,
+  conversationSendMissingReason,
+  conversationChangedReason,
 ]);
 const keyMissingReasons = new Set<string>(Object.values(apiProviderKeyMissingMessage));
 
@@ -152,37 +162,6 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
   function resolveNewTarget(
     target: ScheduleTargetInput,
   ): Result<ResolvedTarget, ScheduleServiceError> {
-    if (target.kind === "conversation") {
-      const conversation = repo.conversation(target.conversationId);
-      if (!conversation)
-        return err(
-          fail(409, "conflict", `${conversationMissingReason}。別の会話を選んでください。`, {
-            reason: "target_unavailable",
-          }),
-        );
-      if (conversation.closedAt !== null)
-        return err(
-          fail(409, "conflict", `${conversationClosedReason}。別の会話を選んでください。`, {
-            reason: "target_unavailable",
-          }),
-        );
-      if (conversation.kind !== "chat")
-        return err(
-          fail(409, "conflict", `${conversationThreadReason}。別の会話を選んでください。`, {
-            reason: "target_unavailable",
-          }),
-        );
-      const project = repo.project(conversation.projectId);
-      if (!project || project.removedAt !== null)
-        return err(
-          fail(409, "conflict", `${projectRemovedReason}。`, { reason: "target_unavailable" }),
-        );
-      return ok({
-        targetKind: "conversation",
-        targetConversationId: conversation.id,
-        targetProjectId: conversation.projectId,
-      });
-    }
     const project = repo.project(target.projectId);
     if (!project || project.removedAt !== null)
       return err(
@@ -196,19 +175,16 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
   }
 
   function sameTarget(task: StoredTask, target: ScheduleTargetInput): boolean {
-    if (target.kind !== task.targetKind) return false;
-    if (target.kind === "conversation") return target.conversationId === task.targetConversationId;
-    return target.projectId === task.targetProjectId;
+    return target.kind === task.targetKind && target.projectId === task.targetProjectId;
   }
 
   async function validateAgentGroup(input: {
-    targetKind: StoredTask["targetKind"];
     agent?: Agent | null;
     apiProvider?: ApiProvider | null;
     model?: string | null;
     savedModel: string | null;
   }): Promise<Result<TaskAgentGroup, ScheduleServiceError>> {
-    const checked = checkTaskAgentGroup(input.targetKind, {
+    const checked = checkTaskAgentGroup({
       agent: input.agent,
       apiProvider: input.apiProvider,
       model: input.model,
@@ -405,7 +381,6 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
       const target = resolveNewTarget(input.target);
       if (target.isErr()) return err(target.error);
       const group = await validateAgentGroup({
-        targetKind: target.value.targetKind,
         agent: input.agent,
         apiProvider: input.apiProvider,
         model: input.model,
@@ -456,21 +431,12 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
     const hasTarget = input.target !== undefined;
     const hasGroup =
       input.agent !== undefined || input.apiProvider !== undefined || input.model !== undefined;
-    const groupAllNull =
-      (input.agent ?? null) === null &&
-      (input.apiProvider ?? null) === null &&
-      (input.model ?? null) === null;
-    const groupIgnored =
-      hasGroup &&
-      groupAllNull &&
-      task.targetKind === "conversation" &&
-      (input.target === undefined || input.target.kind === "conversation");
     if (
       !hasTitle &&
       !hasPrompt &&
       !hasTiming &&
       !hasTarget &&
-      (!hasGroup || groupIgnored) &&
+      !hasGroup &&
       input.active === undefined
     )
       return err(fail(400, "invalid_input", "変える項目を 1 つ以上指定してください。"));
@@ -508,11 +474,7 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
       targetConversationId: task.targetConversationId,
       targetProjectId: task.targetProjectId ?? "",
     };
-    if (
-      hasTarget &&
-      input.target &&
-      (!sameTarget(task, input.target) || input.target.kind === "new_once")
-    ) {
+    if (hasTarget && input.target && !sameTarget(task, input.target)) {
       const resolved = resolveNewTarget(input.target);
       if (resolved.isErr()) return err(resolved.error);
       newTarget = resolved.value;
@@ -524,9 +486,8 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
       apiProvider: task.apiProvider,
       model: task.model,
     };
-    if (hasGroup && !(groupIgnored || (groupAllNull && resultingTargetKind === "conversation"))) {
+    if (hasGroup) {
       const checked = await validateAgentGroup({
-        targetKind: resultingTargetKind,
         agent: input.agent,
         apiProvider: input.apiProvider,
         model: input.model,
@@ -534,11 +495,6 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
       });
       if (checked.isErr()) return err(checked.error);
       newGroup = checked.value;
-    } else if (
-      targetChanged &&
-      (resultingTargetKind === "conversation" || task.targetKind === "conversation")
-    ) {
-      newGroup = { ...emptyAgentGroup };
     }
     const groupChanged =
       newGroup.agent !== task.agent ||
@@ -799,6 +755,53 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
     });
   }
 
+  function writeDetach(find: () => StoredTask[]): StoredTask[] {
+    const now = clock.now();
+    const changed: StoredTask[] = [];
+    repo.transaction(() => {
+      for (const listed of find()) {
+        const task = repo.get(listed.id);
+        if (!task || task.targetKind !== "new_once" || task.targetConversationId === null) continue;
+        const updated: StoredTask = {
+          ...task,
+          targetConversationId: null,
+          lastError:
+            task.lastError !== null && conversationErrorReasons.has(task.lastError)
+              ? null
+              : task.lastError,
+          revision: task.revision + 1,
+          updatedAt: now,
+        };
+        repo.update(updated);
+        changed.push(updated);
+      }
+    });
+    if (changed.length > 0) notify();
+    return changed;
+  }
+
+  async function retryDetached(changed: StoredTask[]): Promise<void> {
+    const now = clock.now();
+    const due = changed
+      .filter(
+        (task) => task.status === "active" && task.nextRunAt !== null && task.nextRunAt <= now,
+      )
+      .sort(
+        (a, b) =>
+          (a.nextRunAt ?? Number.MAX_SAFE_INTEGER) - (b.nextRunAt ?? Number.MAX_SAFE_INTEGER) ||
+          a.id.localeCompare(b.id),
+      );
+    for (const task of due) await deliverDue(task.id, task.nextRunAt);
+  }
+
+  async function detachConversations(conversationIds: string[]): Promise<void> {
+    await enqueue(async () => {
+      const changed = writeDetach(() => repo.tasksTargetingConversations(conversationIds));
+      await retryDetached(changed);
+      scheduleTimer();
+    });
+  }
+
   function listTasks(options: { active?: boolean; limit: number; offset: number }): StoredTask[] {
     const sorted = sortTasksForList(repo.list()).filter((task) =>
       options.active === undefined
@@ -820,10 +823,8 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
 
   function resolveToolTarget(
     target: ScheduleToolTarget,
-    context: { conversationId: string; projectId: string },
+    context: { projectId: string },
   ): ScheduleTargetInput {
-    if (target.kind === "this_conversation")
-      return { kind: "conversation", conversationId: context.conversationId };
     return { kind: target.kind, projectId: context.projectId };
   }
 
@@ -836,6 +837,7 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
     removeTask,
     clearEnded,
     retryForConversation,
+    detachConversations,
     listTasks,
     totalTasks,
     resolveToolTarget,
@@ -843,6 +845,7 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
       stopped = false;
       await enqueue(async () => {
         try {
+          writeDetach(() => repo.tasksWithMissingTargetConversation());
           await processDue();
         } catch (error) {
           deps.log("定期タスクの起動時の処理に失敗しました。", error);

@@ -142,7 +142,7 @@ it("開発の入口からもストックを保存・配信でき、スレッド�
       "INSERT INTO conversations (id,project_id,kind,cwd,run_state,closed_at) VALUES ('closed-chat','p','chat',?,'idle',1)",
     ).run(home);
     db.prepare(
-      "INSERT INTO scheduled_tasks (id,title,prompt,timing,target_kind,target_conversation_id,target_project_id,status,next_run_at,revision,last_error,history_pruned,created_at,updated_at) VALUES ('t-retry','確認','状態を見て','{\"kind\":\"daily\",\"time\":\"09:00\"}','conversation','closed-chat','p','active',0,2,'配達先の会話が閉じています',0,100,100)",
+      "INSERT INTO scheduled_tasks (id,title,prompt,timing,target_kind,target_conversation_id,target_project_id,status,next_run_at,revision,last_error,history_pruned,created_at,updated_at) VALUES ('t-retry','確認','状態を見て','{\"kind\":\"daily\",\"time\":\"09:00\"}','new_once','closed-chat','p','active',0,2,'配達先の会話が閉じています',0,100,100)",
     ).run();
     const reopened = await request("/api/conversations/closed-chat/messages", {
       text: "続き",

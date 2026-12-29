@@ -3,6 +3,7 @@ import {
   scheduleClearEndedIpcSchema,
   scheduleCreateIpcSchema,
   scheduleDeleteIpcSchema,
+  scheduleDetachIpcSchema,
   scheduleEditIpcSchema,
   scheduleRetryIpcSchema,
   scheduleRunIpcSchema,
@@ -53,7 +54,11 @@ export function createScheduleIpcRoutes(deps: { service: ScheduleService }): Hon
     const parsed = scheduleEditIpcSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success)
       return c.json(
-        invalid(parsed.error.issues[0]?.message ?? "変える項目を 1 つ以上指定してください。"),
+        invalid(
+          parsed.error.issues.some((issue) => issue.path[0] === "target")
+            ? "配達先は new_once か new のどちらかにしてください。"
+            : (parsed.error.issues[0]?.message ?? "変える項目を 1 つ以上指定してください。"),
+        ),
         400,
       );
     const result = await service.editTask(c.req.param("id"), {
@@ -95,6 +100,12 @@ export function createScheduleIpcRoutes(deps: { service: ScheduleService }): Hon
     const parsed = scheduleRetryIpcSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json(invalid(), 400);
     await service.retryForConversation(parsed.data.conversation_id);
+    return c.json({});
+  });
+  app.post("/schedule/detach", async (c) => {
+    const parsed = scheduleDetachIpcSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json(invalid(), 400);
+    await service.detachConversations(parsed.data.conversation_ids);
     return c.json({});
   });
   return app;

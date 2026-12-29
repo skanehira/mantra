@@ -16,11 +16,7 @@ import {
 } from "../../../shared/agent";
 import type { ScheduleTaskView } from "../../../shared/schedule/api";
 import { cloudAvailable, providerNotices } from "../../components/settings/project-setting-values";
-import type {
-  ScheduleApi,
-  ScheduleConversationOption,
-  ScheduleProject,
-} from "../../lib/schedule/api";
+import type { ScheduleApi, ScheduleProject } from "../../lib/schedule/api";
 import {
   changeAgent,
   changeApiProvider,
@@ -54,7 +50,6 @@ export function isEditableKeyTarget(event: { target: EventTarget | null }): bool
 }
 
 export const targetKindLabels: Record<EditorValues["targetKind"], string> = {
-  conversation: "既存の会話",
   new_once: "最初の実行で会話を作り、使い回す",
   new: "実行のたびに新しい会話を作る",
 };
@@ -217,8 +212,7 @@ function useScheduleAgentFields({
   onChange: (values: EditorValues) => void;
   project: ScheduleProject | undefined;
 }) {
-  const needsGroup = values.targetKind !== "conversation";
-  const needsAvailability = needsGroup && values.agent === "claude";
+  const needsAvailability = values.agent === "claude";
   const pendingAuto = useRef<ApiProvider | null>(null);
   const {
     data: availability,
@@ -251,7 +245,7 @@ function useScheduleAgentFields({
     values.agent === "claude" &&
     values.apiProvider !== "ollama-cloud" &&
     values.apiProvider !== "fireworks";
-  const needsProviderModels = needsGroup && values.agent !== "" && !usesBaseModels;
+  const needsProviderModels = values.agent !== "" && !usesBaseModels;
   const { data: providerModels, error: providerModelsError } = useSWR(
     needsProviderModels ? ["schedule-models", values.agent, providerQuery ?? ""] : null,
     () => api.models(values.agent as Agent, providerQuery),
@@ -321,16 +315,13 @@ export function ScheduleEditor({
   validation,
   timeZone,
   projects,
-  conversations,
   savedTask,
   locked,
   now,
   openUrl,
   phone = false,
   projectsError = null,
-  conversationsError = null,
   onRetryProjects,
-  onRetryConversations,
 }: {
   api: ScheduleApi;
   values: EditorValues;
@@ -338,16 +329,13 @@ export function ScheduleEditor({
   validation: string | null;
   timeZone: string;
   projects: ScheduleProject[];
-  conversations: ScheduleConversationOption[];
   savedTask: ScheduleTaskView | null;
   locked: boolean;
   now: () => number;
   openUrl?: (url: string) => void;
   phone?: boolean;
   projectsError?: string | null;
-  conversationsError?: string | null;
   onRetryProjects?: () => void;
-  onRetryConversations?: () => void;
 }) {
   const input = phone ? phoneInputClass : inputClass;
   const textarea = phone ? phoneTextareaClass : textareaClass;
@@ -382,22 +370,6 @@ export function ScheduleEditor({
     );
   }
   const targetStatus = (() => {
-    if (values.targetKind === "conversation") {
-      const savedMatches =
-        savedTask?.target.kind === "conversation" &&
-        savedTask.target.conversationId === values.conversationId;
-      if (savedMatches && savedTask) {
-        const title = savedTask.target.conversationTitle;
-        const status = !savedTask.target.conversationExists
-          ? "見つかりません"
-          : savedTask.target.conversationClosed
-            ? "閉じています"
-            : "開いています";
-        return title ? `会話「${title}」は${status}` : `配達先の会話は${status}`;
-      }
-      const selected = conversations.find((entry) => entry.id === values.conversationId);
-      return selected ? `会話「${selected.title}」は開いています` : null;
-    }
     if (values.targetKind === "new_once") {
       const savedMatches =
         savedTask?.target.kind === "new_once" && savedTask.target.projectId === values.projectId;
@@ -474,16 +446,9 @@ export function ScheduleEditor({
             value={values.targetKind}
             disabled={!hasProjects || locked}
             onChange={(event) =>
-              onChange(
-                changeTargetKind(
-                  values,
-                  event.target.value as EditorValues["targetKind"],
-                  conversations,
-                ),
-              )
+              onChange(changeTargetKind(values, event.target.value as EditorValues["targetKind"]))
             }
           >
-            <option value="conversation">{targetKindLabels.conversation}</option>
             <option value="new_once">{targetKindLabels.new_once}</option>
             <option value="new">{targetKindLabels.new}</option>
           </select>
@@ -496,14 +461,7 @@ export function ScheduleEditor({
             aria-label="プロジェクト"
             value={values.projectId}
             disabled={!hasProjects || locked}
-            onChange={(event) => {
-              const projectId = event.target.value;
-              onChange({
-                ...values,
-                projectId,
-                conversationId: values.targetKind === "conversation" ? "" : values.conversationId,
-              });
-            }}
+            onChange={(event) => set({ projectId: event.target.value })}
           >
             {hasProjects ? null : <option value="">プロジェクトがありません</option>}
             {projects.map((entry) => (
@@ -521,150 +479,106 @@ export function ScheduleEditor({
           </span>
         )}
       </Field>
-      {values.targetKind === "conversation" ? (
-        <Field label="会話">
-          <SelectBox>
-            <select
-              className={selectClassFor(phone)}
-              aria-label="会話"
-              value={values.conversationId}
-              disabled={!hasProjects || locked}
-              onChange={(event) => set({ conversationId: event.target.value })}
-            >
-              <option value="">会話を選んでください</option>
-              {savedTask?.target.kind === "conversation" &&
-              savedTask.target.conversationId &&
-              !conversations.some((entry) => entry.id === savedTask.target.conversationId) ? (
-                <option value={savedTask.target.conversationId}>
-                  {savedTask.target.conversationTitle ?? "会話が見つかりません"}
-                </option>
-              ) : null}
-              {conversations.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.title}
-                </option>
-              ))}
-            </select>
-          </SelectBox>
-          {conversationsError ? (
-            <LoadErrorNotice
-              message={conversationsError}
-              onRetry={onRetryConversations}
-              phone={phone}
-            />
-          ) : null}
-        </Field>
-      ) : null}
-      {values.targetKind !== "conversation" ? (
-        <>
-          <Field
-            label="エージェント"
-            hint={
-              values.agent === "" && resolvedLabel ? (
-                <span className="block text-[12px] text-muted">{resolvedLabel}</span>
-              ) : null
+      <Field
+        label="エージェント"
+        hint={
+          values.agent === "" && resolvedLabel ? (
+            <span className="block text-[12px] text-muted">{resolvedLabel}</span>
+          ) : null
+        }
+      >
+        <SelectBox>
+          <select
+            className={selectClassFor(phone)}
+            aria-label="エージェント"
+            value={values.agent}
+            disabled={locked}
+            onChange={(event) =>
+              agentFields.selectAgent(event.target.value as EditorValues["agent"])
             }
           >
-            <SelectBox>
-              <select
-                className={selectClassFor(phone)}
-                aria-label="エージェント"
-                value={values.agent}
-                disabled={locked}
-                onChange={(event) =>
-                  agentFields.selectAgent(event.target.value as EditorValues["agent"])
-                }
-              >
-                <option value="">プロジェクトの設定に従う</option>
-                <option value="claude">Claude Code</option>
-                <option value="codex">Codex</option>
-              </select>
-            </SelectBox>
-          </Field>
-          <Field label="API プロバイダー">
-            <SelectBox>
-              <select
-                className={selectClassFor(phone)}
-                aria-label="API プロバイダー"
-                value={values.agent === "claude" ? values.apiProvider : ""}
-                disabled={locked || values.agent !== "claude"}
-                onChange={(event) =>
-                  agentFields.selectApiProvider(event.target.value as ApiProvider)
-                }
-              >
-                {values.agent === "claude" ? (
-                  <>
-                    <option value="default">{apiProviderNames.default}</option>
-                    <option
-                      value="ollama-cloud"
-                      disabled={
-                        !cloudAvailable(agentFields.availability?.apiProviders, "ollama-cloud")
-                      }
-                    >
-                      {apiProviderNames["ollama-cloud"]}
-                    </option>
-                    <option
-                      value="fireworks"
-                      disabled={
-                        !cloudAvailable(agentFields.availability?.apiProviders, "fireworks")
-                      }
-                    >
-                      {apiProviderNames.fireworks}
-                    </option>
-                  </>
-                ) : values.agent === "codex" ? (
-                  <option value="">OpenAI</option>
-                ) : (
-                  <option value="">プロジェクトの設定に従う</option>
-                )}
-              </select>
-            </SelectBox>
+            <option value="">プロジェクトの設定に従う</option>
+            <option value="claude">Claude Code</option>
+            <option value="codex">Codex</option>
+          </select>
+        </SelectBox>
+      </Field>
+      <Field label="API プロバイダー">
+        <SelectBox>
+          <select
+            className={selectClassFor(phone)}
+            aria-label="API プロバイダー"
+            value={values.agent === "claude" ? values.apiProvider : ""}
+            disabled={locked || values.agent !== "claude"}
+            onChange={(event) => agentFields.selectApiProvider(event.target.value as ApiProvider)}
+          >
             {values.agent === "claude" ? (
-              agentFields.availabilityError ? (
-                <span className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-wait">
-                  <span role="alert">接続先の利用可否を確認できませんでした。</span>
-                  <button
-                    type="button"
-                    className={`rounded border border-line bg-surface px-2 text-ink ${
-                      phone ? "h-11 text-[14px]" : "h-7"
-                    }`}
-                    onClick={agentFields.retryAvailability}
-                  >
-                    再読み込み
-                  </button>
-                </span>
-              ) : agentFields.availability === undefined ? (
-                <span role="status" className="mt-1 block text-[12px] text-muted">
-                  接続先の利用可否を確認しています…
-                </span>
-              ) : (
-                providerNotices(agentFields.availability.apiProviders, false).map((notice) => (
-                  <span key={notice} role="status" className="mt-1 block text-[12px] text-wait">
-                    {notice}
-                  </span>
-                ))
-              )
-            ) : null}
-          </Field>
-          <Field label="モデル" hint={modelHints.length ? <>{modelHints}</> : undefined}>
-            <SelectBox>
-              <select
-                className={selectClassFor(phone)}
-                aria-label="モデル"
-                value={values.model}
-                disabled={locked || values.agent === ""}
-                onChange={(event) => onChange(changeModel(values, event.target.value))}
+              <>
+                <option value="default">{apiProviderNames.default}</option>
+                <option
+                  value="ollama-cloud"
+                  disabled={!cloudAvailable(agentFields.availability?.apiProviders, "ollama-cloud")}
+                >
+                  {apiProviderNames["ollama-cloud"]}
+                </option>
+                <option
+                  value="fireworks"
+                  disabled={!cloudAvailable(agentFields.availability?.apiProviders, "fireworks")}
+                >
+                  {apiProviderNames.fireworks}
+                </option>
+              </>
+            ) : values.agent === "codex" ? (
+              <option value="">OpenAI</option>
+            ) : (
+              <option value="">プロジェクトの設定に従う</option>
+            )}
+          </select>
+        </SelectBox>
+        {values.agent === "claude" ? (
+          agentFields.availabilityError ? (
+            <span className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-wait">
+              <span role="alert">接続先の利用可否を確認できませんでした。</span>
+              <button
+                type="button"
+                className={`rounded border border-line bg-surface px-2 text-ink ${
+                  phone ? "h-11 text-[14px]" : "h-7"
+                }`}
+                onClick={agentFields.retryAvailability}
               >
-                {modelOptions.map((option) => (
-                  <option key={option.value} value={option.value} disabled={option.disabled}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </SelectBox>
-          </Field>
-        </>
-      ) : null}
+                再読み込み
+              </button>
+            </span>
+          ) : agentFields.availability === undefined ? (
+            <span role="status" className="mt-1 block text-[12px] text-muted">
+              接続先の利用可否を確認しています…
+            </span>
+          ) : (
+            providerNotices(agentFields.availability.apiProviders, false).map((notice) => (
+              <span key={notice} role="status" className="mt-1 block text-[12px] text-wait">
+                {notice}
+              </span>
+            ))
+          )
+        ) : null}
+      </Field>
+      <Field label="モデル" hint={modelHints.length ? <>{modelHints}</> : undefined}>
+        <SelectBox>
+          <select
+            className={selectClassFor(phone)}
+            aria-label="モデル"
+            value={values.model}
+            disabled={locked || values.agent === ""}
+            onChange={(event) => onChange(changeModel(values, event.target.value))}
+          >
+            {modelOptions.map((option) => (
+              <option key={option.value} value={option.value} disabled={option.disabled}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </SelectBox>
+      </Field>
       <Field label="実行時刻" hint={`時刻は Mac のタイムゾーン (${timeZone}) で解釈します。`}>
         <div className="flex flex-wrap items-end gap-2">
           <SelectBox className="w-[11rem]">

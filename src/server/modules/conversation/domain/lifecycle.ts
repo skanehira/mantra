@@ -93,6 +93,7 @@ export interface LifecycleDependencies {
   removeImages(id: string): Promise<void>;
   changed(projectId: string, conversationIds: string[], parentId?: string): void;
   conversationChanged(conversationIds: string[]): void;
+  scheduleDetach(conversationIds: string[]): void;
   mergeChanged?(conversationIds: string[]): void;
   mergeCleanup?: MergeCleanupPort;
   logWithdrawalFailure(id: string, error: unknown): void;

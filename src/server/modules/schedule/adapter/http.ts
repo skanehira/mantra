@@ -73,7 +73,11 @@ export function createScheduleRoutes(deps: ScheduleServerDependencies) {
     const parsed = patchScheduleTaskBodySchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success)
       return c.json(
-        invalid(parsed.error.issues[0]?.message ?? "変える項目を 1 つ以上指定してください。"),
+        invalid(
+          parsed.error.issues.some((issue) => issue.path[0] === "target")
+            ? "配達先は new_once か new のどちらかにしてください。"
+            : (parsed.error.issues[0]?.message ?? "変える項目を 1 つ以上指定してください。"),
+        ),
         400,
       );
     return forward(

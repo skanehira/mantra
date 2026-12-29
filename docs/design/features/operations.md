@@ -412,6 +412,7 @@ sequenceDiagram
 - 削除の対象と、会話とスレッドをまとめて扱う決まりは `features/storage.md`「過去の会話の削除の対象」に従う
 - 消す前に、消す会話を対象とする通知の ID を読む。消すときは、会話の行 (子の表は外部キーの `ON DELETE CASCADE` で消える)、その会話を対象とする通知、ストックの `thread_conversation_id`、`cli_session_imports` の対応 (状態を `detached` にする)、閉じる・利用枠切れの記録 (`settings`) を消す。ほかの会話から参照されなくなった `image_blobs` の行も同じトランザクションで消す。worktree とブランチは消さない
 - トランザクションを確定したらすぐに、ランナーは `conversations_deleted` の知らせを出す (`features/runtime.md`「ランナーからの知らせ」)。画面のサーバーは、知らせの `notifications` の ID をそのまま使って push を取り下げ、`notification_dismissed` を配信し、配信の `inbox` に消した会話の ID とプロジェクトの ID の `changed` を送る。通知の行はもう消えているので、行を引き直さない
+- 知らせを出したあと、消した会話の ID を定期タスクの列に渡し、その会話を配達先にしていたタスクの紐付けを解除する (`features/scheduled-tasks.md`「会話の削除による紐付けの解除」)
 - 知らせを出したあと、SQLite の空き領域を片付ける。`auto_vacuum` が増分でなければ `PRAGMA auto_vacuum = INCREMENTAL` を設定して `VACUUM` し、増分なら `PRAGMA incremental_vacuum` を流す。最後に `PRAGMA wal_checkpoint(TRUNCATE)` を試す
 - 結果はランナーのログに出す。失敗しても、次の 03:30 まで取り直さない
 

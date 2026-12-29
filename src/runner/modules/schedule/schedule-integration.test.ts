@@ -1,7 +1,9 @@
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { eq } from "drizzle-orm";
+import { err } from "neverthrow";
 import { startRunnerApp } from "../../app";
 import {
   createTempHome,
@@ -31,6 +33,7 @@ import { testEnvironment } from "../../../test/directories";
 import { FakeGit } from "../../../test/fake-git";
 import { ManualClock } from "../../../test/manual-clock";
 import { registeredCommands } from "../../../test/registered-commands";
+import { cleanupConsumedConversations } from "../conversation/adapter/cleanup-conversations";
 import { deliveriesToPrune, type RetentionLimits } from "./domain/retention";
 
 const TZ = "Asia/Tokyo";
@@ -181,7 +184,7 @@ async function scheduleFixture(
       title: input.title ?? "デプロイの確認",
       prompt: input.prompt ?? "状態を確認してください。",
       timing: input.timing ?? { kind: "daily", time: "09:00" },
-      target: input.target ?? { kind: "conversation", conversationId: "c1" },
+      target: input.target ?? { kind: "new_once", projectId: "p" },
       ...(input.agent === undefined ? {} : { agent: input.agent }),
       ...(input.apiProvider === undefined ? {} : { apiProvider: input.apiProvider }),
       ...(input.model === undefined ? {} : { model: input.model }),
@@ -282,9 +285,8 @@ async function scheduleFixture(
 }
 
 describe("定期タスクの配達", () => {
-  it("時刻になると既存の会話に定期タスクの指示が届き、記録とタスクの値が進む", async () => {
+  it("時刻になると新しい会話に定期タスクの指示が届き、記録とタスクの値が進む", async () => {
     const f = await scheduleFixture();
-    f.seedConversation("c1", { title: "デプロイの確認" });
     const task = await f.createTask({});
     expect(task).toMatchObject({
       title: "デプロイの確認",
@@ -295,30 +297,32 @@ describe("定期タスクの配達", () => {
     await f.clock.advance(60 * 60 * 1000);
     await f.settle();
     const updated = f.taskRow(task.id);
+    const conversationId = updated.targetConversationId!;
+    expect(conversationId).toBeTruthy();
     expect(updated).toMatchObject({
       status: "active",
       revision: 2,
       lastDeliveredAt: Date.parse("2026-12-27T09:00:00+09:00"),
       lastOccurrenceAt: Date.parse("2026-12-27T09:00:00+09:00"),
-      lastDeliveryConversationId: "c1",
+      lastDeliveryConversationId: conversationId,
       lastError: null,
       nextRunAt: Date.parse("2026-12-28T09:00:00+09:00"),
     });
     const deliveries = f.deliveryRows(task.id);
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0]).toMatchObject({
-      conversationId: "c1",
+      conversationId,
       occurrenceAt: Date.parse("2026-12-27T09:00:00+09:00"),
       deliveredAt: Date.parse("2026-12-27T09:00:00+09:00"),
       prompt: "状態を確認してください。",
     });
-    const event = f.db.select().from(conversations).where(eq(conversations.id, "c1")).get()!;
+    const event = f.db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .get()!;
     expect(event.lastSeq).toBe(1);
-    const rows = f.opened.sqlite
-      .prepare(
-        "SELECT type, payload FROM conversation_events WHERE conversation_id = 'c1' ORDER BY seq",
-      )
-      .all() as { type: string; payload: string }[];
+    const rows = f.events(conversationId);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.type).toBe("user_message");
     expect(JSON.parse(rows[0]!.payload)).toMatchObject({
@@ -406,12 +410,22 @@ async function eventually(predicate: () => boolean, attempts = 500): Promise<voi
 describe("既存の会話への配達と預かり", () => {
   it("作業中の会話には預けられ、番が終わってから開発者の指示と分けて別の定期タスクの発言として届く", async () => {
     const f = await scheduleFixture({
-      rules: [{ match: "^作業して", steps: [{ shell: "wait" }, { end: "success" }] }],
+      rules: [
+        { match: "^定期タスク「", steps: [{ end: "success" }] },
+        { match: "^作業して", steps: [{ shell: "wait" }, { end: "success" }] },
+      ],
       fallback: [{ hold: true }],
     });
-    f.seedConversation("c1", { title: "デプロイの確認" });
     const task = await f.createTask({});
-    const sent = await f.call("POST", "/conversations/c1/messages", {
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    const conversationId = f.taskRow(task.id).targetConversationId!;
+    await eventually(
+      () =>
+        f.db.select().from(conversations).where(eq(conversations.id, conversationId)).get()
+          ?.runState === "idle",
+    );
+    const sent = await f.call("POST", `/conversations/${conversationId}/messages`, {
       text: "作業して",
       images: [],
       interrupt: false,
@@ -419,104 +433,139 @@ describe("既存の会話への配達と預かり", () => {
       origin: "developer",
     });
     expect(sent.status).toBe(200);
-    await eventually(() => f.taskRow(task.id).status === "active");
-    await f.clock.advance(60 * 60 * 1000);
+    await eventually(
+      () =>
+        f.db.select().from(conversations).where(eq(conversations.id, conversationId)).get()
+          ?.runState === "working",
+    );
+    await f.clock.advance(24 * 60 * 60 * 1000);
     await f.settle();
-    expect(f.deliveryRows(task.id)).toHaveLength(1);
-    const queued = f.queueRows("c1");
+    expect(f.deliveryRows(task.id)).toHaveLength(2);
+    const queued = f.queueRows(conversationId);
     expect(queued).toHaveLength(1);
     expect(queued[0]).toMatchObject({ origin: "schedule" });
     expect(JSON.parse(queued[0]!.deliveryContext!)).toEqual({
       schedule: {
         task_id: task.id,
         title: "デプロイの確認",
-        occurrence_at: Date.parse("2026-12-27T09:00:00+09:00"),
+        occurrence_at: Date.parse("2026-12-28T09:00:00+09:00"),
       },
     });
     expect(
       f
-        .events("c1")
+        .events(conversationId)
         .filter((event) => event.type === "user_message")
         .map((event) => JSON.parse(event.payload) as { origin?: string }),
-    ).toEqual([expect.objectContaining({ origin: "developer" })]);
+    ).toEqual([
+      expect.objectContaining({ origin: "schedule" }),
+      expect.objectContaining({ origin: "developer" }),
+    ]);
     f.release("wait");
-    await eventually(() =>
-      f.events("c1").some((event) => {
-        if (event.type !== "user_message") return false;
-        const payload = JSON.parse(event.payload) as { origin?: string };
-        return payload.origin === "schedule";
-      }),
+    await eventually(
+      () =>
+        f
+          .events(conversationId)
+          .filter(
+            (event) =>
+              event.type === "user_message" &&
+              (JSON.parse(event.payload) as { origin?: string }).origin === "schedule",
+          ).length === 2,
     );
     const messages = f
-      .events("c1")
+      .events(conversationId)
       .filter((event) => event.type === "user_message")
       .map((event) => JSON.parse(event.payload) as Record<string, unknown>);
-    expect(messages).toHaveLength(2);
-    expect(messages[0]).toMatchObject({ text: "作業して", origin: "developer" });
-    expect(messages[1]).toMatchObject({
+    expect(messages).toHaveLength(3);
+    expect(messages[0]).toMatchObject({
       origin: "schedule",
-      text: `定期タスク「デプロイの確認」(id: ${task.id}) から届いた指示です。次の指示を実行してください。\n\n状態を確認してください。`,
       schedule: {
         task_id: task.id,
         title: "デプロイの確認",
         occurrence_at: Date.parse("2026-12-27T09:00:00+09:00"),
       },
     });
-    expect(f.queueRows("c1")).toHaveLength(0);
+    expect(messages[1]).toMatchObject({ text: "作業して", origin: "developer" });
+    expect(messages[2]).toMatchObject({
+      origin: "schedule",
+      text: `定期タスク「デプロイの確認」(id: ${task.id}) から届いた指示です。次の指示を実行してください。\n\n状態を確認してください。`,
+      schedule: {
+        task_id: task.id,
+        title: "デプロイの確認",
+        occurrence_at: Date.parse("2026-12-28T09:00:00+09:00"),
+      },
+    });
+    expect(f.queueRows(conversationId)).toHaveLength(0);
   });
 });
 
 describe("配達できないときと再試行", () => {
   it("閉じた会話には配達せず理由を残し、タイマーがすぐに何度も起きず、開き直すと配達される", async () => {
     const f = await scheduleFixture();
-    f.seedConversation("c1", { title: "デプロイの確認" });
     const task = await f.createTask({});
-    f.db.update(conversations).set({ closedAt: T0 }).where(eq(conversations.id, "c1")).run();
     await f.clock.advance(60 * 60 * 1000);
     await f.settle();
-    expect(f.deliveryRows(task.id)).toHaveLength(0);
-    expect(f.taskRow(task.id)).toMatchObject({
-      status: "active",
-      revision: 2,
-      lastError: "配達先の会話が閉じています",
-      nextRunAt: Date.parse("2026-12-27T09:00:00+09:00"),
-    });
-    await f.clock.advance(2 * 60 * 60 * 1000);
-    await f.settle();
-    expect(f.taskRow(task.id).revision).toBe(2);
-    f.db.update(conversations).set({ closedAt: null }).where(eq(conversations.id, "c1")).run();
-    const retried = await f.call("POST", "/schedule/retry", { conversation_id: "c1" });
-    expect(retried.status).toBe(200);
+    const conversationId = f.taskRow(task.id).targetConversationId!;
+    f.db
+      .update(conversations)
+      .set({ closedAt: T0 })
+      .where(eq(conversations.id, conversationId))
+      .run();
+    await f.clock.advance(24 * 60 * 60 * 1000);
     await f.settle();
     expect(f.deliveryRows(task.id)).toHaveLength(1);
     expect(f.taskRow(task.id)).toMatchObject({
-      lastError: null,
+      status: "active",
       revision: 3,
-      lastDeliveryConversationId: "c1",
+      lastError: "配達先の会話が閉じています",
+      nextRunAt: Date.parse("2026-12-28T09:00:00+09:00"),
+    });
+    await f.clock.advance(2 * 60 * 60 * 1000);
+    await f.settle();
+    expect(f.taskRow(task.id).revision).toBe(3);
+    f.db
+      .update(conversations)
+      .set({ closedAt: null })
+      .where(eq(conversations.id, conversationId))
+      .run();
+    const retried = await f.call("POST", "/schedule/retry", { conversation_id: conversationId });
+    expect(retried.status).toBe(200);
+    await f.settle();
+    expect(f.deliveryRows(task.id)).toHaveLength(2);
+    expect(f.taskRow(task.id)).toMatchObject({
+      lastError: null,
+      revision: 4,
+      lastDeliveryConversationId: conversationId,
     });
   });
 
-  it("削除された会話には配達せず理由を残し、タスクを編集して保存すると再試行する", async () => {
+  it("削除された会話には配達せず理由を残し、配達先を変えて保存すると新しい会話を作って再試行する", async () => {
     const f = await scheduleFixture();
-    f.seedConversation("c1", { title: "デプロイの確認" });
     const task = await f.createTask({});
-    f.db.delete(conversations).where(eq(conversations.id, "c1")).run();
     await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    const conversationId = f.taskRow(task.id).targetConversationId!;
+    f.db.delete(conversations).where(eq(conversations.id, conversationId)).run();
+    await f.clock.advance(24 * 60 * 60 * 1000);
     await f.settle();
     expect(f.taskRow(task.id)).toMatchObject({
       status: "active",
       lastError: "配達先の会話が見つかりません",
     });
-    f.seedConversation("c1", { title: "デプロイの確認" });
+    expect(f.deliveryRows(task.id)).toHaveLength(1);
     const edited = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
       expected_revision: f.taskRow(task.id).revision,
-      title: "デプロイの確認 2",
+      target: { kind: "new", projectId: "p" },
     });
     expect(edited.status).toBe(200);
     await f.settle();
-    await eventually(() => f.deliveryRows(task.id).length === 1);
-    expect(f.taskRow(task.id).lastError).toBeNull();
-    expect(f.events("c1").some((event) => event.type === "user_message")).toBe(true);
+    await eventually(() => f.deliveryRows(task.id).length === 2);
+    expect(f.taskRow(task.id)).toMatchObject({
+      targetKind: "new",
+      targetConversationId: null,
+      lastError: null,
+      lastDeliveryConversationId: f.deliveryRows(task.id)[1]!.conversationId,
+    });
+    expect(f.deliveryRows(task.id)[1]!.conversationId).not.toBe(conversationId);
   });
 
   it("登録を解除したプロジェクトには配達せず、一時停止して再開すると再試行する", async () => {
@@ -555,18 +604,31 @@ describe("配達できないときと再試行", () => {
 
   it("配達先が使えるようになったあとに今すぐ実行すると配達される", async () => {
     const f = await scheduleFixture();
-    f.seedConversation("c1", { title: "デプロイの確認" });
     const task = await f.createTask({});
-    f.db.update(conversations).set({ closedAt: T0 }).where(eq(conversations.id, "c1")).run();
     await f.clock.advance(60 * 60 * 1000);
     await f.settle();
+    const conversationId = f.taskRow(task.id).targetConversationId!;
+    f.db
+      .update(conversations)
+      .set({ closedAt: T0 })
+      .where(eq(conversations.id, conversationId))
+      .run();
+    await f.clock.advance(24 * 60 * 60 * 1000);
+    await f.settle();
     expect(f.taskRow(task.id).lastError).toBe("配達先の会話が閉じています");
-    f.db.update(conversations).set({ closedAt: null }).where(eq(conversations.id, "c1")).run();
+    f.db
+      .update(conversations)
+      .set({ closedAt: null })
+      .where(eq(conversations.id, conversationId))
+      .run();
     const run = await f.call("POST", `/schedule/tasks/${task.id}/run`, {
       expected_revision: f.taskRow(task.id).revision,
     });
     expect(run.status).toBe(200);
-    expect(run.body).toMatchObject({ conversationId: "c1", conversationTitle: "デプロイの確認" });
+    expect(run.body).toMatchObject({
+      conversationId,
+      conversationTitle: "デプロイの確認",
+    });
     expect(f.taskRow(task.id).lastError).toBeNull();
   });
 
@@ -706,16 +768,18 @@ describe("配達の間隔と状態の操作", () => {
 
   it("1 回のタスクは時刻の配達で終了し、今すぐ実行はでき、時刻を変えると有効に戻る", async () => {
     const f = await scheduleFixture();
-    f.seedConversation("c1", { title: "デプロイの確認" });
     const task = await f.createTask({
       timing: { kind: "once", at: "2026-12-27T09:00:00+09:00" },
     });
     await f.clock.advance(60 * 60 * 1000);
     await f.settle();
-    expect(f.taskRow(task.id)).toMatchObject({
+    const first = f.taskRow(task.id);
+    const conversationId = first.targetConversationId!;
+    expect(conversationId).toBeTruthy();
+    expect(first).toMatchObject({
       status: "ended",
       nextRunAt: null,
-      lastDeliveryConversationId: "c1",
+      lastDeliveryConversationId: conversationId,
     });
     await f.clock.advance(24 * 60 * 60 * 1000);
     await f.settle();
@@ -737,6 +801,7 @@ describe("配達の間隔と状態の操作", () => {
     expect(run.status).toBe(200);
     expect(f.taskRow(task.id).status).toBe("ended");
     expect(f.deliveryRows(task.id)).toHaveLength(2);
+    expect(f.deliveryRows(task.id)[1]!.conversationId).toBe(conversationId);
     const changed = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
       expected_revision: f.taskRow(task.id).revision,
       timing: { kind: "daily", time: "10:00" },
@@ -750,7 +815,6 @@ describe("配達の間隔と状態の操作", () => {
 
   it("今すぐ実行では状態を変えず、次の回が 60 秒以内に来るときだけ 60 秒後にずらす", async () => {
     const f = await scheduleFixture();
-    f.seedConversation("c1", { title: "デプロイの確認" });
     const task = await f.createTask({
       timing: { kind: "once", at: "2026-12-27T09:00:00+09:00" },
     });
@@ -758,12 +822,14 @@ describe("配達の間隔と状態の操作", () => {
       expected_revision: 1,
     });
     expect(run.status).toBe(200);
-    expect(f.taskRow(task.id)).toMatchObject({
+    const row = f.taskRow(task.id);
+    expect(row).toMatchObject({
       status: "active",
       lastDeliveredAt: T0,
       lastOccurrenceAt: T0,
-      lastDeliveryConversationId: "c1",
     });
+    expect(row.targetConversationId).toBeTruthy();
+    expect(row.lastDeliveryConversationId).toBe(row.targetConversationId);
     expect(f.deliveryRows(task.id)[0]!.occurrenceAt).toBe(T0);
   });
 
@@ -798,30 +864,37 @@ describe("配達の間隔と状態の操作", () => {
 
   it("配達先を変えていないときは配達先が使えなくても保存でき、変えた配達先が使えなければ断る", async () => {
     const f = await scheduleFixture();
-    f.seedConversation("c1", { title: "デプロイの確認" });
-    f.seedConversation("c2", { title: "別の会話" });
     const task = await f.createTask({});
-    f.db.update(conversations).set({ closedAt: T0 }).where(eq(conversations.id, "c1")).run();
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    const conversationId = f.taskRow(task.id).targetConversationId!;
+    f.db.update(projects).set({ removedAt: T0 }).where(eq(projects.id, "p")).run();
     const saved = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
-      expected_revision: 1,
+      expected_revision: 2,
       title: "題名だけ変える",
     });
     expect(saved.status).toBe(200);
-    const moved = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
-      expected_revision: 2,
-      target: { kind: "conversation", conversationId: "c2" },
-    });
-    expect(moved.status).toBe(200);
-    expect(moved.body.task.target.conversationId).toBe("c2");
     const unavailable = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
       expected_revision: 3,
-      target: { kind: "conversation", conversationId: "c1" },
+      target: { kind: "new", projectId: "p" },
     });
     expect(unavailable.status).toBe(409);
     expect(unavailable.body.error.details.reason).toBe("target_unavailable");
+    f.db.update(projects).set({ removedAt: null }).where(eq(projects.id, "p")).run();
+    const moved = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
+      expected_revision: 3,
+      target: { kind: "new", projectId: "p" },
+    });
+    expect(moved.status).toBe(200);
+    expect(f.taskRow(task.id)).toMatchObject({
+      targetKind: "new",
+      targetConversationId: null,
+      targetProjectId: "p",
+    });
+    expect(conversationId).toBeTruthy();
   });
 
-  it("配達先を new_once から同じプロジェクトの new_once に変えると対応付けを捨てる", async () => {
+  it("配達先を同じ new_once と同じプロジェクトに変えても対応付けを残し、プロジェクトを変えると捨てる", async () => {
     const f = await scheduleFixture();
     const task = await f.createTask({
       target: { kind: "new_once", projectId: "p" },
@@ -830,17 +903,41 @@ describe("配達の間隔と状態の操作", () => {
     await f.settle();
     const first = f.taskRow(task.id).targetConversationId!;
     expect(first).toBeTruthy();
-    const edited = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
+    const same = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
       expected_revision: 2,
       target: { kind: "new_once", projectId: "p" },
     });
-    expect(edited.status).toBe(200);
-    expect(f.taskRow(task.id).targetConversationId).toBeNull();
+    expect(same.status).toBe(200);
+    expect(f.taskRow(task.id).targetConversationId).toBe(first);
+    const p2Path = join(f.home, "p2");
+    mkdirSync(p2Path, { recursive: true });
+    f.db
+      .insert(projects)
+      .values({
+        workspaceId: "w",
+        id: "p2",
+        name: "notes-cli",
+        path: p2Path,
+        defaultBranch: "main",
+      })
+      .run();
+    const moved = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
+      expected_revision: f.taskRow(task.id).revision,
+      target: { kind: "new_once", projectId: "p2" },
+    });
+    expect(moved.status).toBe(200);
+    expect(f.taskRow(task.id)).toMatchObject({
+      targetConversationId: null,
+      targetProjectId: "p2",
+    });
     await f.clock.advance(24 * 60 * 60 * 1000);
     await f.settle();
     const second = f.taskRow(task.id).targetConversationId!;
     expect(second).toBeTruthy();
     expect(second).not.toBe(first);
+    expect(
+      f.db.select().from(conversations).where(eq(conversations.id, second)).get()?.projectId,
+    ).toBe("p2");
   });
 });
 
@@ -853,7 +950,7 @@ describe("ランナーの口と AI のツール", () => {
       title: "デプロイの確認",
       prompt: "状態を確認してください。",
       timing: { kind: "daily", time: "09:00" },
-      target: { kind: "conversation", conversationId: "c1" },
+      target: { kind: "new_once", projectId: "p" },
       actor_conversation_id: "c1",
     });
     expect(created.status).toBe(201);
@@ -877,7 +974,7 @@ describe("ランナーの口と AI のツール", () => {
       title: "actor なし",
       prompt: "確認してください。",
       timing: { kind: "daily", time: "09:00" },
-      target: { kind: "conversation", conversationId: "c1" },
+      target: { kind: "new_once", projectId: "p" },
     });
     expect(plain.status).toBe(201);
     expect(
@@ -899,7 +996,7 @@ describe("ランナーの口と AI のツール", () => {
                 title: "主のタスク",
                 prompt: "状態を確認してください。",
                 timing: { kind: "daily", time: "09:00" },
-                target: { kind: "this_conversation" },
+                target: { kind: "new_once" },
               },
               result: "",
             },
@@ -915,7 +1012,7 @@ describe("ランナーの口と AI のツール", () => {
                       title: "子のタスク",
                       prompt: "状態を確認してください。",
                       timing: { kind: "daily", time: "09:00" },
-                      target: { kind: "this_conversation" },
+                      target: { kind: "new_once" },
                     },
                     result: "",
                   },
@@ -1027,11 +1124,11 @@ describe("記録の保持と削除", () => {
 
   it("タスクを削除すると配達の記録も消え、会話と届けた指示は残る。2 回目の削除は 404 になる", async () => {
     const f = await scheduleFixture();
-    f.seedConversation("c1", { title: "デプロイの確認" });
     const task = await f.createTask({});
     await f.clock.advance(60 * 60 * 1000);
     await f.settle();
     expect(f.deliveryRows(task.id)).toHaveLength(1);
+    const conversationId = f.taskRow(task.id).targetConversationId!;
     const removed = await f.call("POST", `/schedule/tasks/${task.id}/delete`, {
       expected_revision: 2,
     });
@@ -1039,8 +1136,10 @@ describe("記録の保持と削除", () => {
     expect(removed.body).toEqual({ id: task.id, deleted: true });
     expect(f.taskRow(task.id)).toBeUndefined();
     expect(f.deliveryRows(task.id)).toHaveLength(0);
-    expect(f.db.select().from(conversations).where(eq(conversations.id, "c1")).get()).toBeDefined();
-    expect(f.events("c1").some((event) => event.type === "user_message")).toBe(true);
+    expect(
+      f.db.select().from(conversations).where(eq(conversations.id, conversationId)).get(),
+    ).toBeDefined();
+    expect(f.events(conversationId).some((event) => event.type === "user_message")).toBe(true);
     const again = await f.call("POST", `/schedule/tasks/${task.id}/delete`, {
       expected_revision: 2,
     });
@@ -1112,13 +1211,13 @@ describe("同時の操作と二重の配達", () => {
       await f.settle();
       const deliveries = f.deliveryRows(task.id);
       expect(deliveries.length).toBeLessThanOrEqual(1);
-      const delivered = f
-        .events("c1")
-        .filter(
-          (event) =>
-            event.type === "user_message" &&
-            (JSON.parse(event.payload) as { origin?: string }).origin === "schedule",
-        ).length;
+      const delivered = (
+        f.opened.sqlite
+          .prepare("SELECT payload FROM conversation_events WHERE type = 'user_message'")
+          .all() as { payload: string }[]
+      ).filter(
+        (row) => (JSON.parse(row.payload) as { origin?: string }).origin === "schedule",
+      ).length;
       if (operation === "一時停止") {
         expect(f.taskRow(task.id).status).toBe("paused");
         expect(deliveries).toHaveLength(0);
@@ -1285,7 +1384,7 @@ describe("タスクのエージェント・API プロバイダー・モデル", 
     }
   });
 
-  it("プロジェクトの設定を変えても、選んだタスクの組は変わらず、従うタスクは次に新しい会話を作るときに変わる。最初の実行で作った会話と既存の会話はその組のまま", async () => {
+  it("プロジェクトの設定を変えても、選んだタスクの組は変わらず、従うタスクは次に新しい会話を作るときに変わる。最初の実行で作った会話はその組のまま", async () => {
     const f = await scheduleFixture(withModels());
     const follow = await f.createTask({
       target: { kind: "new", projectId: "p" },
@@ -1359,13 +1458,6 @@ describe("タスクのエージェント・API プロバイダー・モデル", 
       apiProvider: "default",
       model: "opus",
     });
-    f.seedConversation("c2", { agent: "codex", apiProvider: null, title: "Codex の会話" });
-    const existing = await f.createTask({
-      target: { kind: "conversation", conversationId: "c2" },
-    });
-    const existingRun = await runNow(f, existing.id);
-    expect(existingRun.status).toBe(200);
-    expect(f.agent.opened.at(-1)).toMatchObject({ agent: "codex", apiProvider: null });
   });
 
   it("新しい会話を作る配達で使う API プロバイダーのキーが無いと会話を作らず理由を残し、タイマーがすぐに何度も起きず、キーが戻ると配達される", async () => {
@@ -1519,23 +1611,9 @@ describe("タスクのエージェント・API プロバイダー・モデル", 
     });
   });
 
-  it("既存の会話に届けるタスクでは API で組を指定できず、候補に無いモデルも断る", async () => {
+  it("候補に無いモデルと組の合わない指定と既存の会話の配達先を断る", async () => {
     const f = await scheduleFixture(withModels());
     f.seedConversation("c1", { title: "デプロイの確認" });
-    const conversationWithGroup = await f.call("POST", "/schedule/tasks", {
-      title: "既存",
-      prompt: "確認してください。",
-      timing: { kind: "daily", time: "09:00" },
-      target: { kind: "conversation", conversationId: "c1" },
-      agent: "claude",
-      apiProvider: "default",
-      model: null,
-    });
-    expect(conversationWithGroup.status).toBe(400);
-    expect(conversationWithGroup.body.error).toEqual({
-      code: "invalid_input",
-      message: agentGroupMessages.conversationSpecified,
-    });
     const badModel = await f.call("POST", "/schedule/tasks", {
       title: "新しい",
       prompt: "確認してください。",
@@ -1569,17 +1647,298 @@ describe("タスクのエージェント・API プロバイダー・モデル", 
       code: "invalid_input",
       message: agentGroupMessages.incomplete,
     });
-    const conversation = await f.createTask({});
-    const specified = await f.call("POST", `/schedule/tasks/${conversation.id}/edit`, {
-      expected_revision: 1,
-      agent: "claude",
-      apiProvider: "default",
-      model: null,
+    for (const target of [
+      { kind: "conversation", conversationId: "c1" },
+      { kind: "this_conversation" },
+    ]) {
+      const rejectedCreate = await f.call("POST", "/schedule/tasks", {
+        title: "既存",
+        prompt: "確認してください。",
+        timing: { kind: "daily", time: "09:00" },
+        target,
+      });
+      expect(rejectedCreate.status).toBe(400);
+      expect(rejectedCreate.body.error).toEqual({
+        code: "invalid_input",
+        message: "入力を確認してください。",
+      });
+      const rejectedEdit = await f.call("POST", `/schedule/tasks/${created.body.task.id}/edit`, {
+        expected_revision: 1,
+        target,
+      });
+      expect(rejectedEdit.status).toBe(400);
+      expect(rejectedEdit.body.error).toEqual({
+        code: "invalid_input",
+        message: "配達先は new_once か new のどちらかにしてください。",
+      });
+    }
+  });
+});
+
+describe("会話の削除による紐付けの解除", () => {
+  const detach = (f: Awaited<ReturnType<typeof scheduleFixture>>, ids: string[]) =>
+    f.call("POST", "/schedule/detach", { conversation_ids: ids });
+
+  it("会話の削除で紐付けが外れ、revision が 1 増えて schedule_changed を配り、同じ ID の 2 回目は何も書かない", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({});
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    const conversationId = f.taskRow(task.id).targetConversationId!;
+    expect(conversationId).toBeTruthy();
+    await f.waitNotice((notice) => notice.kind === "schedule");
+    const scheduleNotices = () => f.notices.filter((notice) => notice.kind === "schedule").length;
+    const noticesBefore = scheduleNotices();
+    const response = await detach(f, [conversationId]);
+    expect(response.status).toBe(200);
+    await f.settle();
+    expect(f.taskRow(task.id)).toMatchObject({
+      targetConversationId: null,
+      revision: 3,
+      lastError: null,
+      updatedAt: Date.parse("2026-12-27T09:00:00+09:00"),
     });
-    expect(specified.status).toBe(400);
-    expect(specified.body.error).toEqual({
-      code: "invalid_input",
-      message: agentGroupMessages.conversationSpecified,
+    await eventually(() => scheduleNotices() === noticesBefore + 1);
+    const again = await detach(f, [conversationId]);
+    expect(again.status).toBe(200);
+    await f.settle();
+    for (let index = 0; index < 5; index++) await new Promise((resolve) => setImmediate(resolve));
+    expect(f.taskRow(task.id).revision).toBe(3);
+    expect(scheduleNotices()).toBe(noticesBefore + 1);
+  });
+
+  it("有効で next_run_at が今以前のタスクは、解除のあとに新しい会話を 1 つだけ作って配達する", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ timing: { kind: "every", amount: 1, unit: "minutes" } });
+    await f.clock.advance(60 * 1000);
+    await f.settle();
+    const oldConversation = f.taskRow(task.id).targetConversationId!;
+    expect(f.taskRow(task.id).nextRunAt).toBe(Date.parse("2026-12-27T08:02:00+09:00"));
+    f.clock.time = Date.parse("2026-12-27T08:02:00+09:00");
+    f.db.delete(conversations).where(eq(conversations.id, oldConversation)).run();
+    await detach(f, [oldConversation]);
+    await f.settle();
+    const row = f.taskRow(task.id);
+    expect(row.targetConversationId).toBeTruthy();
+    expect(row.targetConversationId).not.toBe(oldConversation);
+    expect(row.lastDeliveryConversationId).toBe(row.targetConversationId);
+    expect(row.lastError).toBeNull();
+    expect(row.revision).toBe(4);
+    const deliveries = f.deliveryRows(task.id);
+    expect(deliveries).toHaveLength(2);
+    expect(deliveries[1]!.conversationId).toBe(row.targetConversationId);
+    expect(f.db.select().from(conversations).all()).toHaveLength(1);
+  });
+
+  it("会話が原因の配達できない理由は解除で消え、次の予定時刻を待たずに新しい会話を作って配達する", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ timing: { kind: "every", amount: 1, unit: "minutes" } });
+    await f.clock.advance(60 * 1000);
+    await f.settle();
+    const oldConversation = f.taskRow(task.id).targetConversationId!;
+    f.db
+      .update(conversations)
+      .set({ closedAt: T0 })
+      .where(eq(conversations.id, oldConversation))
+      .run();
+    await f.clock.advance(60 * 1000);
+    await f.settle();
+    expect(f.taskRow(task.id)).toMatchObject({
+      lastError: "配達先の会話が閉じています",
+      revision: 3,
     });
+    expect(f.deliveryRows(task.id)).toHaveLength(1);
+    f.db.delete(conversations).where(eq(conversations.id, oldConversation)).run();
+    await detach(f, [oldConversation]);
+    await f.settle();
+    const row = f.taskRow(task.id);
+    expect(row.lastError).toBeNull();
+    expect(row.targetConversationId).toBeTruthy();
+    expect(row.targetConversationId).not.toBe(oldConversation);
+    expect(row.lastDeliveryConversationId).toBe(row.targetConversationId);
+    expect(row.revision).toBe(5);
+    expect(f.deliveryRows(task.id)).toHaveLength(2);
+  });
+
+  for (const reason of [
+    "会話が見つかりません。",
+    "会話の状態が変わりました。もう一度操作してください。",
+  ]) {
+    it(`配達の送信で「${reason}」が残っても、解除で理由を消し、次の回が未来なら再配達しない`, async () => {
+      const f = await scheduleFixture();
+      const task = await f.createTask({});
+      const first = await f.call("POST", `/schedule/tasks/${task.id}/run`, {
+        expected_revision: f.taskRow(task.id).revision,
+      });
+      expect(first.status).toBe(200);
+      const oldConversation = f.taskRow(task.id).targetConversationId!;
+      expect(f.taskRow(task.id).nextRunAt).toBe(Date.parse("2026-12-27T09:00:00+09:00"));
+      await f.clock.advance(61 * 1000);
+      f.runner.runtime.send = async () => err({ code: "conflict", message: reason });
+      const failed = await f.call("POST", `/schedule/tasks/${task.id}/run`, {
+        expected_revision: f.taskRow(task.id).revision,
+      });
+      expect(failed.status).toBe(500);
+      expect(f.taskRow(task.id)).toMatchObject({
+        lastError: reason,
+        revision: 3,
+        nextRunAt: Date.parse("2026-12-27T09:00:00+09:00"),
+      });
+      f.db.delete(conversations).where(eq(conversations.id, oldConversation)).run();
+      await detach(f, [oldConversation]);
+      await f.settle();
+      expect(f.taskRow(task.id)).toMatchObject({
+        targetConversationId: null,
+        lastError: null,
+        revision: 4,
+      });
+      expect(f.deliveryRows(task.id)).toHaveLength(1);
+      expect(f.db.select().from(conversations).all()).toHaveLength(0);
+    });
+  }
+
+  it("会話以外の理由は解除で変えず、配達の再試行でも理由が残る", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({});
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    const conversationId = f.taskRow(task.id).targetConversationId!;
+    f.db.update(projects).set({ removedAt: T0 }).where(eq(projects.id, "p")).run();
+    await f.clock.advance(24 * 60 * 60 * 1000);
+    await f.settle();
+    expect(f.taskRow(task.id)).toMatchObject({
+      lastError: "配達先のプロジェクトの登録が解除されています",
+    });
+    await detach(f, [conversationId]);
+    await f.settle();
+    expect(f.taskRow(task.id)).toMatchObject({
+      targetConversationId: null,
+      lastError: "配達先のプロジェクトの登録が解除されています",
+    });
+    expect(f.deliveryRows(task.id)).toHaveLength(1);
+  });
+
+  it("ランナーを起動したとき、会話が残っていない new_once の紐付けが解除され、理由が消えて配達される", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ timing: { kind: "every", amount: 1, unit: "minutes" } });
+    await f.clock.advance(60 * 1000);
+    await f.settle();
+    const oldConversation = f.taskRow(task.id).targetConversationId!;
+    f.db.delete(conversations).where(eq(conversations.id, oldConversation)).run();
+    f.clock.time = Date.parse("2026-12-27T08:02:00+09:00");
+    const failed = await f.call("POST", `/schedule/tasks/${task.id}/run`, {
+      expected_revision: f.taskRow(task.id).revision,
+    });
+    expect(failed.status).toBe(409);
+    expect(f.taskRow(task.id)).toMatchObject({
+      targetConversationId: oldConversation,
+      lastError: "配達先の会話が見つかりません",
+      revision: 3,
+    });
+    await f.restart();
+    await f.settle();
+    const row = f.taskRow(task.id);
+    expect(row.targetConversationId).toBeTruthy();
+    expect(row.targetConversationId).not.toBe(oldConversation);
+    expect(row.lastDeliveryConversationId).toBe(row.targetConversationId);
+    expect(row.lastError).toBeNull();
+    expect(row.revision).toBe(5);
+    expect(f.deliveryRows(task.id)).toHaveLength(2);
+    expect(f.db.select().from(conversations).all()).toHaveLength(1);
+  });
+
+  it("配達が確定する前に会話の削除が重なっても、解除は配達のあとに 1 回だけ行い、再配達では新しい会話を 1 つだけ作る", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({});
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    const oldConversation = f.taskRow(task.id).targetConversationId!;
+    const originalSend = f.runner.runtime.send.bind(f.runner.runtime);
+    let releaseSend = () => {};
+    const sendGate = new Promise<void>((resolve) => {
+      releaseSend = resolve;
+    });
+    let enteredSend = () => {};
+    const sendEntered = new Promise<void>((resolve) => {
+      enteredSend = resolve;
+    });
+    f.runner.runtime.send = async (id, input) => {
+      enteredSend();
+      await sendGate;
+      return originalSend(id, input);
+    };
+    const originalDetach = f.runner.schedule.detachConversations.bind(f.runner.schedule);
+    let enteredDetach = () => {};
+    const detachEntered = new Promise<void>((resolve) => {
+      enteredDetach = resolve;
+    });
+    f.runner.schedule.detachConversations = async (ids) => {
+      enteredDetach();
+      return originalDetach(ids);
+    };
+    const advancing = f.clock.advance(24 * 60 * 60 * 1000);
+    await sendEntered;
+    f.db.delete(conversations).where(eq(conversations.id, oldConversation)).run();
+    const detaching = detach(f, [oldConversation]);
+    await detachEntered;
+    releaseSend();
+    await Promise.all([advancing, detaching]);
+    await f.settle();
+    const row = f.taskRow(task.id);
+    expect(row).toMatchObject({ lastError: null, revision: 5 });
+    expect(row.targetConversationId).toBeTruthy();
+    expect(row.targetConversationId).not.toBe(oldConversation);
+    const deliveries = f.deliveryRows(task.id);
+    expect(deliveries).toHaveLength(2);
+    expect(row.targetConversationId).toBe(deliveries[1]!.conversationId);
+    expect(row.lastDeliveryConversationId).toBe(deliveries[1]!.conversationId);
+    expect(f.db.select().from(conversations).all()).toHaveLength(1);
+    await f.clock.advance(24 * 60 * 60 * 1000);
+    await f.settle();
+    const after = f.taskRow(task.id);
+    const allDeliveries = f.deliveryRows(task.id);
+    expect(allDeliveries).toHaveLength(3);
+    expect(allDeliveries[2]!.conversationId).toBe(allDeliveries[1]!.conversationId);
+    expect(after.targetConversationId).toBe(allDeliveries[2]!.conversationId);
+    expect(f.db.select().from(conversations).all()).toHaveLength(1);
+  });
+
+  it("毎日の自動削除で消した会話を配達先にしていたタスクは、紐付けが解除され、次の回が来ていれば新しい会話を作って配達する", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ timing: { kind: "every", amount: 1, unit: "minutes" } });
+    await f.clock.advance(60 * 1000);
+    await f.settle();
+    const oldConversation = f.taskRow(task.id).targetConversationId!;
+    const conversationRow = f.db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, oldConversation))
+      .get()!;
+    f.db
+      .update(conversations)
+      .set({ closedAt: T0 })
+      .where(eq(conversations.id, oldConversation))
+      .run();
+    f.opened.sqlite
+      .prepare(
+        "INSERT INTO lesson_scans (conversation_id, through_seq, scanned_at) VALUES (?, ?, ?)",
+      )
+      .run(oldConversation, conversationRow.lastSeq ?? 0, T0);
+    f.clock.time = Date.parse("2026-12-27T08:02:00+09:00");
+    cleanupConsumedConversations({
+      sqlite: f.opened.sqlite,
+      notice: () => {},
+      detach: (ids) => f.runner.schedule.detachConversations(ids),
+      log: () => {},
+    });
+    await f.settle();
+    const row = f.taskRow(task.id);
+    expect(row.targetConversationId).toBeTruthy();
+    expect(row.targetConversationId).not.toBe(oldConversation);
+    expect(row.lastDeliveryConversationId).toBe(row.targetConversationId);
+    expect(row.lastError).toBeNull();
+    expect(row.revision).toBe(4);
+    expect(f.deliveryRows(task.id)).toHaveLength(2);
+    expect(f.db.select().from(conversations).all()).toHaveLength(1);
   });
 });

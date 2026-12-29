@@ -223,7 +223,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
           title: id,
           prompt: "確認してください。",
           timing: { kind: "daily", time: "09:00" },
-          targetKind: "conversation",
+          targetKind: "new_once",
           status: "active",
           revision: 1,
           createdAt: 100,

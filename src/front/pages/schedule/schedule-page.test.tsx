@@ -56,7 +56,7 @@ function taskView(overrides: Partial<ScheduleTaskView> = {}): ScheduleTaskView {
     prompt: "デプロイの状態を確認してください。",
     timing: { kind: "daily", time: "09:00" },
     target: {
-      kind: "conversation",
+      kind: "new_once",
       conversationId: "c1",
       projectId: "p",
       projectName: "shop-api",
@@ -133,7 +133,6 @@ function apiMock(overrides: Partial<ScheduleApi> = {}): ScheduleApi {
     timeZone: vi.fn(async () => TZ),
     projects: vi.fn(async () => [{ id: "p", name: "shop-api" }]),
     models: vi.fn(async () => modelsResponse()),
-    conversations: vi.fn(async () => [{ id: "c1", title: "デプロイの確認" }]),
     ...overrides,
   };
 }
@@ -511,8 +510,10 @@ describe("PC の定期タスクの詳細", () => {
     expect(await screen.findByRole("heading", { name: "デプロイの確認" })).toBeInTheDocument();
     expect(screen.getByLabelText("定期タスクの名前")).toHaveValue("デプロイの確認");
     expect(screen.getByLabelText("指示")).toHaveValue("デプロイの状態を確認してください。");
-    expect(screen.getByLabelText("配達先")).toHaveValue("conversation");
-    expect(screen.getByText("会話「デプロイの確認」は開いています")).toBeInTheDocument();
+    expect(screen.getByLabelText("配達先")).toHaveValue("new_once");
+    expect(
+      screen.getByRole("button", { name: "作った会話へ　デプロイの確認" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByText("時刻は Mac のタイムゾーン (Asia/Tokyo) で解釈します。"),
     ).toBeInTheDocument();
@@ -1022,18 +1023,6 @@ describe("PC の定期タスクの詳細", () => {
     expect(screen.getByRole("button", { name: "今すぐ実行" })).toBeInTheDocument();
   });
 
-  it("会話の一覧の読み込みに失敗したら、欄の近くに理由と再読み込みを出す", async () => {
-    const conversations = vi
-      .fn<ScheduleApi["conversations"]>()
-      .mockRejectedValueOnce(new Error("会話を読み込めません"))
-      .mockResolvedValueOnce([{ id: "c1", title: "デプロイの確認" }]);
-    renderDetail({ api: apiMock({ conversations }) });
-    expect(await screen.findByText("会話を読み込めません")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
-    await waitFor(() => expect(conversations).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByText("会話を読み込めません")).not.toBeInTheDocument());
-  });
-
   it("タイムゾーンの読み込みに失敗したら理由と再読み込みを出し、再読み込みで欄を出す", async () => {
     const timeZone = vi
       .fn<ScheduleApi["timeZone"]>()
@@ -1131,25 +1120,6 @@ describe("新しい定期タスク", () => {
     await waitFor(() => expect(screen.getByLabelText("プロジェクト")).toHaveValue("q"));
   });
 
-  it("会話の一覧の読み込みに失敗したら理由と再読み込みを出し、再読み込みで選択肢が戻る", async () => {
-    const conversations = vi
-      .fn<ScheduleApi["conversations"]>()
-      .mockRejectedValueOnce(new Error("会話を読み込めません"))
-      .mockResolvedValueOnce([{ id: "c1", title: "デプロイの確認" }]);
-    renderSwr(
-      <ScheduleNewPage
-        controller={controller()}
-        api={apiMock({ conversations })}
-        now={() => NOW}
-      />,
-    );
-    fireEvent.change(await screen.findByLabelText("配達先"), { target: { value: "conversation" } });
-    expect(await screen.findByText("会話を読み込めません")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
-    await waitFor(() => expect(conversations).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole("option", { name: "デプロイの確認" })).toBeInTheDocument();
-  });
-
   it("タイムゾーンの読み込みに失敗したら理由と再読み込みを出し、再読み込みで欄を出す", async () => {
     const timeZone = vi
       .fn<ScheduleApi["timeZone"]>()
@@ -1205,9 +1175,8 @@ describe("編集の欄の値と差分送信", () => {
     ...defaultNewValues({ projectId: "p", now: 0, timeZone: TZ }),
     title: "デプロイの確認",
     prompt: "デプロイの状態を確認してください。",
-    targetKind: "conversation",
+    targetKind: "new_once",
     projectId: "p",
-    conversationId: "c1",
   };
 
   it.each([
@@ -1271,10 +1240,10 @@ describe("編集の欄の値と差分送信", () => {
       "配達先",
       (values: EditorValues): EditorValues => ({
         ...values,
-        targetKind: "new_once",
+        targetKind: "new",
         projectId: "p",
       }),
-      { expected_revision: 3, target: { kind: "new_once", projectId: "p" } },
+      { expected_revision: 3, target: { kind: "new", projectId: "p" } },
     ],
   ])("%s を変えると変えた項目だけを版付きで送る", (_, change, expected) => {
     const task = taskView();
@@ -1390,7 +1359,6 @@ describe("編集の欄の状態機械", () => {
     prompt: task.prompt,
     targetKind: task.target.kind,
     projectId: task.target.projectId ?? "",
-    conversationId: task.target.kind === "conversation" ? (task.target.conversationId ?? "") : "",
     timingKind: "daily",
     time: "09:00",
   });
@@ -1731,21 +1699,25 @@ describe("エージェント・API プロバイダー・モデルの欄", () => 
     expect(screen.getByLabelText("モデル")).toHaveValue("sonnet");
   });
 
-  it("既存の会話に届けるタスクの作成・詳細画面にはエージェントと API プロバイダーとモデルの欄が出ない", async () => {
-    renderDetailWith(taskView());
+  it("作成・詳細画面の配達先の選択肢は 2 つだけで、会話の欄が無く、まだ会話を作っていない状態を出す", async () => {
+    renderDetailWith(taskView({ target: newOnceTarget }));
     await screen.findByLabelText("定期タスクの名前");
-    expect(screen.queryByLabelText("エージェント")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("API プロバイダー")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("モデル")).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("配達先"), { target: { value: "new_once" } });
-    expect(screen.getByLabelText("エージェント")).toBeInTheDocument();
-    expect(screen.getByLabelText("API プロバイダー")).toBeInTheDocument();
-    expect(screen.getByLabelText("モデル")).toBeInTheDocument();
+    expect(
+      Array.from(screen.getByLabelText("配達先").querySelectorAll("option")).map(
+        (option) => option.textContent,
+      ),
+    ).toEqual(["最初の実行で会話を作り、使い回す", "実行のたびに新しい会話を作る"]);
+    expect(screen.queryByLabelText("会話")).not.toBeInTheDocument();
+    expect(screen.getByText("まだ会話を作っていません")).toBeInTheDocument();
     cleanup();
     renderNew();
-    expect(await screen.findByLabelText("エージェント")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("配達先"), { target: { value: "conversation" } });
-    expect(screen.queryByLabelText("エージェント")).not.toBeInTheDocument();
+    await screen.findByLabelText("エージェント");
+    expect(
+      Array.from(screen.getByLabelText("配達先").querySelectorAll("option")).map(
+        (option) => option.textContent,
+      ),
+    ).toEqual(["最初の実行で会話を作り、使い回す", "実行のたびに新しい会話を作る"]);
+    expect(screen.queryByLabelText("会話")).not.toBeInTheDocument();
   });
 
   it("プロジェクトの設定に従うでプロジェクトの実効値を出し、Codex では API プロバイダーが OpenAI で選べない", async () => {
@@ -1969,7 +1941,7 @@ describe("エージェント・API プロバイダー・モデルの欄", () => 
     expect(screen.getByLabelText("モデル")).toHaveValue("sonnet");
   });
 
-  it("配達先を既存の会話に変えると書きかけの組を空にして保存し、既存の会話から新しい会話に変えると組は空から始まる", async () => {
+  it("配達先の種類を変えて保存すると、配達先だけを版付きで送り、組は変えない", async () => {
     const patch = vi.fn(async () => taskView({ revision: 4 }));
     renderDetailWith(
       taskView({
@@ -1982,28 +1954,14 @@ describe("エージェント・API プロバイダー・モデルの欄", () => 
     );
     await screen.findByLabelText("モデル");
     expect(screen.getByLabelText("エージェント")).toHaveValue("claude");
-    fireEvent.change(screen.getByLabelText("配達先"), { target: { value: "conversation" } });
-    expect(screen.queryByLabelText("エージェント")).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.getByRole("option", { name: "デプロイの確認" })).toBeInTheDocument(),
-    );
-    fireEvent.change(screen.getByLabelText("会話"), { target: { value: "c1" } });
+    fireEvent.change(screen.getByLabelText("配達先"), { target: { value: "new" } });
+    expect(screen.getByLabelText("エージェント")).toHaveValue("claude");
     fireEvent.click(screen.getByRole("button", { name: "保存する" }));
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
     expect(patch).toHaveBeenCalledWith("t1", {
       expected_revision: 3,
-      target: { kind: "conversation", conversationId: "c1" },
-      agent: null,
-      apiProvider: null,
-      model: null,
+      target: { kind: "new", projectId: "p" },
     });
-    cleanup();
-    renderDetailWith(taskView());
-    await screen.findByLabelText("定期タスクの名前");
-    fireEvent.change(screen.getByLabelText("配達先"), { target: { value: "new_once" } });
-    expect(screen.getByLabelText("エージェント")).toHaveValue("");
-    expect(screen.getByLabelText("API プロバイダー")).toHaveValue("");
-    expect(screen.getByLabelText("モデル")).toHaveValue("");
   });
 
   it("最初の実行で会話を作って使い回すタスクで組を変えると次の配達で新しい会話を作る案内を出す", async () => {
@@ -2140,7 +2098,7 @@ describe("編集の欄の組の値と送る内容", () => {
     expect(follow?.body).not.toHaveProperty("model");
   });
 
-  it("組を変えると 3 つとも版付きで送り、既存の会話に変えるときは空の組を送る", () => {
+  it("組を変えると 3 つとも版付きで送る", () => {
     const task = taskView({
       target: newOnceTarget,
       agent: "claude",
@@ -2155,31 +2113,6 @@ describe("編集の欄の組の値と送る内容", () => {
     expect(buildUpdateSend({ ...saved, title: "題名" }, saved, task, TZ, NOW)).toEqual({
       kind: "update",
       body: { expected_revision: 3, title: "題名" },
-    });
-    expect(
-      buildUpdateSend(
-        {
-          ...saved,
-          targetKind: "conversation",
-          conversationId: "c1",
-          agent: "",
-          apiProvider: "",
-          model: "",
-        },
-        saved,
-        task,
-        TZ,
-        NOW,
-      ),
-    ).toEqual({
-      kind: "update",
-      body: {
-        expected_revision: 3,
-        target: { kind: "conversation", conversationId: "c1" },
-        agent: null,
-        apiProvider: null,
-        model: null,
-      },
     });
   });
 });
