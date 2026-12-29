@@ -7,6 +7,7 @@ import {
   type QuestionRecordQuestion,
 } from "../../../../shared/recap/tool-questions";
 import {
+  answerBlock,
   formatAskDeveloperAnswer,
   type AskDeveloperResult,
 } from "../../conversation/usecase/ask-developer";
@@ -24,11 +25,8 @@ function answerContent(
   const images = result.images;
   if (!questions.some((_, index) => (images[String(index)]?.length ?? 0) > 0)) return undefined;
   return questions.flatMap((item, index): AppToolContent[] => {
-    const answer = result.answers[String(index)] ?? "(開発者は答えなかった)";
-    const text =
-      index === 0
-        ? `${answerMessagePrefix}\nQ: ${item.text}\nA: ${answer}`
-        : `\nQ: ${item.text}\nA: ${answer}`;
+    const block = answerBlock(item, result.answers[String(index)]);
+    const text = index === 0 ? `${answerMessagePrefix}\n${block}` : `\n${block}`;
     return [
       { type: "text", text },
       ...(images[String(index)] ?? []).map(({ mediaType, data }): AppToolContent => ({
