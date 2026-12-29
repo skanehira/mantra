@@ -7792,7 +7792,10 @@ function Phone() {
         <div className="flex-1 overflow-auto" data-sketch-change="schedule:タブの定期タスク一覧">
           {s.empty ? <p className="px-4 py-6 text-[14px] text-muted">定期タスクはありません</p> : SCHEDULE_TASKS.filter((t) => t.status === "有効").sort((a, b) => a.next.localeCompare(b.next)).map((t) => (
             <button key={t.id} type="button" onClick={() => go({ p: "schedule-task", id: t.id })} className="block min-h-[56px] w-full border-b border-line px-4 py-2 text-left active:bg-raised">
-              <span className="block text-[15px] font-medium">{t.title}</span>
+              <span className="flex items-baseline gap-2">
+                <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{t.title}</span>
+                <span className="max-w-[40%] shrink-0 truncate text-[12px] text-muted" data-sketch-change="schedule:一覧の行のプロジェクト名">{t.project}</span>
+              </span>
               <span className="block truncate text-[12px] text-muted">{t.status} · {t.kind}{t.next ? ` · 次 ${t.next}` : ""}{t.error ? ` · 配達できません: ${t.error}` : ""}</span>
             </button>
           ))}
@@ -7802,6 +7805,15 @@ function Phone() {
         const t = SCHEDULE_TASKS.find((x) => x.id === s.id) ?? SCHEDULE_TASKS[0];
         const tab = s.tab === "records" ? "記録" : "ルール";
         const fld = "w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px]";
+        const paused = t.status === "一時停止";
+        const ended = t.status === "終了";
+        const actionsLocked = !!s.dirty;
+        const resumeDisabled = paused && !!s.resumeDisabled;
+        const pauseDisabled = actionsLocked || resumeDisabled;
+        const runDisabled = actionsLocked || !!t.error || !!s.unavailable || !!s.runWaiting;
+        const disabledAction = "border-line bg-raised text-muted";
+        const enabledAction = "border-line bg-surface";
+        const actionReason = actionsLocked ? "保存するか変更を取り消してから操作してください" : resumeDisabled ? "次に実行する時刻がありません。時刻を変えてから再開してください。" : s.runWaiting ? "前の配達から 60 秒たっていません。17:45:12 以降に実行できます。" : t.error || s.unavailable ? "配達先の会話が閉じているため、今すぐ実行できません" : null;
         return (<>
           <Bar title="定期タスク" sub={t.title} />
           <div className="flex border-b border-line bg-surface" role="tablist" aria-label="定期タスクの表示">
@@ -7842,12 +7854,13 @@ function Phone() {
                   </span>
                   <span className="mt-1 block text-[12px] text-muted">時刻は Mac のタイムゾーン (Asia/Tokyo) で解釈します。頻度: {t.kind}</span></label>
               </div>
-              <div className="mt-4 flex gap-2"><button type="button" className="h-11 flex-1 rounded-lg bg-accent text-[15px] font-bold text-surface">保存する</button><button type="button" className="h-11 flex-1 rounded-lg border border-line bg-surface text-[15px]">変更を取り消す</button></div>
+              {s.dirty ? <div className="mt-4 flex gap-2"><button type="button" className="h-11 flex-1 rounded-lg bg-accent text-[15px] font-bold text-surface">保存する</button><button type="button" className="h-11 flex-1 rounded-lg border border-line bg-surface text-[15px]">変更を取り消す</button></div> : null}
               <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-3">
-                <button type="button" className="h-11 rounded-lg border border-line bg-surface px-4 text-[15px]">{t.status === "一時停止" ? "再開" : "一時停止"}</button>
-                <button type="button" disabled={!!t.error || s.unavailable} className={`h-11 rounded-lg border border-line bg-surface px-4 text-[15px] ${t.error || s.unavailable ? "text-muted" : ""}`}>今すぐ実行</button>
-                <button type="button" className="ml-auto h-11 rounded-lg border border-wait px-4 text-[15px] text-wait">削除する</button>
+                {!ended ? <button type="button" aria-disabled={pauseDisabled} className={`h-11 rounded-lg border px-4 text-[15px] ${pauseDisabled ? disabledAction : enabledAction}`}>{paused ? "再開" : "一時停止"}</button> : null}
+                <button type="button" aria-disabled={runDisabled} className={`h-11 rounded-lg border px-4 text-[15px] ${runDisabled ? disabledAction : enabledAction}`} data-sketch-change={runDisabled ? "schedule:押せないボタン" : undefined}>今すぐ実行</button>
+                <button type="button" aria-disabled={actionsLocked} className={`ml-auto h-11 rounded-lg border px-4 text-[15px] ${actionsLocked ? disabledAction : "border-wait bg-surface text-wait"}`}>削除する</button>
               </div>
+              {actionReason ? <p className="mt-2 text-[12px] text-muted">{actionReason}</p> : null}
             </>}
           </div>
           <StatusRow />
@@ -8042,8 +8055,8 @@ const SCREENS = [
     "phone-chat--threads-error / phone-chat--band-empty。" +
     "終了したスレッドだけのときは帯が出ないのは phone-chat--band-all-closed", "US-029, 081"],
   ["スマホ", "改善案", "下のタブの「改善案」から開く改善案の画面。一覧の上の「改善案 n 件」の帯からも開ける。改善案が 0 件でも開け、改善案ごとに題・状態・直す先・AI の説明を出し、改善案ごとに却下する・採用するを選び、変更の背景を改善案の見出しの下に出す。ファイルごとに開閉する変更の単位の差分とコメントを並べ、コメントはシートで書く。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
-  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。新しい会話に届けるタスクでは、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)", "US-103, UC-019"],
-  ["スマホ", "定期タスク", "下のタブの「定期タスク」から開く一覧と、詳細 (ルールと記録)・新規の画面、会話の上の帯の時計から開くシート。削除は確認を挟まずにすぐ実行する。新しい会話に届けるタスクでは、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる (phone-schedule-new--explicit、phone-schedule-new--key-missing、phone-schedule-new--codex、phone-schedule-task--new-conversation、phone-schedule-task--new-conversation-explicit、phone-schedule-task--ai-changed)", "US-103, UC-019"],
+  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は pc-schedule-task--run-waiting、再開できないときの状態は pc-schedule-task--resume-disabled に示す。新しい会話に届けるタスクでは、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)", "US-103, UC-019"],
+  ["スマホ", "定期タスク", "下のタブの「定期タスク」から開く一覧と、詳細 (ルールと記録)・新規の画面、会話の上の帯の時計から開くシート。削除は確認を挟まずにすぐ実行する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は phone-schedule-task--run-waiting、再開できないときの状態は phone-schedule-task--resume-disabled に示す。新しい会話に届けるタスクでは、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる (phone-schedule-new--explicit、phone-schedule-new--key-missing、phone-schedule-new--codex、phone-schedule-task--new-conversation、phone-schedule-task--new-conversation-explicit、phone-schedule-task--ai-changed)", "US-103, UC-019"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
 const FLOWS = [
@@ -8203,7 +8216,7 @@ const keysScreen = (demo = {}, values = {}) => pc({ s: "settings", keys: true },
 /* 定期タスク (features/scheduled-tasks.md)。PC の一覧・詳細・記録・新規の見本 */
 const SCHEDULE_TASKS = [
   { id: "st1", title: "デプロイの確認", prompt: "デプロイの状態を確認してください。問題があれば原因と直し方を報告してください。", kind: "毎日 09:00", targetKind: "既存の会話", target: "既存の会話「デプロイの確認」", project: "shop-api", conversation: "デプロイの確認", status: "有効", next: "12/28 09:00", rel: "あと 2 時間", error: null, timing: "daily", time: "09:00", day: "", weekdays: [], interval: "", cron: "" },
-  { id: "st2", title: "見張りの PR チェック", prompt: "開いている PR の CI が失敗していないか確かめてください。", kind: "15 分ごと", targetKind: "実行のたびに新しい会話を作る", target: "実行のたびに新しい会話 (shop-api)", project: "shop-api", conversation: null, agent: null, provider: null, model: null, status: "有効", next: "12/27 17:45", rel: "あと 3 分", error: null, timing: "interval", time: "", day: "", weekdays: [], interval: "15", cron: "" },
+  { id: "st2", title: "見張りの PR チェック", prompt: "開いている PR の CI が失敗していないか確かめてください。", kind: "15 分ごと", targetKind: "実行のたびに新しい会話を作る", target: "実行のたびに新しい会話 (notes-cli)", project: "notes-cli", conversation: null, agent: null, provider: null, model: null, status: "有効", next: "12/27 17:45", rel: "あと 3 分", error: null, timing: "interval", time: "", day: "", weekdays: [], interval: "15", cron: "" },
   { id: "st3", title: "週報の下書き", prompt: "今週の会話から、週報に書く進捗と詰まりをまとめてください。", kind: "毎週 月・水・金 18:00", targetKind: "最初の実行で会話を作り、使い回す", target: "作った会話へ　週報の下書き", project: "notes-cli", conversation: "週報の下書き", agent: "Claude Code", provider: "Ollama Cloud", model: CLOUD_DEFAULT, status: "一時停止", next: null, rel: null, error: null, timing: "weekly", time: "18:00", day: "", weekdays: ["月", "水", "金"], interval: "", cron: "" },
   { id: "st4", title: "依存の更新確認", prompt: "依存の新しい版があるか確かめ、安全に上げられるか調べてください。", kind: "1 回", targetKind: "既存の会話", target: "既存の会話「依存の更新」", project: "booking-web", conversation: "依存の更新", status: "終了", next: null, rel: null, error: null, timing: "once", time: "09:00", day: "", weekdays: [], interval: "", cron: "", at: "2026-12-27" },
   { id: "st5", title: "リリース前チェック", prompt: "リリース前の確認をしてください。", kind: "cron 0 9 * * 1-5", targetKind: "既存の会話", target: "既存の会話「リリース前チェック」", project: "shop-api", conversation: "リリース前チェック", status: "有効", next: "12/28 09:00", rel: "あと 2 時間", error: "配達先の会話が閉じています", timing: "cron", time: "", day: "", weekdays: [], interval: "", cron: "0 9 * * 1-5" },
@@ -8270,6 +8283,13 @@ function SchedulePage({ v, open }) {
     const paused = task.status === "一時停止";
     const ended = task.status === "終了";
     const unavailable = !!v.unavailable;
+    const actionsLocked = !!v.dirty || !!v.conflict;
+    const resumeDisabled = paused && !!v.resumeDisabled;
+    const pauseDisabled = actionsLocked || resumeDisabled;
+    const runDisabled = actionsLocked || unavailable || !!task.error || !!v.runWaiting;
+    const disabledAction = "border-line bg-raised text-muted cursor-not-allowed";
+    const enabledAction = "border-line bg-surface";
+    const actionReason = actionsLocked ? "保存するか変更を取り消してから操作してください" : resumeDisabled ? "次に実行する時刻がありません。時刻を変えてから再開してください。" : v.runWaiting ? "前の配達から 60 秒たっていません。17:45:12 以降に実行できます。" : unavailable || task.error ? "配達先の会話が閉じているため、今すぐ実行できません" : task.rel ? `次 ${task.next} (${task.rel})` : "";
     return (
       <div className="flex-1 min-h-0 overflow-auto bg-ground p-4 text-[13px] leading-6" data-sketch-change="schedule:詳細の画面">
         <div className="mx-auto max-w-[52rem] rounded-xl border border-line bg-surface p-4">
@@ -8338,10 +8358,10 @@ function SchedulePage({ v, open }) {
               </div>
               {v.dirty || v.conflict ? <div className="mt-4 flex items-center gap-2"><button type="button" disabled={v.conflict} className={`h-9 rounded-md px-4 text-[13px] font-bold ${v.conflict ? "bg-raised text-muted" : "bg-accent text-surface"}`}>保存する</button><button type="button" className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]">変更を取り消す</button></div> : null}
               <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-                {paused ? <button type="button" className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]">再開</button> : <button type="button" disabled={ended} className={`h-9 rounded-md border border-line bg-surface px-4 text-[13px] ${ended ? "text-muted" : ""}`}>一時停止</button>}
-                <button type="button" disabled={unavailable || !!task.error} className={`h-9 rounded-md border border-line bg-surface px-4 text-[13px] ${unavailable || task.error ? "text-muted" : ""}`}>今すぐ実行</button>
-                <span className="text-[12px] text-muted">{unavailable || task.error ? "配達先の会話が閉じているため、今すぐ実行できません" : task.rel ? `次 ${task.next} (${task.rel})` : ""}</span>
-                <button type="button" onClick={() => setConfirm(true)} className="ml-auto h-9 rounded-md border border-wait px-4 text-[13px] text-wait">削除する</button>
+                {!ended ? <button type="button" aria-disabled={pauseDisabled} className={`h-9 rounded-md border px-4 text-[13px] ${pauseDisabled ? disabledAction : enabledAction}`}>{paused ? "再開" : "一時停止"}</button> : null}
+                <button type="button" aria-disabled={runDisabled} className={`h-9 rounded-md border px-4 text-[13px] ${runDisabled ? disabledAction : enabledAction}`} data-sketch-change={runDisabled ? "schedule:押せないボタン" : undefined}>今すぐ実行</button>
+                <span className="text-[12px] text-muted">{actionReason}</span>
+                <button type="button" aria-disabled={actionsLocked} onClick={() => setConfirm(true)} className={`ml-auto h-9 rounded-md border px-4 text-[13px] ${actionsLocked ? disabledAction : "border-wait bg-surface text-wait"}`}>削除する</button>
               </div>
             </div>
           )}
@@ -8365,8 +8385,11 @@ function SchedulePage({ v, open }) {
         <div className="mt-4 border-t border-line">
           {rows.length ? rows.map((t) => (
             <button key={t.id} type="button" onClick={() => open({ s: "schedule", id: t.id })} className="block w-full border-b border-line px-1 py-3 text-left hover:bg-raised" data-sketch-change="schedule:タスクの行">
-              <span className="block text-[14px] font-medium text-ink">{t.title}</span>
-              <span className="mt-0.5 block text-[12px] text-muted">{t.status} · {t.kind}{t.next ? ` · 次 ${t.next} (${t.rel})` : ""}{t.error ? <span className="text-wait"> · 配達できません: {t.error}</span> : null}</span>
+              <span className="flex items-baseline gap-2">
+                <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-ink">{t.title}</span>
+                <span className="max-w-[40%] shrink-0 truncate text-[12px] text-muted" data-sketch-change="schedule:一覧の行のプロジェクト名">{t.project}</span>
+              </span>
+              <span className="mt-0.5 block truncate text-[12px] text-muted">{t.status} · {t.kind}{t.next ? ` · 次 ${t.next} (${t.rel})` : ""}{t.error ? <span className="text-wait"> · 配達できません: {t.error}</span> : null}</span>
             </button>
           )) : <p className="py-8 text-center text-[13px] text-muted">{v.empty || status === "すべて" ? "定期タスクはありません" : `条件に合う定期タスクはありません`}</p>}
         </div>
@@ -8683,6 +8706,8 @@ const SKETCH_VIEWS = {
   "pc-schedule-task--delete": pc({ s: "schedule", id: "st1", deleteConfirm: true }),
   "pc-schedule-task--conflict": pc({ s: "schedule", id: "st1", conflict: true }),
   "pc-schedule-task--unavailable": pc({ s: "schedule", id: "st5", unavailable: true }),
+  "pc-schedule-task--run-waiting": pc({ s: "schedule", id: "st1", runWaiting: true }),
+  "pc-schedule-task--resume-disabled": pc({ s: "schedule", id: "st3", resumeDisabled: true }),
   "pc-schedule-new": pc({ s: "schedule", new: true }),
   "pc-schedule-new--key-missing": pc({ s: "schedule", new: true, noKey: true, aiAgent: "Claude Code" }),
   "pc-schedule-new--codex": pc({ s: "schedule", new: true, aiAgent: "Codex" }),
@@ -8821,6 +8846,8 @@ const SKETCH_VIEWS = {
   "phone-schedule-task--records": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st1", tab: "records" }]),
   "phone-schedule-task--records-pruned": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st1", tab: "records", pruned: true }]),
   "phone-schedule-task--unavailable": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st5", unavailable: true }]),
+  "phone-schedule-task--run-waiting": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st1", runWaiting: true }]),
+  "phone-schedule-task--resume-disabled": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st3", resumeDisabled: true }]),
   "phone-schedule-new": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-new" }]),
   "phone-schedule-new--key-missing": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-new", noKey: true, aiAgent: "Claude Code" }]),
   "phone-schedule-new--codex": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-new", aiAgent: "Codex" }]),

@@ -224,8 +224,15 @@ export function SchedulePage({
                   className="block w-full border-b border-line px-1 py-3 text-left hover:bg-raised"
                   onClick={() => controller.navigate(`/schedule/${encodeURIComponent(task.id)}`)}
                 >
-                  <span className="block truncate text-[14px] font-medium text-ink">
-                    {task.title}
+                  <span className="flex items-baseline gap-2">
+                    <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-ink">
+                      {task.title}
+                    </span>
+                    {task.target.projectName ? (
+                      <span className="max-w-[40%] shrink-0 truncate text-[12px] text-muted">
+                        {task.target.projectName}
+                      </span>
+                    ) : null}
                   </span>
                   <span className="mt-0.5 block truncate text-[12px] text-muted">
                     {second.text}

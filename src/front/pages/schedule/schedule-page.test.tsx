@@ -152,6 +152,20 @@ const scheduleStub = () => {
   };
 };
 
+function expectDisabledAction(button: HTMLElement) {
+  expect(button).toHaveAttribute("aria-disabled", "true");
+  expect(button.className).toContain("bg-raised");
+  expect(button.className).toContain("text-muted");
+  expect(button.className).toContain("cursor-not-allowed");
+}
+
+function expectEnabledAction(button: HTMLElement) {
+  expect(button).toHaveAttribute("aria-disabled", "false");
+  expect(button.className).toContain("bg-surface");
+  expect(button.className).not.toContain("bg-raised");
+  expect(button.className).not.toContain("cursor-not-allowed");
+}
+
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -184,7 +198,7 @@ describe("PC の定期タスクの一覧", () => {
     );
     expect(await screen.findByText("早いタスク")).toBeInTheDocument();
     const rows = Array.from(document.querySelectorAll("[data-schedule-row]"));
-    expect(rows.map((row) => row.querySelector("span")?.textContent)).toEqual([
+    expect(rows.map((row) => row.firstElementChild?.firstElementChild?.textContent)).toEqual([
       "早いタスク",
       "遅いタスク",
     ]);
@@ -193,6 +207,51 @@ describe("PC の定期タスクの一覧", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/配達できません/)).toBeInTheDocument();
     expect(rows).toHaveLength(2);
+  });
+
+  it("一覧の行は題名と同じ行の右端にプロジェクト名を出し、プロジェクト名が空なら出さない", async () => {
+    const base = taskView();
+    const api = apiMock({
+      list: vi.fn(async () => [
+        taskView({
+          id: "notes",
+          title: "見張りの PR チェック",
+          target: { ...base.target, projectName: "notes-cli" },
+        }),
+        taskView({
+          id: "empty",
+          title: "プロジェクトの無いタスク",
+          target: { ...base.target, projectName: "" },
+        }),
+      ]),
+    });
+    renderSwr(
+      <SchedulePage
+        controller={controller()}
+        api={api}
+        store={createScheduleStore({ api })}
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+    );
+    await screen.findByText("見張りの PR チェック");
+    const rows = Array.from(document.querySelectorAll("[data-schedule-row]"));
+    const firstLine = rows[0]!.firstElementChild as HTMLElement;
+    const titleAndProject = Array.from(firstLine.children) as HTMLElement[];
+    expect(firstLine.className).toContain("flex");
+    expect(titleAndProject.map((span) => span.textContent)).toEqual([
+      "見張りの PR チェック",
+      "notes-cli",
+    ]);
+    expect(titleAndProject[0]!.className).toContain("truncate");
+    expect(titleAndProject[1]!.className).toContain("max-w-[40%]");
+    expect(titleAndProject[1]!.className).toContain("truncate");
+    expect(titleAndProject[1]!.className).toContain("text-[12px]");
+    expect(titleAndProject[1]!.className).toContain("text-muted");
+    const emptyLine = rows[1]!.firstElementChild as HTMLElement;
+    expect(Array.from(emptyLine.children).map((span) => span.textContent)).toEqual([
+      "プロジェクトの無いタスク",
+    ]);
   });
 
   it("絞り込みと検索 (題名と指示の部分一致、英字の大文字小文字を区別しない) で絞り、該当が無ければ文言を変える", async () => {
@@ -592,7 +651,11 @@ describe("PC の定期タスクの詳細", () => {
       api: apiMock({ patch, run, remove, get }),
       controller: controller(),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "一時停止" }));
+    const pauseButton = await screen.findByRole("button", { name: "一時停止" });
+    expectEnabledAction(pauseButton);
+    expectEnabledAction(screen.getByRole("button", { name: "今すぐ実行" }));
+    expectEnabledAction(screen.getByRole("button", { name: "削除する" }));
+    fireEvent.click(pauseButton);
     await waitFor(() =>
       expect(patch).toHaveBeenCalledWith("t1", { expected_revision: 3, active: false }),
     );
@@ -601,13 +664,15 @@ describe("PC の定期タスクの詳細", () => {
     await waitFor(() =>
       expect(patch).toHaveBeenLastCalledWith("t1", { expected_revision: 3, active: true }),
     );
-    fireEvent.click(await screen.findByRole("button", { name: "今すぐ実行" }));
+    const runButton = await screen.findByRole("button", { name: "今すぐ実行" });
+    expectEnabledAction(runButton);
+    fireEvent.click(runButton);
     await waitFor(() => expect(run).toHaveBeenCalledWith("t1", 4));
-    await waitFor(() => expect(screen.getByText(/60 秒たっていません/)).toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "今すぐ実行" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    expect(
+      await screen.findByText("前の配達から 60 秒たっていません。17:31:00 以降に実行できます。"),
+    ).toBeInTheDocument();
+    expectDisabledAction(screen.getByRole("button", { name: "今すぐ実行" }));
+    expectEnabledAction(screen.getByRole("button", { name: "削除する" }));
     fireEvent.click(screen.getByRole("button", { name: "削除する" }));
     const no = screen.getByRole("button", { name: "いいえ (n)" });
     expect(no).toHaveFocus();
@@ -627,7 +692,7 @@ describe("PC の定期タスクの詳細", () => {
     expect(
       await screen.findByText("次に実行する時刻がありません。時刻を変えてから再開してください。"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "再開" })).toHaveAttribute("aria-disabled", "true");
+    expectDisabledAction(screen.getByRole("button", { name: "再開" }));
     expect(api.patch).not.toHaveBeenCalled();
     unmount();
     const failed = taskView({
@@ -639,11 +704,77 @@ describe("PC の定期タスクの詳細", () => {
     const patch = vi.fn(async () => taskView({ status: "active", revision: 4 }));
     renderDetail({ api: apiMock({ get: vi.fn(async () => failed), patch }) });
     const resume = await screen.findByRole("button", { name: "再開" });
-    expect(resume).toHaveAttribute("aria-disabled", "false");
+    expectEnabledAction(resume);
     fireEvent.click(resume);
     await waitFor(() =>
       expect(patch).toHaveBeenCalledWith("t1", { expected_revision: 3, active: true }),
     );
+  });
+
+  it("書き換えの途中は操作のボタンが薄い灰色の地と灰色の文字になり、理由を横に出す", async () => {
+    renderDetail();
+    await screen.findByLabelText("定期タスクの名前");
+    for (const name of ["一時停止", "今すぐ実行", "削除する"]) {
+      expectEnabledAction(screen.getByRole("button", { name }));
+    }
+    fireEvent.change(screen.getByLabelText("定期タスクの名前"), {
+      target: { value: "書きかけ" },
+    });
+    for (const name of ["一時停止", "今すぐ実行", "削除する"]) {
+      expectDisabledAction(screen.getByRole("button", { name }));
+    }
+    expect(screen.getByText("保存するか変更を取り消してから操作してください")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "変更を取り消す" }));
+    for (const name of ["一時停止", "今すぐ実行", "削除する"]) {
+      expectEnabledAction(screen.getByRole("button", { name }));
+    }
+  });
+
+  it("操作の要求を送っているあいだは操作のボタンが押せない見た目になり、理由の文を出さない", async () => {
+    let resolvePatch: (task: ScheduleTaskView) => void = () => {};
+    const patch = vi.fn(
+      () =>
+        new Promise<ScheduleTaskView>((resolve) => {
+          resolvePatch = resolve;
+        }),
+    );
+    renderDetail({ api: apiMock({ patch }) });
+    await screen.findByLabelText("定期タスクの名前");
+    expect(screen.getByText("次 12/27 19:30 (あと 2 時間)")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "一時停止" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    for (const name of ["一時停止", "今すぐ実行", "削除する"]) {
+      expectDisabledAction(screen.getByRole("button", { name }));
+    }
+    expect(screen.queryByText("次 12/27 19:30 (あと 2 時間)")).not.toBeInTheDocument();
+    await act(async () => resolvePatch(taskView({ revision: 4 })));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "一時停止" })).toHaveAttribute(
+        "aria-disabled",
+        "false",
+      ),
+    );
+    expect(screen.getByText("次 12/27 19:30 (あと 2 時間)")).toBeInTheDocument();
+  });
+
+  it("今すぐ実行は 60 秒たつと押せる見た目に戻り、理由の文が消える", async () => {
+    let now = NOW;
+    const stub = scheduleStub();
+    const task = taskView({ lastDeliveredAt: NOW, runNowAvailableAt: NOW + 60_000 });
+    renderDetail({
+      api: apiMock({ get: vi.fn(async () => task) }),
+      now: () => now,
+      schedule: stub.schedule,
+    });
+    expect(
+      await screen.findByText("前の配達から 60 秒たっていません。17:31:00 以降に実行できます。"),
+    ).toBeInTheDocument();
+    expectDisabledAction(screen.getByRole("button", { name: "今すぐ実行" }));
+    expectEnabledAction(screen.getByRole("button", { name: "一時停止" }));
+    now += 60_000;
+    await act(async () => stub.tick());
+    expectEnabledAction(screen.getByRole("button", { name: "今すぐ実行" }));
+    expect(screen.queryByText(/60 秒たっていません/)).not.toBeInTheDocument();
   });
 
   it("配達先が閉じているときは今すぐ実行を押せず理由を出す", async () => {

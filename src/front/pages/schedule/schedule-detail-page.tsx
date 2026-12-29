@@ -440,6 +440,21 @@ export function ScheduleDetailPage({
   const resumeReason = resumeDisabledReason(task, now, timeZone);
   const runDisabledReason = scheduleTargetDisabledReason(task, now, timeZone);
   const pauseOrResumeLabel = task.status === "paused" ? "再開" : "一時停止";
+  const pauseDisabled = dirty || busy || (task.status === "paused" && resumeReason !== null);
+  const runDisabled = dirty || busy || runDisabledReason !== null;
+  const deleteDisabled = dirty || busy;
+  const actionMessage = busy
+    ? ""
+    : dirty
+      ? "保存するか変更を取り消してから操作してください"
+      : task.status === "paused" && resumeReason
+        ? resumeReason
+        : (runDisabledReason ??
+          (task.status === "active" && task.nextRunAt !== null
+            ? task.nextRunAt <= now && task.lastError === null
+              ? "配達待ち"
+              : `次 ${formatLocalShort(task.nextRunAt, now, timeZone)} (${formatRelativeUntil(task.nextRunAt, now)})`
+            : ""));
 
   return (
     <div
@@ -676,17 +691,12 @@ export function ScheduleDetailPage({
               {task.status !== "ended" ? (
                 <button
                   type="button"
-                  aria-disabled={
-                    dirty || busy || (task.status === "paused" && resumeReason !== null)
-                  }
-                  className={`h-9 rounded-md border border-line bg-surface px-4 text-[13px] ${
-                    dirty || busy || (task.status === "paused" && resumeReason !== null)
-                      ? "text-muted"
-                      : ""
+                  aria-disabled={pauseDisabled}
+                  className={`h-9 rounded-md border border-line px-4 text-[13px] ${
+                    pauseDisabled ? "bg-raised text-muted cursor-not-allowed" : "bg-surface"
                   }`}
                   onClick={() => {
-                    if (dirty || busy) return;
-                    if (task.status === "paused" && resumeReason !== null) return;
+                    if (pauseDisabled) return;
                     void runAction(task.status === "paused" ? "resume" : "pause");
                   }}
                 >
@@ -695,37 +705,28 @@ export function ScheduleDetailPage({
               ) : null}
               <button
                 type="button"
-                aria-disabled={dirty || busy || runDisabledReason !== null}
-                className={`h-9 rounded-md border border-line bg-surface px-4 text-[13px] ${
-                  dirty || busy || runDisabledReason !== null ? "text-muted" : ""
+                aria-disabled={runDisabled}
+                className={`h-9 rounded-md border border-line px-4 text-[13px] ${
+                  runDisabled ? "bg-raised text-muted cursor-not-allowed" : "bg-surface"
                 }`}
                 onClick={() => {
-                  if (dirty || busy || runDisabledReason !== null) return;
+                  if (runDisabled) return;
                   void runAction("run");
                 }}
               >
                 今すぐ実行
               </button>
-              <span className="min-w-0 text-[12px] text-muted">
-                {dirty
-                  ? "保存するか変更を取り消してから操作してください"
-                  : task.status === "paused" && resumeReason
-                    ? resumeReason
-                    : (runDisabledReason ??
-                      (task.status === "active" && task.nextRunAt !== null
-                        ? task.nextRunAt <= now && task.lastError === null
-                          ? "配達待ち"
-                          : `次 ${formatLocalShort(task.nextRunAt, now, timeZone)} (${formatRelativeUntil(task.nextRunAt, now)})`
-                        : ""))}
-              </span>
+              <span className="min-w-0 text-[12px] text-muted">{actionMessage}</span>
               <button
                 type="button"
-                aria-disabled={dirty || busy}
-                className={`ml-auto h-9 rounded-md border border-wait px-4 text-[13px] text-wait ${
-                  dirty || busy ? "opacity-60" : ""
+                aria-disabled={deleteDisabled}
+                className={`ml-auto h-9 rounded-md border px-4 text-[13px] ${
+                  deleteDisabled
+                    ? "border-line bg-raised text-muted cursor-not-allowed"
+                    : "border-wait bg-surface text-wait"
                 }`}
                 onClick={() => {
-                  if (dirty || busy) return;
+                  if (deleteDisabled) return;
                   setConfirming(true);
                 }}
               >

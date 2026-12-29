@@ -181,7 +181,16 @@ export function ScheduleListScreen({
                 onClick={() => navigation.open(`/schedule/${encodeURIComponent(task.id)}`)}
                 className="block min-h-[56px] w-full border-b border-line px-4 py-2 text-left active:bg-raised"
               >
-                <span className="block text-[15px] font-medium">{task.title}</span>
+                <span className="flex items-baseline gap-2">
+                  <span className="min-w-0 flex-1 truncate text-[15px] font-medium">
+                    {task.title}
+                  </span>
+                  {task.target.projectName ? (
+                    <span className="max-w-[40%] shrink-0 truncate text-[12px] text-muted">
+                      {task.target.projectName}
+                    </span>
+                  ) : null}
+                </span>
                 <span className="block truncate text-[12px] text-muted">
                   {second.text}
                   {second.error ? (
@@ -556,8 +565,11 @@ export function ScheduleDetailScreen({
     task.status === "paused" &&
     task.lastError === null &&
     nextOccurrence(timing, now, timeZone) === null
-      ? "次に実行する時刻がありません。時刻を変えてから編集してください。"
+      ? "次に実行する時刻がありません。時刻を変えてから再開してください。"
       : null;
+  const pauseDisabled = dirty || busy || (task.status === "paused" && resumeReason !== null);
+  const runDisabled = dirty || busy || runReason !== null;
+  const deleteDisabled = dirty || busy;
   const base = `/schedule/${encodeURIComponent(id)}`;
   return (
     <>
@@ -698,17 +710,14 @@ export function ScheduleDetailScreen({
               {task.status !== "ended" ? (
                 <button
                   type="button"
-                  aria-disabled={
-                    dirty || busy || (task.status === "paused" && resumeReason !== null)
-                  }
-                  className={`h-11 rounded-lg border border-line bg-surface px-4 text-[15px] ${
-                    dirty || busy || (task.status === "paused" && resumeReason !== null)
-                      ? "text-muted"
-                      : ""
+                  aria-disabled={pauseDisabled}
+                  className={`h-11 rounded-lg border px-4 text-[15px] ${
+                    pauseDisabled
+                      ? "border-line bg-raised text-muted cursor-not-allowed"
+                      : "border-line bg-surface"
                   }`}
                   onClick={() => {
-                    if (dirty || busy) return;
-                    if (task.status === "paused" && resumeReason !== null) return;
+                    if (pauseDisabled) return;
                     void runAction(task.status === "paused" ? "resume" : "pause");
                   }}
                 >
@@ -717,12 +726,14 @@ export function ScheduleDetailScreen({
               ) : null}
               <button
                 type="button"
-                aria-disabled={dirty || busy || runReason !== null}
-                className={`h-11 rounded-lg border border-line bg-surface px-4 text-[15px] ${
-                  dirty || busy || runReason !== null ? "text-muted" : ""
+                aria-disabled={runDisabled}
+                className={`h-11 rounded-lg border px-4 text-[15px] ${
+                  runDisabled
+                    ? "border-line bg-raised text-muted cursor-not-allowed"
+                    : "border-line bg-surface"
                 }`}
                 onClick={() => {
-                  if (dirty || busy || runReason !== null) return;
+                  if (runDisabled) return;
                   void runAction("run");
                 }}
               >
@@ -730,19 +741,21 @@ export function ScheduleDetailScreen({
               </button>
               <button
                 type="button"
-                aria-disabled={dirty || busy}
-                className={`ml-auto h-11 rounded-lg border border-wait px-4 text-[15px] text-wait ${
-                  dirty || busy ? "opacity-60" : ""
+                aria-disabled={deleteDisabled}
+                className={`ml-auto h-11 rounded-lg border px-4 text-[15px] ${
+                  deleteDisabled
+                    ? "border-line bg-raised text-muted cursor-not-allowed"
+                    : "border-wait bg-surface text-wait"
                 }`}
                 onClick={() => {
-                  if (dirty || busy) return;
+                  if (deleteDisabled) return;
                   void deleteTask();
                 }}
               >
                 削除する
               </button>
             </div>
-            {dirty ? (
+            {busy ? null : dirty ? (
               <p className="mt-2 text-[12px] text-muted">
                 保存するか変更を取り消してから操作してください
               </p>

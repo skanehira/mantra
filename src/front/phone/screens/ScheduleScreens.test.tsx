@@ -112,6 +112,20 @@ function services(overrides: Partial<PhoneScheduleServices> = {}): PhoneSchedule
 const renderSwr = (ui: ReactElement) =>
   render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{ui}</SWRConfig>);
 
+function expectDisabledAction(button: HTMLElement) {
+  expect(button).toHaveAttribute("aria-disabled", "true");
+  expect(button.className).toContain("bg-raised");
+  expect(button.className).toContain("text-muted");
+  expect(button.className).toContain("cursor-not-allowed");
+}
+
+function expectEnabledAction(button: HTMLElement) {
+  expect(button).toHaveAttribute("aria-disabled", "false");
+  expect(button.className).toContain("bg-surface");
+  expect(button.className).not.toContain("bg-raised");
+  expect(button.className).not.toContain("cursor-not-allowed");
+}
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -145,6 +159,48 @@ describe("スマホの定期タスク", () => {
     expect(navigation.current()).toBe("/schedule/b");
     fireEvent.click(screen.getByRole("button", { name: "新規" }));
     expect(navigation.current()).toBe("/schedule/new");
+  });
+
+  it("一覧の行は題名と同じ行の右端にプロジェクト名を出し、プロジェクト名が空なら出さない", async () => {
+    const base = taskView();
+    const api = apiMock({
+      list: vi.fn(async () => [
+        taskView({
+          id: "notes",
+          title: "見張りの PR チェック",
+          target: { ...base.target, projectName: "notes-cli" },
+        }),
+        taskView({
+          id: "empty",
+          title: "プロジェクトの無いタスク",
+          target: { ...base.target, projectName: "" },
+        }),
+      ]),
+    });
+    renderSwr(
+      <ScheduleListScreen
+        services={services({ api })}
+        navigation={createMemoryNavigation("/schedule")}
+      />,
+    );
+    await screen.findByText("見張りの PR チェック");
+    const rows = Array.from(document.querySelectorAll("[data-phone-schedule-list] > button"));
+    const firstLine = rows[0]!.firstElementChild as HTMLElement;
+    const titleAndProject = Array.from(firstLine.children) as HTMLElement[];
+    expect(firstLine.className).toContain("flex");
+    expect(titleAndProject.map((span) => span.textContent)).toEqual([
+      "見張りの PR チェック",
+      "notes-cli",
+    ]);
+    expect(titleAndProject[0]!.className).toContain("truncate");
+    expect(titleAndProject[1]!.className).toContain("max-w-[40%]");
+    expect(titleAndProject[1]!.className).toContain("truncate");
+    expect(titleAndProject[1]!.className).toContain("text-[12px]");
+    expect(titleAndProject[1]!.className).toContain("text-muted");
+    const emptyLine = rows[1]!.firstElementChild as HTMLElement;
+    expect(Array.from(emptyLine.children).map((span) => span.textContent)).toEqual([
+      "プロジェクトの無いタスク",
+    ]);
   });
 
   it("一覧の読み込み中と空と失敗の表示を出し、配信で読み直す", async () => {
@@ -210,6 +266,7 @@ describe("スマホの定期タスク", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("定期タスクの名前")).toHaveValue("新しい題名"),
     );
+    expectEnabledAction(screen.getByRole("button", { name: "一時停止" }));
     fireEvent.click(screen.getByRole("button", { name: "一時停止" }));
     await waitFor(() =>
       expect(patch).toHaveBeenLastCalledWith("t1", { expected_revision: 4, active: false }),
@@ -221,9 +278,14 @@ describe("スマホの定期タスク", () => {
     );
     const runButton = await screen.findByRole("button", { name: "今すぐ実行" });
     expect(runButton.className).toContain("h-11");
+    expectEnabledAction(runButton);
     fireEvent.click(runButton);
     await waitFor(() => expect(run).toHaveBeenCalledWith("t1", 6));
-    await waitFor(() => expect(screen.getByText(/60 秒たっていません/)).toBeInTheDocument());
+    expect(
+      await screen.findByText("前の配達から 60 秒たっていません。17:31:00 以降に実行できます。"),
+    ).toBeInTheDocument();
+    expectDisabledAction(screen.getByRole("button", { name: "今すぐ実行" }));
+    expectEnabledAction(screen.getByRole("button", { name: "削除する" }));
     const removeButton = screen.getByRole("button", { name: "削除する" });
     expect(removeButton.className).toContain("h-11");
     fireEvent.click(removeButton);
@@ -629,18 +691,112 @@ describe("スマホの定期タスク", () => {
         navigation={createMemoryNavigation("/schedule/t1")}
       />,
     );
-    expect(await screen.findByRole("button", { name: "今すぐ実行" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    expect(
+      await screen.findByText("前の配達から 60 秒たっていません。17:31:00 以降に実行できます。"),
+    ).toBeInTheDocument();
+    expectDisabledAction(screen.getByRole("button", { name: "今すぐ実行" }));
+    expectEnabledAction(screen.getByRole("button", { name: "一時停止" }));
     now += 60_000;
     await act(async () => {
       timers.splice(0).forEach((run) => run());
     });
-    expect(screen.getByRole("button", { name: "今すぐ実行" })).toHaveAttribute(
-      "aria-disabled",
-      "false",
+    expectEnabledAction(screen.getByRole("button", { name: "今すぐ実行" }));
+    expect(screen.queryByText(/60 秒たっていません/)).not.toBeInTheDocument();
+  });
+
+  it("書き換えの途中は操作のボタンが薄い灰色の地と灰色の文字になり、理由をボタンの下に出す", async () => {
+    renderSwr(
+      <ScheduleDetailScreen
+        id="t1"
+        tab="rules"
+        services={services()}
+        navigation={createMemoryNavigation("/schedule/t1")}
+      />,
     );
+    await screen.findByLabelText("定期タスクの名前");
+    for (const name of ["一時停止", "今すぐ実行", "削除する"]) {
+      expectEnabledAction(screen.getByRole("button", { name }));
+    }
+    fireEvent.change(screen.getByLabelText("定期タスクの名前"), {
+      target: { value: "書きかけ" },
+    });
+    for (const name of ["一時停止", "今すぐ実行", "削除する"]) {
+      expectDisabledAction(screen.getByRole("button", { name }));
+    }
+    expect(screen.getByText("保存するか変更を取り消してから操作してください")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "変更を取り消す" }));
+    for (const name of ["一時停止", "今すぐ実行", "削除する"]) {
+      expectEnabledAction(screen.getByRole("button", { name }));
+    }
+  });
+
+  it("操作の要求を送っているあいだは操作のボタンが押せない見た目になり、理由の文を出さない", async () => {
+    let resolveRemove: (value: { id: string; deleted: true }) => void = () => {};
+    const remove = vi.fn(
+      () =>
+        new Promise<{ id: string; deleted: true }>((resolve) => {
+          resolveRemove = resolve;
+        }),
+    );
+    const task = taskView({ lastDeliveredAt: NOW, runNowAvailableAt: NOW + 60_000 });
+    const navigation = createMemoryNavigation("/schedule/t1");
+    renderSwr(
+      <ScheduleDetailScreen
+        id="t1"
+        tab="rules"
+        services={services({
+          api: apiMock({ get: vi.fn(async () => task), remove }),
+        })}
+        navigation={navigation}
+      />,
+    );
+    const reason = "前の配達から 60 秒たっていません。17:31:00 以降に実行できます。";
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expectDisabledAction(screen.getByRole("button", { name: "今すぐ実行" }));
+    expectEnabledAction(screen.getByRole("button", { name: "削除する" }));
+    fireEvent.click(screen.getByRole("button", { name: "削除する" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+    expectDisabledAction(screen.getByRole("button", { name: "今すぐ実行" }));
+    expectDisabledAction(screen.getByRole("button", { name: "削除する" }));
+    await act(async () => resolveRemove({ id: "t1", deleted: true }));
+    await waitFor(() => expect(navigation.current()).toBe("/schedule"));
+  });
+
+  it("再開できないときは理由を出して薄い灰色の地と灰色の文字で押せず、失敗の理由があるときは再開できる", async () => {
+    const oncePast = taskView({
+      status: "paused",
+      timing: { kind: "once", at: "2026-12-27T09:00:00+09:00" },
+      nextRunAt: null,
+    });
+    renderSwr(
+      <ScheduleDetailScreen
+        id="t1"
+        tab="rules"
+        services={services({ api: apiMock({ get: vi.fn(async () => oncePast) }) })}
+        navigation={createMemoryNavigation("/schedule/t1")}
+      />,
+    );
+    expect(
+      await screen.findByText("次に実行する時刻がありません。時刻を変えてから再開してください。"),
+    ).toBeInTheDocument();
+    expectDisabledAction(screen.getByRole("button", { name: "再開" }));
+    cleanup();
+    const failed = taskView({
+      status: "paused",
+      timing: { kind: "once", at: "2026-12-27T09:00:00+09:00" },
+      nextRunAt: null,
+      lastError: "配達先の会話が閉じています",
+    });
+    renderSwr(
+      <ScheduleDetailScreen
+        id="t1"
+        tab="rules"
+        services={services({ api: apiMock({ get: vi.fn(async () => failed) }) })}
+        navigation={createMemoryNavigation("/schedule/t1")}
+      />,
+    );
+    expectEnabledAction(await screen.findByRole("button", { name: "再開" }));
   });
 
   it("一覧のタブから開いた詳細を削除すると、積んだ画面を戻って一覧のタブの画面に着き、ブラウザの戻るで詳細にも重複した一覧にも戻らない", async () => {
