@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   selectConsumedConversations,
+  selectUnconsumedConversations,
   type CleanupCandidate,
   type CleanupConversation,
   type CleanupLesson,
@@ -46,6 +47,15 @@ const lesson = (id: string, values: Partial<CleanupLesson> = {}): CleanupLesson 
 const proposal = (lessonId: string, state: string): CleanupProposal => ({ lessonId, state });
 const select = (input: Partial<ConsumedConversationInput>) =>
   selectConsumedConversations({
+    conversations: [],
+    scans: [],
+    candidates: [],
+    lessons: [],
+    proposals: [],
+    ...input,
+  });
+const unconsumed = (input: Partial<ConsumedConversationInput>) =>
+  selectUnconsumedConversations({
     conversations: [],
     scans: [],
     candidates: [],
@@ -191,5 +201,73 @@ describe("過去の会話の削除の対象", () => {
         scans: [scan("t")],
       }),
     ).toEqual(["t"]);
+  });
+});
+
+describe("まだ消費していない会話の数", () => {
+  it("閉じていて教訓の抽出が済んでいない会話は、抽出の記録が無いときも途中のときも数える", () => {
+    expect(
+      unconsumed({
+        conversations: [chat("a"), chat("b")],
+        scans: [scan("b", 0)],
+      }),
+    ).toEqual(["a", "b"]);
+  });
+
+  it("閉じていて教訓の抽出が済みでも、未消費の候補がある会話は数える", () => {
+    expect(
+      unconsumed({
+        conversations: [chat("a"), chat("b")],
+        scans: [scan("a"), scan("b")],
+        candidates: [candidate("a"), candidate("b", { lessonId: "l", flagged: true })],
+        lessons: [lesson("l")],
+      }),
+    ).toEqual(["a", "b"]);
+  });
+
+  it("閉じていて教訓の抽出が済み、候補がすべて消費済みの会話は数えない", () => {
+    expect(
+      unconsumed({
+        conversations: [chat("a")],
+        scans: [scan("a")],
+        candidates: [
+          candidate("a", { discardReason: "duplicate" }),
+          candidate("a", { lessonId: "l" }),
+        ],
+        lessons: [lesson("l", { appliedAt: 50 })],
+      }),
+    ).toEqual([]);
+  });
+
+  it("記録が無い閉じた会話は教訓の抽出が済んでいるので数えない", () => {
+    expect(unconsumed({ conversations: [chat("a", { lastSeq: 0 })] })).toEqual([]);
+  });
+
+  it("閉じていない会話は数えず、スレッドは親の会話が閉じていれば閉じているとみなす", () => {
+    expect(
+      unconsumed({
+        conversations: [
+          chat("open", { closedAt: null }),
+          chat("closed", { lastSeq: 0 }),
+          thread("thread-open", "open", { closedAt: null, lastSeq: 0 }),
+          thread("thread-closed", "closed", { closedAt: null, lastSeq: 1 }),
+        ],
+      }),
+    ).toEqual(["thread-closed"]);
+  });
+
+  it("親の会話とスレッドを 1 件ずつ判定し、親が消費済みでスレッドが未消費のときはスレッドだけを数える", () => {
+    expect(
+      unconsumed({
+        conversations: [chat("p"), thread("t", "p")],
+        scans: [scan("p")],
+      }),
+    ).toEqual(["t"]);
+    expect(
+      unconsumed({
+        conversations: [chat("p"), thread("t", "p")],
+        scans: [scan("t")],
+      }),
+    ).toEqual(["p"]);
   });
 });

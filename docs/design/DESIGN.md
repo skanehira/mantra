@@ -601,6 +601,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | GET | `/api/improvements/:id` | 改善案の教訓・根拠・変更の単位・差分・コメント | `features/improvements.md` |
 | GET | `/api/improvement-items/:id/file` | 変更の単位のファイル全体 (行の印とファイルの行番号付き) | `features/improvements.md` |
 | GET | `/api/improvements/progress` | 回の進捗と改善案の動き (進捗の画面) | `features/improvements.md` |
+| GET | `/api/improvements/unconsumed-conversations` | まだ消費していない会話の数 | `features/improvements.md` |
 | POST | `/api/improvements/:id/adopt` | 改善案を採用するか、採用を取り消す | `features/improvements.md` |
 | POST | `/api/improvements/:id/reject` | 理由の文を書いて改善案を却下する | `features/improvements.md` |
 | POST | `/api/improvement-items/:id/comments` | 変更の単位にコメントし、AI に返信を頼む | `features/improvements.md` |

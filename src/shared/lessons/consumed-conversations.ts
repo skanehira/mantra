@@ -1,5 +1,5 @@
-import type { LessonFields } from "../../../../shared/api/lessons";
-import { lessonStatus, type LessonProposal } from "../../../../shared/lessons/status";
+import type { LessonFields } from "../api/lessons";
+import { lessonStatus, type LessonProposal } from "./status";
 
 export type CleanupConversation = {
   id: string;
@@ -38,7 +38,7 @@ export type ConsumedConversationInput = {
   proposals: readonly CleanupProposal[];
 };
 
-export function selectConsumedConversations(input: ConsumedConversationInput): string[] {
+function createJudgment(input: ConsumedConversationInput) {
   const conversations = new Map(input.conversations.map((item) => [item.id, item]));
   const scans = new Map(input.scans.map((item) => [item.conversationId, item.throughSeq]));
   const candidatesByConversation = new Map<string, CleanupCandidate[]>();
@@ -120,7 +120,11 @@ export function selectConsumedConversations(input: ConsumedConversationInput): s
           (conversations.get(conversation.parentConversationId)?.closedAt ?? null) !== null);
   const eligible = (conversation: CleanupConversation) =>
     closed(conversation) && extracted(conversation) && consumed(conversation.id);
+  return { closed, extracted, consumed, eligible };
+}
 
+export function selectConsumedConversations(input: ConsumedConversationInput): string[] {
+  const { eligible } = createJudgment(input);
   const selected = new Set<string>();
   const chats = input.conversations.filter((item) => item.kind === "chat");
   const chatIds = new Set(chats.map((item) => item.id));
@@ -142,4 +146,15 @@ export function selectConsumedConversations(input: ConsumedConversationInput): s
     if (thread.closedAt !== null && eligible(thread)) selected.add(thread.id);
   }
   return [...selected].sort();
+}
+
+export function selectUnconsumedConversations(input: ConsumedConversationInput): string[] {
+  const { closed, extracted, consumed } = createJudgment(input);
+  return input.conversations
+    .filter(
+      (conversation) =>
+        closed(conversation) && !(extracted(conversation) && consumed(conversation.id)),
+    )
+    .map((conversation) => conversation.id)
+    .sort();
 }

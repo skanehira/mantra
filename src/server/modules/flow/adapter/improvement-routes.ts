@@ -17,11 +17,13 @@ import type { OpenedDatabase } from "../../../../shared/db/open";
 import type { RunnerLink } from "../../../runner-link";
 import { createDiffGit, createGitCli } from "../../../../shared/workspace/git-cli";
 import { readImprovementProgress } from "./improvement-progress-repository";
+import { readUnconsumedConversationCount } from "./improvement-unconsumed-repository";
 import { createImprovementReader } from "../../../../shared/improvements/read-repository";
 
 export type ImprovementServerDependencies = {
   read: ReturnType<typeof createImprovementReader>;
   progress: () => ImprovementsProgress;
+  unconsumed: () => number;
   runner: () => Pick<RunnerLink, "forward">;
 };
 
@@ -37,6 +39,7 @@ export function createImprovementDependencies(
       (cwd, base, head, path) => git.file(cwd, base, head, path),
     ),
     progress: () => readImprovementProgress(database()),
+    unconsumed: () => readUnconsumedConversationCount(database().sqlite),
     runner,
   };
 }
@@ -153,6 +156,7 @@ export function createImprovementRoutes(deps: ImprovementServerDependencies) {
       return c.json(result.file);
     })
     .get("/improvements/progress", (c) => c.json(deps.progress()))
+    .get("/improvements/unconsumed-conversations", (c) => c.json({ count: deps.unconsumed() }))
     .get("/improvements/:id", async (c) => {
       const detail = await deps.read.detail(c.req.param("id"));
       return detail ? c.json(detail) : c.json({ error: improvementErrors.notFound }, 404);

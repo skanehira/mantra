@@ -10,9 +10,11 @@ import type { ReadyScreen } from "../../App";
 import type { BufferController } from "../../buffer/controller";
 import {
   createImprovementsStore,
+  createUnconsumedConversationsStore,
   ImprovementApiError,
   type ImprovementsApi,
   type ImprovementsStore,
+  type UnconsumedConversationsStore,
 } from "../../lib/improvements-api";
 import {
   canAdoptOrReject,
@@ -72,6 +74,7 @@ export const improvementsTitle = "改善案";
 type Props = {
   controller: Pick<BufferController, "navigate">;
   store: ImprovementsStore;
+  unconsumed: UnconsumedConversationsStore;
   api: ImprovementsApi;
   formatTime: (at: number) => string;
   id?: string;
@@ -83,9 +86,18 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "操作に失敗しました。";
 }
 
-export function ImprovementsPage({ controller, store, api, formatTime, id }: Props) {
+export function ImprovementsPage({ controller, store, unconsumed, api, formatTime, id }: Props) {
   const subscribeStore = useCallback((listener: () => void) => store.subscribe(listener), [store]);
   const snapshot = useSyncExternalStore(subscribeStore, store.snapshot);
+  const subscribeUnconsumed = useCallback(
+    (listener: () => void) => unconsumed.subscribe(listener),
+    [unconsumed],
+  );
+  const unconsumedState = useSyncExternalStore(subscribeUnconsumed, unconsumed.snapshot);
+  useEffect(() => {
+    unconsumed.dispatch({ type: "open" });
+    return () => unconsumed.dispatch({ type: "leave" });
+  }, [unconsumed]);
   const data = snapshot.data;
   const round = snapshot.round;
   const improvements = useMemo(
@@ -675,6 +687,11 @@ export function ImprovementsPage({ controller, store, api, formatTime, id }: Pro
           {adoptedCount > 0 ? (
             <span className="text-[12px] font-bold text-done">採用済み {adoptedCount} 件</span>
           ) : null}
+          {unconsumedState.status === "fetched" ? (
+            <span className="text-[12px] text-muted tabular-nums">
+              未処理の会話 {unconsumedState.count} 件
+            </span>
+          ) : null}
           <span className="ml-auto text-[12px] text-muted">最後にまとめた時刻: {lastStarted}</span>
           <button
             type="button"
@@ -1203,6 +1220,7 @@ export function loadImprovementsScreen({
   id: string | undefined;
 }) {
   const store = createImprovementsStore({ api, subscribe });
+  const unconsumed = createUnconsumedConversationsStore({ api, subscribe });
   return Promise.resolve<ReadyScreen>({
     kind: "ready",
     title: improvementsTitle,
@@ -1211,6 +1229,7 @@ export function loadImprovementsScreen({
       <ImprovementsPage
         controller={controller}
         store={store}
+        unconsumed={unconsumed}
         api={api}
         formatTime={formatTime}
         id={id}

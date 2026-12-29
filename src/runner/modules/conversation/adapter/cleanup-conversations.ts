@@ -11,7 +11,7 @@ import {
   type CleanupLesson,
   type CleanupProposal,
   type CleanupScan,
-} from "../domain/consumed-conversations";
+} from "../../../../shared/lessons/consumed-conversations";
 
 type DeletedNotice = Extract<RunnerNotice, { kind: "conversations_deleted" }>;
 

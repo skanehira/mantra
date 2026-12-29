@@ -6,12 +6,19 @@ import {
   improvementSchema,
   improvementsProgressSchema,
   improvementsResponseSchema,
+  unconsumedConversationsSchema,
   type ImprovementComment,
   type Improvement,
   type ImprovementFile,
   type ImprovementsProgress,
   type ImprovementsResponse,
 } from "../../shared/api/improvements";
+import {
+  initialUnconsumedState,
+  unconsumedTransition,
+  type UnconsumedEvent,
+  type UnconsumedState,
+} from "./improvements-unconsumed-state";
 import type { ImprovementView } from "../../shared/settings/improvement";
 import { settingsSchema } from "../../shared/settings/settings-schema";
 import type { ServerMessage } from "../../shared/ws";
@@ -86,6 +93,10 @@ export function createImprovementsApi(fetcher: typeof fetch) {
       improvementSchema.parse(await request(`/api/improvements/${encodeURIComponent(id)}`)),
     progress: async (): Promise<ImprovementsProgress> =>
       improvementsProgressSchema.parse(await request("/api/improvements/progress")),
+    unconsumedConversations: async () =>
+      unconsumedConversationsSchema.parse(
+        await request("/api/improvements/unconsumed-conversations"),
+      ),
     adopt: async (improvementId: string, adopted: boolean) =>
       (await post(`${improvementUrl(improvementId)}/adopt`, { adopted })) as {
         state: "adopted" | "open";
@@ -207,3 +218,50 @@ export function createImprovementsStore(deps: {
   };
 }
 export type ImprovementsStore = ReturnType<typeof createImprovementsStore>;
+
+export function createUnconsumedConversationsStore(deps: {
+  api: Pick<ImprovementsApi, "unconsumedConversations">;
+  subscribe: Subscribe;
+}) {
+  let state: UnconsumedState = initialUnconsumedState;
+  const listeners = new Set<() => void>();
+  let stops: (() => void)[] = [];
+  const dispatch = (event: UnconsumedEvent) => {
+    const result = unconsumedTransition(state, event);
+    state = result.state;
+    listeners.forEach((listener) => listener());
+    for (const effect of result.effects) {
+      if (effect.type !== "request") continue;
+      const request = effect.request;
+      deps.api.unconsumedConversations().then(
+        (response) => dispatch({ type: "response", request, count: response.count }),
+        () => dispatch({ type: "failure" }),
+      );
+    }
+  };
+  return {
+    snapshot: () => state,
+    dispatch,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      if (stops.length === 0) {
+        stops = [
+          deps.subscribe("improvements", () => dispatch({ type: "externalUpdate" })),
+          deps.subscribe("app", (message) => {
+            if (!message || message.type === "settings_changed")
+              dispatch({ type: "externalUpdate" });
+          }),
+          deps.subscribe("inbox", () => dispatch({ type: "externalUpdate" })),
+        ];
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) {
+          stops.forEach((stop) => stop());
+          stops = [];
+        }
+      };
+    },
+  };
+}
+export type UnconsumedConversationsStore = ReturnType<typeof createUnconsumedConversationsStore>;

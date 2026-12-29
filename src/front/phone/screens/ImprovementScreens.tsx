@@ -32,6 +32,7 @@ import {
   reviewCount,
   type ImprovementsApi,
   type ImprovementsStore,
+  type UnconsumedConversationsStore,
 } from "../../lib/improvements-api";
 import { ScreenMessage, Sheet, TopBar } from "../parts";
 import type { PhoneNavigation } from "../routes";
@@ -57,6 +58,7 @@ export type PhoneImprovementServices = {
   api: ImprovementsApi;
   subscribe: (topic: string, receive: (message?: ServerMessage) => void) => () => void;
   count: ImprovementsStore;
+  unconsumed: UnconsumedConversationsStore;
   formatTime: (at: number) => string;
   flash: (text: string) => void;
 };
@@ -505,6 +507,16 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
   const store = services.count;
   const subscribeStore = useCallback((listener: () => void) => store.subscribe(listener), [store]);
   const { data, error } = useSyncExternalStore(subscribeStore, store.snapshot);
+  const unconsumedStore = services.unconsumed;
+  const subscribeUnconsumed = useCallback(
+    (listener: () => void) => unconsumedStore.subscribe(listener),
+    [unconsumedStore],
+  );
+  const unconsumed = useSyncExternalStore(subscribeUnconsumed, unconsumedStore.snapshot);
+  useEffect(() => {
+    unconsumedStore.dispatch({ type: "open" });
+    return () => unconsumedStore.dispatch({ type: "leave" });
+  }, [unconsumedStore]);
   const improvements = data?.improvements ?? [];
   const adopted = adoptedRefs(improvements);
   const lastApply = data?.lastApply ?? null;
@@ -695,9 +707,10 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
     <>
       <TopBar title="改善案" />
       <main className="flex flex-1 flex-col overflow-y-auto">
-        <p className="border-b border-line px-4 py-2 text-[12px] text-muted">
-          レビューを待つ {reviewCount(improvements)} 件
-        </p>
+        <div className="flex flex-wrap gap-x-2 border-b border-line px-4 py-2 text-[12px] text-muted tabular-nums">
+          <span>レビューを待つ {reviewCount(improvements)} 件</span>
+          {unconsumed.status === "fetched" ? <span>未処理の会話 {unconsumed.count} 件</span> : null}
+        </div>
         {error ? <ScreenMessage message={error} navigation={navigation} /> : null}
         {lastApply && lastApply.closedAt === null && data ? (
           <LastApplyBox

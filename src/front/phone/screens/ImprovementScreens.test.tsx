@@ -11,6 +11,7 @@ import type { ServerMessage } from "../../../shared/ws";
 import type { ImprovementView } from "../../../shared/settings/improvement";
 import {
   createImprovementsStore,
+  createUnconsumedConversationsStore,
   ImprovementApiError,
   type ImprovementsApi,
 } from "../../lib/improvements-api";
@@ -118,6 +119,7 @@ async function mount(
     lastApply?: ImprovementsResponse["lastApply"];
     api?: Partial<ImprovementsApi>;
     round?: ImprovementView;
+    unconsumed?: number;
   } = {},
 ) {
   const state: ImprovementsResponse = {
@@ -157,9 +159,14 @@ async function mount(
     retry: vi.fn(async () => ({})),
     closeApply: vi.fn(async () => ({ closedAt: 100 })),
     settings: vi.fn(async () => options.round ?? round),
+    unconsumedConversations: vi.fn(async () => ({ count: options.unconsumed ?? 0 })),
     ...options.api,
   } as unknown as ImprovementsApi;
   const store = createImprovementsStore({ api, subscribe: () => () => {} });
+  const unconsumed = createUnconsumedConversationsStore({
+    api,
+    subscribe: () => () => {},
+  });
   const flash = vi.fn();
   const navigation = createMemoryNavigation("/improvements");
   const replace = vi.spyOn(navigation, "replace");
@@ -171,6 +178,7 @@ async function mount(
           api,
           subscribe: () => () => {},
           count: store,
+          unconsumed,
           formatTime: () => "12/19 04:00",
           flash,
         }}
@@ -180,7 +188,7 @@ async function mount(
   await act(async () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   });
-  return { api, flash, navigation, replace, state, store };
+  return { api, flash, navigation, replace, state, store, unconsumed };
 }
 
 it("一覧の改善案の行は、状態が open の改善案の件数を出し、押すと履歴を積まずに改善案の画面に移る", async () => {
@@ -207,6 +215,28 @@ it("一覧の改善案の行は、状態が open の改善案の件数を出し�
   }).toEqual({ raised: true, tall: true });
   fireEvent.click(band);
   expect(replace).toHaveBeenCalledWith("/improvements");
+});
+
+it("改善案の画面の上の帯の下に、レビューを待つ件数と並べて未処理の会話 c 件を出し、0 件でも出し、一度も読めていなければ出さない", async () => {
+  await mount({ unconsumed: 4 });
+  await waitFor(() => expect(screen.getByText("未処理の会話 4 件")).toBeTruthy());
+  const review = screen.getByText("レビューを待つ 2 件");
+  const row = review.parentElement!;
+  expect(row.className).toContain("flex-wrap");
+  expect(screen.getByText("未処理の会話 4 件").parentElement).toBe(row);
+  cleanup();
+  await mount({ unconsumed: 0 });
+  await waitFor(() => expect(screen.getByText("未処理の会話 0 件")).toBeTruthy());
+  cleanup();
+  await mount({
+    api: {
+      unconsumedConversations: vi.fn(async () => {
+        throw new Error("失敗");
+      }),
+    },
+  });
+  expect(screen.getByText("レビューを待つ 2 件")).toBeTruthy();
+  expect(screen.queryByText(/未処理の会話/)).toBeNull();
 });
 
 it("（US-028）一覧の改善案の帯は、セクションの上に出る", async () => {
@@ -659,6 +689,10 @@ it("スマホの改善案の画面の今すぐまとめるでも、件数が空�
           api,
           subscribe: () => () => {},
           count: store,
+          unconsumed: createUnconsumedConversationsStore({
+            api: { unconsumedConversations: async () => ({ count: 0 }) },
+            subscribe: () => () => {},
+          }),
           formatTime: () => "12/19 04:00",
           flash: vi.fn(),
         }}
@@ -796,6 +830,10 @@ it("改善案の ID を指定して開くと、その改善案の先頭の変更
             } as unknown as ImprovementsApi,
             subscribe: () => () => {},
             count: store,
+            unconsumed: createUnconsumedConversationsStore({
+              api: { unconsumedConversations: async () => ({ count: 0 }) },
+              subscribe: () => () => {},
+            }),
             formatTime: () => "12/19 04:00",
             flash: vi.fn(),
           }}
@@ -1216,6 +1254,10 @@ async function mountProgressScreen(
             api,
             subscribe: options.subscribe ?? (() => () => {}),
             count,
+            unconsumed: createUnconsumedConversationsStore({
+              api: { unconsumedConversations: async () => ({ count: 0 }) },
+              subscribe: () => () => {},
+            }),
             formatTime: (at) => `T${at}`,
             flash: vi.fn(),
           }}

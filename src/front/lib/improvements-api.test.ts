@@ -5,6 +5,7 @@ import type { ServerMessage } from "../../shared/ws";
 import {
   createImprovementsApi,
   createImprovementsStore,
+  createUnconsumedConversationsStore,
   ImprovementApiError,
   reviewCount,
 } from "./improvements-api";
@@ -200,4 +201,131 @@ it("失敗を AI と直す会話の応答は、引用の無いメッセージを
   const fetcher = vi.fn(async () => Response.json({ message }));
   const api = createImprovementsApi(fetcher as unknown as typeof fetch);
   expect(await api.failureMessage("r1", "直して")).toEqual({ message });
+});
+
+it("まだ消費していない会話の数は GET /api/improvements/unconsumed-conversations で読む", async () => {
+  const fetcher = vi.fn(async () => Response.json({ count: 4 }));
+  const api = createImprovementsApi(fetcher as unknown as typeof fetch);
+  expect(await api.unconsumedConversations()).toEqual({ count: 4 });
+  expect(fetcher).toHaveBeenCalledWith("/api/improvements/unconsumed-conversations", undefined);
+});
+
+function multiFeed() {
+  const receivers = new Map<string, Set<(message?: ServerMessage) => void>>();
+  return {
+    subscribe: (topic: string, receive: (message?: ServerMessage) => void) => {
+      const set = receivers.get(topic) ?? new Set();
+      set.add(receive);
+      receivers.set(topic, set);
+      return () => {
+        set.delete(receive);
+        if (set.size === 0) receivers.delete(topic);
+      };
+    },
+    send: (topic: string, message?: ServerMessage) => {
+      for (const receive of receivers.get(topic) ?? []) receive(message);
+    },
+  };
+}
+
+it("まだ消費していない会話の数は画面を開くと読み、配信の improvements・app の settings_changed・inbox の changed で読み直し、inbox では数だけを読み直す", async () => {
+  const count = vi.fn(async () => ({ count: 4 }));
+  const list = vi.fn(async (): Promise<ImprovementsResponse> => ({
+    improvements: [],
+    lastApply: null,
+  }));
+  const settings = vi.fn(async () => view(false));
+  const events = multiFeed();
+  const unconsumed = createUnconsumedConversationsStore({
+    api: { unconsumedConversations: count },
+    subscribe: events.subscribe,
+  });
+  const listStore = createImprovementsStore({
+    api: { list, settings },
+    subscribe: events.subscribe,
+  });
+  unconsumed.subscribe(() => {});
+  listStore.subscribe(() => {});
+  unconsumed.dispatch({ type: "open" });
+  await settle();
+  expect({ count: count.mock.calls.length, list: list.mock.calls.length }).toEqual({
+    count: 1,
+    list: 1,
+  });
+  events.send("inbox");
+  await settle();
+  expect({
+    count: count.mock.calls.length,
+    list: list.mock.calls.length,
+    settings: settings.mock.calls.length,
+  }).toEqual({ count: 2, list: 1, settings: 1 });
+  events.send("improvements");
+  await settle();
+  expect({ count: count.mock.calls.length, list: list.mock.calls.length }).toEqual({
+    count: 3,
+    list: 2,
+  });
+  events.send("app", {
+    topic: "app",
+    seq: 1,
+    type: "settings_changed",
+    payload: {},
+  } as ServerMessage);
+  await settle();
+  expect({ count: count.mock.calls.length, settings: settings.mock.calls.length }).toEqual({
+    count: 4,
+    settings: 2,
+  });
+});
+
+it("重なった数の要求は最後に送った応答だけを使い、失敗したら前の値を残す", async () => {
+  const pending: {
+    resolve: (value: { count: number }) => void;
+    reject: (error: unknown) => void;
+  }[] = [];
+  const count = vi.fn(
+    () =>
+      new Promise<{ count: number }>((resolve, reject) => {
+        pending.push({ resolve, reject });
+      }),
+  );
+  const events = multiFeed();
+  const store = createUnconsumedConversationsStore({
+    api: { unconsumedConversations: count },
+    subscribe: events.subscribe,
+  });
+  store.subscribe(() => {});
+  store.dispatch({ type: "open" });
+  events.send("improvements");
+  expect(count).toHaveBeenCalledTimes(2);
+  pending[1]!.resolve({ count: 5 });
+  await settle();
+  expect(store.snapshot()).toEqual({ status: "fetched", issued: 2, count: 5 });
+  pending[0]!.resolve({ count: 9 });
+  await settle();
+  expect(store.snapshot()).toEqual({ status: "fetched", issued: 2, count: 5 });
+  events.send("inbox");
+  expect(count).toHaveBeenCalledTimes(3);
+  pending[2]!.reject(new Error("失敗"));
+  await settle();
+  expect(store.snapshot()).toEqual({ status: "fetched", issued: 3, count: 5 });
+});
+
+it("一度も読めていないときに失敗したら未取得のままにし、画面を離れて購読が無くなったら要求を送らない", async () => {
+  const count = vi.fn(async () => {
+    throw new Error("失敗");
+  });
+  const events = multiFeed();
+  const store = createUnconsumedConversationsStore({
+    api: { unconsumedConversations: count },
+    subscribe: events.subscribe,
+  });
+  const unsubscribe = store.subscribe(() => {});
+  store.dispatch({ type: "open" });
+  await settle();
+  expect(store.snapshot()).toEqual({ status: "unfetched", issued: 1 });
+  unsubscribe();
+  events.send("inbox");
+  await settle();
+  expect(count).toHaveBeenCalledTimes(1);
 });

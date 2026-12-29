@@ -333,6 +333,11 @@ export type LastApply = z.infer<typeof lastApplySchema>;
 export const closeApplyResponseSchema = z.object({ closedAt: z.number() });
 export type CloseApplyResponse = z.infer<typeof closeApplyResponseSchema>;
 
+export const unconsumedConversationsSchema = z.strictObject({
+  count: z.number().int().nonnegative(),
+});
+export type UnconsumedConversations = z.infer<typeof unconsumedConversationsSchema>;
+
 export const improvementsResponseSchema = z.object({
   improvements: z.array(improvementSchema),
   lastApply: lastApplySchema.nullable(),

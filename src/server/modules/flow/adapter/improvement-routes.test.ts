@@ -9,6 +9,7 @@ import {
   type OpenedDatabase,
 } from "../../../../shared/db/test-helpers";
 import {
+  conversations,
   improvementApplyRuns,
   improvementComments,
   improvementFailureMessages,
@@ -16,13 +17,16 @@ import {
   improvementLessons,
   improvements,
   lessonCandidates,
+  lessonFailures,
   lessons,
+  lessonScans,
   projects,
   settings,
 } from "../../../../shared/db/schema";
 import type { DiffFile } from "../../../../shared/api/improvements";
 import type { DiffFileLines } from "../../../../shared/workspace/git-cli";
 import { readImprovementProgress } from "./improvement-progress-repository";
+import { readUnconsumedConversationCount } from "./improvement-unconsumed-repository";
 import { createImprovementReader } from "../../../../shared/improvements/read-repository";
 
 let home: string;
@@ -63,6 +67,7 @@ function app() {
         },
       ),
       progress: () => readImprovementProgress(database),
+      unconsumed: () => readUnconsumedConversationCount(database.sqlite),
       runner: () => ({ forward }),
     },
   });
@@ -854,4 +859,140 @@ it("保存したコメントの引用を改善案の詳細に返す", async () =
       createdAt: 2,
     },
   ]);
+});
+
+it("まだ消費していない会話は、閉じていて消費済みになっていない会話とスレッドを 1 件ずつ数え、見送りにした会話と解除したプロジェクトの会話も数え、閉じていない会話と消費済みの会話は数えない", async () => {
+  const { db } = database;
+  db.insert(projects)
+    .values([
+      { workspaceId: "w", id: "p", name: "在庫", path: home, defaultBranch: "main" },
+      {
+        id: "removed",
+        name: "解除済み",
+        path: `${home}-removed`,
+        defaultBranch: "main",
+        removedAt: 5,
+      },
+    ])
+    .run();
+  const base = { projectId: "p", cwd: home };
+  const removedBase = { projectId: "removed", cwd: home };
+  db.insert(conversations)
+    .values([
+      { ...base, id: "not-extracted", kind: "chat", closedAt: 1, lastSeq: 2 },
+      { ...base, id: "unconsumed-lesson", kind: "chat", closedAt: 1, lastSeq: 2 },
+      { ...base, id: "consumed", kind: "chat", closedAt: 1, lastSeq: 2 },
+      { ...base, id: "open", kind: "chat", closedAt: null, lastSeq: 2 },
+      { ...base, id: "parent", kind: "chat", closedAt: 1, lastSeq: 0 },
+      {
+        ...base,
+        id: "thread",
+        kind: "thread",
+        parentConversationId: "parent",
+        closedAt: null,
+        lastSeq: 1,
+      },
+      { ...base, id: "gave-up", kind: "chat", closedAt: 1, lastSeq: 2 },
+      { ...removedBase, id: "removed-unconsumed", kind: "chat", closedAt: 1, lastSeq: 2 },
+      { ...removedBase, id: "removed-consumed", kind: "chat", closedAt: 1, lastSeq: 2 },
+    ])
+    .run();
+  db.insert(lessonFailures)
+    .values({
+      conversationId: "gave-up",
+      failures: 3,
+      gaveUpAt: 5,
+      lastKind: "execution",
+      lastDetail: "失敗",
+      lastAttempts: 1,
+      lastDurationMs: 1,
+      lastSeq: 2,
+      lastFailedAt: 5,
+    })
+    .run();
+  db.insert(lessonScans)
+    .values([
+      { conversationId: "unconsumed-lesson", throughSeq: 2, scannedAt: 1 },
+      { conversationId: "consumed", throughSeq: 2, scannedAt: 1 },
+      { conversationId: "open", throughSeq: 2, scannedAt: 1 },
+      { conversationId: "removed-unconsumed", throughSeq: 2, scannedAt: 1 },
+      { conversationId: "removed-consumed", throughSeq: 2, scannedAt: 1 },
+    ])
+    .run();
+  const lessonFields = {
+    projectId: "p",
+    kind: "scope" as const,
+    appliesWhen: "着手するとき",
+    ruleStatus: "absent" as const,
+    direction: "short" as const,
+    firstFailedStage: "design" as const,
+    target: "project" as const,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  db.insert(lessons)
+    .values([
+      { ...lessonFields, id: "L-ready", statement: "未反映の教訓" },
+      { ...lessonFields, id: "L-applied", statement: "反映済みの教訓", appliedAt: 5 },
+    ])
+    .run();
+  const candidateFields = {
+    projectId: "p",
+    conversationStartedAt: 1,
+    conversationTitle: "会話",
+    seqFrom: 1,
+    seqTo: 2,
+    occurredAt: 2,
+    kind: "scope" as const,
+    appliesWhen: "着手するとき",
+    ruleStatus: "absent" as const,
+    direction: "short" as const,
+    firstFailedStage: "design" as const,
+    target: "project" as const,
+    urgency: "normal" as const,
+    note: "根拠",
+    createdAt: 2,
+  };
+  db.insert(lessonCandidates)
+    .values([
+      {
+        ...candidateFields,
+        id: "c-unconsumed",
+        conversationId: "unconsumed-lesson",
+        statement: "未反映の教訓",
+        flagged: true,
+        lessonId: "L-ready",
+      },
+      {
+        ...candidateFields,
+        id: "c-consumed",
+        conversationId: "consumed",
+        statement: "反映済みの教訓",
+        flagged: false,
+        lessonId: "L-applied",
+      },
+      {
+        ...candidateFields,
+        projectId: "removed",
+        id: "c-removed-unconsumed",
+        conversationId: "removed-unconsumed",
+        statement: "解除したプロジェクトの未反映の教訓",
+        flagged: false,
+        lessonId: "L-ready",
+      },
+      {
+        ...candidateFields,
+        projectId: "removed",
+        id: "c-removed-consumed",
+        conversationId: "removed-consumed",
+        statement: "解除したプロジェクトの反映済みの教訓",
+        flagged: false,
+        lessonId: "L-applied",
+      },
+    ])
+    .run();
+  expect(await request("/improvements/unconsumed-conversations")).toEqual({
+    status: 200,
+    body: { count: 5 },
+  });
 });

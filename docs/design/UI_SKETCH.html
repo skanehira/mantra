@@ -1534,7 +1534,7 @@ function ImpCDiffRows({ rows }) {
   );
 }
 
-function ImpConvPage({ open, states = {}, none = false, round = null, demo = {}, stopped = false, failed = false, retry = false }) {
+function ImpConvPage({ open, states = {}, none = false, round = null, demo = {}, stopped = false, failed = false, retry = false, unconsumed = 4 }) {
   const propsStopped = stopped || demo.stopped === true;
   const propsRunning = round === "running" || demo.round === "running";
   const propsFailed = failed || demo.roundFailed === true;
@@ -1719,6 +1719,7 @@ function ImpConvPage({ open, states = {}, none = false, round = null, demo = {},
           <h1 className="text-[15px] font-bold">改善案</h1>
           <span className="text-[12px] text-muted">{proposals.length} 件・{fileCount} ファイル</span>
           {adoptedCount > 0 ? <span className="text-[12px] font-bold text-done">採用済み {adoptedCount} 件</span> : null}
+          <span className="text-[12px] text-muted tabular-nums">未処理の会話 {unconsumed} 件</span>
           <span className="ml-auto text-[12px] text-muted">最後にまとめた時刻: {IMP_ROUND.last}</span>
           <button type="button" onClick={() => open && open({ s: "improvements-progress" })} className="rounded border border-line bg-surface px-2 py-1 text-[12px] text-accent">進捗の詳細</button>
         </div>
@@ -6300,7 +6301,7 @@ function PC() {
               </div>
               : v.s === "home" || v.s === "project" ? <Board key={space + key} posKey={space + key} lines={mainMenu} columns={boardCols(v.s === "project" ? v.project : null)} crash={crash} drag={columnDrag} multi={multi} scheduleMark={v.scheduleMark}
                   {...bufProps("main")} />
-              : v.s === "improvements" ? <ImpConvPage key={key} open={open} states={impStates} none={impNone} round={impRound} demo={impConvDemo || {}} stopped={impStopped} failed={impRoundFailed} retry={impRetry} />
+              : v.s === "improvements" ? <ImpConvPage key={key} open={open} states={impStates} none={impNone} round={impRound} demo={impConvDemo || {}} stopped={impStopped} failed={impRoundFailed} retry={impRetry} unconsumed={load("pc.impUnconsumed", 4)} />
               : v.s === "schedule" ? <SchedulePage key={key} v={v} open={open} />
               : v.s === "improvements-progress" ? <ImprovementsProgressPage key={key} demo={load("pc.impProgress", "running")} open={open} />
               : itemMain ? <ItemWindow key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} change={v.s === "settings" || v.s === "issueForm" ? "15:値の欄" : "15:部品のウィンドウ"}
@@ -7443,6 +7444,7 @@ function Phone() {
         const visible = IMPROVEMENTS.filter((x) => ["open", "adopted", "applying"].includes(impStateOf(x, impStates)));
         const reviewCount = IMPROVEMENTS.filter((x) => impStateOf(x, impStates) === "open").length;
         const adoptedCount = IMPROVEMENTS.filter((x) => impStateOf(x, impStates) === "adopted").length;
+        const impUnconsumed = load("phone.impUnconsumed", 4);
         const focusId = s.focus || null;
         const whyText = (x) => {
           const parts = [];
@@ -7471,7 +7473,11 @@ function Phone() {
           </div>
         );
         return (<>
-        <Top title="改善案" sub={`レビューを待つ ${reviewCount} 件`} />
+        <Top title="改善案" />
+        <div className="flex flex-wrap gap-x-2 border-b border-line px-4 py-2 text-[12px] text-muted tabular-nums">
+          <span>レビューを待つ {reviewCount} 件</span>
+          <span>未処理の会話 {impUnconsumed} 件</span>
+        </div>
         <div className="flex-1 overflow-auto">
           {/* 回の行。最後にまとめた時刻と、拾う会話の件数の入力欄と「今すぐまとめる」。回が動いているあいだは入力欄とボタンを「まとめています」に替える */}
           <div data-sketch-change="improvements:今すぐまとめる" className="px-4 py-3 flex flex-col gap-2 border-b border-line bg-surface">
@@ -8509,6 +8515,7 @@ const SKETCH_VIEWS = {
   "pc-improvements--round-failed": pc({ s: "improvements" }, null, { keep: { "pc.impRoundFailed": true } }),
   "pc-improvements--retry": pc({ s: "improvements" }, null, { keep: { "pc.impRoundFailed": true, "pc.impRetry": true } }),
   "pc-improvements--retry-only": pc({ s: "improvements" }, null, { keep: { "pc.impRetry": true } }),
+  "pc-improvements--unconsumed-zero": pc({ s: "improvements" }, null, { keep: { "pc.impNone": true, "pc.impUnconsumed": 0 } }),
   "pc-improvements-progress": pc({ s: "improvements-progress" }, null, { keep: { "pc.impProgress": "running" } }),
   "pc-improvements-progress--failed": pc({ s: "improvements-progress" }, null, { keep: { "pc.impProgress": "failed" } }),
   "pc-improvements-progress--empty": pc({ s: "improvements-progress" }, null, { keep: { "pc.impProgress": "empty" } }),
@@ -8631,6 +8638,8 @@ const SKETCH_VIEWS = {
   "phone-improvements--retry": phone([{ p: "improvements" }], { keep: { "phone.impRoundFailed": true, "phone.impRetry": true } }),
   "phone-improvements--retry-only": phone([{ p: "improvements" }], { keep: { "phone.impRetry": true } }),
   "phone-improvements--conflict": phone([{ p: "improvements" }], { keep: { "phone.impConflict": true } }),
+  "phone-improvements--unconsumed-zero": phone([{ p: "improvements" }], { keep: { "phone.impUnconsumed": 0, "phone.impStates": { i1: "applied", i2: "applied", i4: "applied", i5: "applied", i3: "applied" } } }),
+  "phone-improvements--unconsumed-many": phone([{ p: "improvements" }], { keep: { "phone.impUnconsumed": 1234 } }),
   "phone-inbox--round-failed": phone([{ p: "inbox" }], { keep: { "phone.impRoundFailed": true } }),
   "phone-inbox--round-failed-empty": phone([{ p: "inbox" }], { keep: { "phone.impRoundFailed": true, "phone.impStates": { i1: "applied", i2: "applied", i4: "applied", i5: "applied", i3: "applied" } } }),
   "phone-inbox--retry-empty": phone([{ p: "inbox" }], { keep: { "phone.impRetry": true, "phone.impStates": { i1: "applied", i2: "applied", i4: "applied", i5: "applied", i3: "applied" } } }),

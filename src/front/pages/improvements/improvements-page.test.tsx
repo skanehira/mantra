@@ -12,6 +12,7 @@ import type { ImprovementView } from "../../../shared/settings/improvement";
 import type { ServerMessage } from "../../../shared/ws";
 import {
   createImprovementsStore,
+  createUnconsumedConversationsStore,
   ImprovementApiError,
   type ImprovementsApi,
 } from "../../lib/improvements-api";
@@ -166,13 +167,14 @@ async function mount(
     round?: ImprovementView;
     api?: Partial<ImprovementsApi>;
     id?: string;
+    unconsumed?: number;
   } = {},
 ) {
   let state: ImprovementsResponse = structuredClone(
     options.data ?? { improvements: [improvement()], lastApply: null },
   );
   let roundView = options.round ?? round();
-  const receivers = new Map<string, (message?: ServerMessage) => void>();
+  const receivers = new Map<string, Set<(message?: ServerMessage) => void>>();
   const navigate = vi.fn();
   const api = {
     list: vi.fn(async () => structuredClone(state)),
@@ -212,19 +214,25 @@ async function mount(
     round: vi.fn(async () => ({})),
     retry: vi.fn(async () => ({})),
     detail: vi.fn(),
+    unconsumedConversations: vi.fn(async () => ({ count: options.unconsumed ?? 0 })),
     ...options.api,
   } as unknown as ImprovementsApi;
-  const store = createImprovementsStore({
-    api,
-    subscribe: (topic, receive) => {
-      receivers.set(topic, receive);
-      return () => receivers.delete(topic);
-    },
-  });
+  const subscribe = (topic: string, receive: (message?: ServerMessage) => void) => {
+    const set = receivers.get(topic) ?? new Set();
+    set.add(receive);
+    receivers.set(topic, set);
+    return () => {
+      set.delete(receive);
+      if (set.size === 0) receivers.delete(topic);
+    };
+  };
+  const store = createImprovementsStore({ api, subscribe });
+  const unconsumed = createUnconsumedConversationsStore({ api, subscribe });
   render(
     <ImprovementsPage
       controller={{ navigate } as never}
       store={store}
+      unconsumed={unconsumed}
       api={api}
       formatTime={(at) => `時刻:${at}`}
       id={options.id}
@@ -238,13 +246,16 @@ async function mount(
     api,
     navigate,
     store,
+    unconsumed,
     setState: (next: ImprovementsResponse) => {
       state = structuredClone(next);
     },
     setRound: (next: ImprovementView) => {
       roundView = next;
     },
-    send: (topic: string, message?: ServerMessage) => receivers.get(topic)?.(message),
+    send: (topic: string, message?: ServerMessage) => {
+      for (const receive of receivers.get(topic) ?? []) receive(message);
+    },
     updateState: (change: (current: ImprovementsResponse) => void) => {
       change(state);
     },
@@ -274,6 +285,27 @@ it("題名の行に件数と採用済みの件数と最後にまとめた時刻�
   expect(screen.getByText("最後にまとめた時刻: 時刻:1796950000000")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "進捗の詳細" }));
   expect(navigate).toHaveBeenCalledWith("/improvements/progress");
+});
+
+it("題名の行に未処理の会話 c 件を出し、0 件でも出し、一度も読めていなければ出さない", async () => {
+  await mount({ unconsumed: 4 });
+  const heading = screen.getByRole("heading", { level: 1, name: "改善案" });
+  await waitFor(() =>
+    expect(within(heading.parentElement!).getByText("未処理の会話 4 件")).toBeTruthy(),
+  );
+  cleanup();
+  await mount({ unconsumed: 0 });
+  await waitFor(() => expect(screen.getByText("未処理の会話 0 件")).toBeTruthy());
+  cleanup();
+  await mount({
+    api: {
+      unconsumedConversations: vi.fn(async () => {
+        throw new Error("失敗");
+      }),
+    },
+  });
+  expect(screen.getByRole("heading", { level: 1, name: "改善案" })).toBeTruthy();
+  expect(screen.queryByText(/未処理の会話/)).toBeNull();
 });
 
 it("改善案のカードは題・状態・直す先・リポジトリとブランチ・説明を出し、注意と返信中の印を出す", async () => {

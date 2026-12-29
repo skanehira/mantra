@@ -75,7 +75,11 @@ import {
   ImprovementsRow,
   type PhoneImprovementServices,
 } from "./screens/ImprovementScreens";
-import { createImprovementsApi, createImprovementsStore } from "../lib/improvements-api";
+import {
+  createImprovementsApi,
+  createImprovementsStore,
+  createUnconsumedConversationsStore,
+} from "../lib/improvements-api";
 import { createScheduleApi } from "../lib/schedule/api";
 import { systemTimeZone } from "../../shared/schedule/timing";
 import {
@@ -647,6 +651,10 @@ export function mountPhone(): void {
       api: improvementsApi,
       subscribe: routing.subscribe,
       count: createImprovementsStore({ api: improvementsApi, subscribe: routing.subscribe }),
+      unconsumed: createUnconsumedConversationsStore({
+        api: improvementsApi,
+        subscribe: routing.subscribe,
+      }),
       formatTime: (at) => timeFormat.format(at),
       flash: flash.show,
     },

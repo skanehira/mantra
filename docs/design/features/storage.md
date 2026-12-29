@@ -103,6 +103,7 @@
 - 状態は `src/shared/lessons/status.ts` の `lessonStatus` で求め、`merged` のときは `merged_into` をたどる
 - 改善案の対象にならない教訓は、状態が `applied` か `dismissed` になっていなければ消費済みにならない。たとえば `target` が `none` の教訓と、解除したプロジェクトの未反映の教訓は、その会話の自動の削除を止める。解除する前に `applied` か `dismissed` になった教訓は、解除したあとも消費済みである
 - 削除の手順、空き領域の片付け、ログは `features/operations.md`「データの削除」に従う
+- 改善案の画面に出すまだ消費していない会話の数も、この節の「閉じている」「教訓の抽出が済んでいる」「候補がすべて消費済み」の判定を使う (`features/improvements.md`「まだ消費していない会話の数」)
 
 ### 過去の会話の削除の処理
 
@@ -154,7 +155,7 @@
 | 保存する日数の API と設定の取得 | API ハンドラ、アダプター、ユースケース | `src/server/modules/settings/adapter/routes.ts`、`src/server/modules/settings/adapter/dependencies.ts`、`src/server/modules/settings/domain/ports.ts`、`src/server/modules/settings/usecase/get-settings.ts` | 足す |
 | 保存する日数を保存する処理 | ユースケース | `src/server/modules/settings/usecase/save-backup.ts` | 作る |
 | 設定画面の「保存する日数」 | UI | `src/front/pages/settings.tsx`、`src/front/lib/settings-store.ts`、`src/front/components/settings/SettingsForm.tsx` | 足す |
-| 過去の会話の削除の対象を選ぶ (教訓の状態は `lessonStatus` で求める) | ドメイン | `src/runner/modules/conversation/domain/consumed-conversations.ts` | 作る |
+| 過去の会話の削除の対象を選ぶ (教訓の状態は `lessonStatus` で求める) | ドメイン | `src/shared/lessons/consumed-conversations.ts` | 足す |
 | 過去の会話の削除と空き領域の片付け → conversations, lesson_scans, lesson_failures, notifications, stock_items, cli_session_imports, image_blobs, settings | アダプター | `src/runner/modules/conversation/adapter/cleanup-conversations.ts` | 作る |
 | 毎日 03:30 の削除の予定 | ユースケース | `src/runner/modules/conversation/usecase/cleanup-schedule.ts` | 作る |
 | ランナーの起動の順に削除の予定を足す | インフラ | `src/runner/main.ts` | 足す |

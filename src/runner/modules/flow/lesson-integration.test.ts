@@ -231,6 +231,78 @@ it("（US-089）閉じるたびに続きだけを読み、範囲内か直後の�
   expect(roundEvents()).toEqual([]);
 });
 
+it("（US-089）会話を閉じたときの教訓の抽出が成功して候補を保存すると、候補が 0 件でも improvement_state の知らせを出し、失敗したときは出さない", async () => {
+  const complete = vi
+    .spyOn(f.agent, "complete")
+    .mockResolvedValueOnce(reply([candidate]))
+    .mockResolvedValueOnce(reply([]));
+  seed("a", { closedAt: 1 });
+  f.notices.length = 0;
+  await close("a");
+  await f.waitNotice(() => f.notices.some((notice) => notice.kind === "improvement_state"));
+  expect({
+    notices: f.notices.filter((notice) => notice.kind === "improvement_state"),
+    candidates: candidates().length,
+  }).toEqual({ notices: [{ kind: "improvement_state" }], candidates: 1 });
+  f.notices.length = 0;
+  seed("b", { closedAt: 2 });
+  await close("b");
+  await f.waitNotice(() => f.notices.some((notice) => notice.kind === "improvement_state"));
+  expect({
+    notices: f.notices.filter((notice) => notice.kind === "improvement_state"),
+    candidates: candidates().length,
+    state: state(),
+  }).toEqual({ notices: [{ kind: "improvement_state" }], candidates: 1, state: undefined });
+  f.notices.length = 0;
+  seed("c", { closedAt: 3 });
+  complete
+    .mockResolvedValueOnce(reply([{ ...candidate, seqFrom: 99 }]))
+    .mockResolvedValueOnce(reply([{ ...candidate, seqFrom: 99 }]));
+  await close("c");
+  seed("d", { closedAt: 4 });
+  complete.mockResolvedValueOnce(reply([]));
+  await close("d");
+  await f.waitNotice(() => f.notices.some((notice) => notice.kind === "improvement_state"));
+  expect({
+    notices: f.notices.filter((notice) => notice.kind === "improvement_state"),
+    failures: failures().map((row) => row.conversationId),
+  }).toEqual({ notices: [{ kind: "improvement_state" }], failures: ["c"] });
+});
+
+it("（US-089）閉じたときに番が動いていて番の終わりを待った会話も、抽出が成功すると improvement_state の知らせを出す", async () => {
+  const { runtime, lessons } = f.runner;
+  runtime.options.agent = new ScriptedAgent({
+    rules: [],
+    fallback: [
+      { permission: { tool_name: "Read", input: {} } },
+      { text: "確認しました" },
+      { end: "success" },
+    ],
+  });
+  const complete = vi.spyOn(f.agent, "complete");
+  const { conversationId: id } = (
+    await runtime.start({ kind: "chat", projectId: "p", cwd: f.home, title: "質問" })
+  )._unsafeUnwrap();
+  (await runtime.send(id, { origin: "developer", text: "確認して", images: [] }))._unsafeUnwrap();
+  await f.until(() => runtime.store.get(id)?.runState === "waiting_permission");
+  f.db.update(conversations).set({ closedAt: 1000 }).where(eq(conversations.id, id)).run();
+  f.notices.length = 0;
+  lessons.conversationClosed(id);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const extracts = () =>
+    complete.mock.calls.filter(([params]) => params.purpose === "lesson_extract");
+  expect(extracts()).toHaveLength(0);
+  const request = runtime.store.events(id).find((event) => event.type === "permission_request")!;
+  (await runtime.permission(id, request.payload.request_id, { behavior: "allow" }))._unsafeUnwrap();
+  await f.until(() => runtime.store.get(id)?.runState === "idle");
+  await lessons.idle();
+  await f.waitNotice(() => f.notices.some((notice) => notice.kind === "improvement_state"));
+  expect({
+    calls: extracts().length,
+    notices: f.notices.filter((notice) => notice.kind === "improvement_state"),
+  }).toEqual({ calls: 1, notices: [{ kind: "improvement_state" }] });
+});
+
 it("（US-089）会話を閉じるとき、サブエージェントの報告と失敗したツールの実行結果も教訓を拾う AI に渡る", async () => {
   const complete = vi.spyOn(f.agent, "complete");
   f.db

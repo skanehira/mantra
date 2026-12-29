@@ -33,6 +33,7 @@ export type LessonDependencies = {
   log: (message: string, conversationId?: string) => void;
   shutdown: AbortSignal;
   instructions?: (conversationId: string) => string | null;
+  changed?: () => void;
   round?: {
     limit?: CompleteError;
     allowStopped?: boolean;
@@ -457,7 +458,8 @@ export function createLessonQueue(
       if (active.has(id)) continue;
       active.add(id);
       void runExtract(id).then((outcome) => {
-        if (roundPicked.delete(id)) {
+        const wasRound = roundPicked.delete(id);
+        if (wasRound) {
           if (outcome.kind === "ok")
             deps.round?.events?.({
               step: "pick",
@@ -475,6 +477,7 @@ export function createLessonQueue(
               detail: outcome.reason,
             });
         }
+        if (outcome.kind === "ok" && !wasRound) deps.changed?.();
         if (outcome.kind === "quota") {
           stopQuota ??= outcome.error;
           if (deps.round) deps.round.limit ??= outcome.error;

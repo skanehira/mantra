@@ -322,7 +322,7 @@ type RunnerNotice =
   | { kind: "merge_completed"; conversation_id: string } // features/worktree-terminal.md「マージが済んだときの片付け」
   | { kind: "improvement"; improvement_id: string } // features/improvements.md「改善案の持ち方と状態」
   | { kind: "improvement_apply" } // features/improvements.md「画面 (PC)」
-  | { kind: "improvement_state" } // features/lessons.md「回」
+  | { kind: "improvement_state" } // 本書「ランナーからの知らせ」
   | { kind: "schedule" } // features/scheduled-tasks.md「配信と更新」
   | { kind: "notice"; level: "info" | "error"; message: string; conversation_id?: string };
 ```
@@ -336,7 +336,7 @@ type RunnerNotice =
 - 操作の受け付けを始めたランナーは、`features/status-line.md`「値の持ち方」の利用枠のどれかを書き替えたときに `usage_windows` を知らせる
 - `improvement` は、改善案か変更の単位を足したときと、改善案の状態・`reject_reason`・`error`・`head_commit`・題・本文・変更の単位の `replying_since`・`conflict_resolved` を書き替えたときに出す。コメントか失敗の会話のメッセージを足したときと、反映の回の状態・`applied_count`・`failures`・`finished_at` を書き替えたときにも出す (閉じる操作は `improvement_apply` を出す)。画面のサーバーは、配信の `improvements` に `changed` を送る
 - `improvement_apply` は、反映の回を新しく閉じたときに出す。画面のサーバーは、配信の `improvements` に `changed` を送る
-- `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。回の進み具合 (`progress`) だけを書き替えたときも出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
+- `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。回の進み具合 (`progress`) だけを書き替えたときと、回の外で教訓の抽出が成功して候補を保存したとき (候補が 0 件のときも含む) にも出す。回の外は、会話を閉じたときと、閉じたときに番が動いていて番の終わりを待った会話である。このとき `settings` の `improvement_state` は書き替えない。画面のサーバーは、配信の `app` の `settings_changed` を送る
 - `schedule` は、定期タスクの作成・変更・一時停止・再開・今すぐ実行・削除・終了したタスクの削除・配達のあとに出す。画面のサーバーは、配信の `app` の `schedule_changed` を送る
 - タイムラインの更新を保存したときも、`conversation_parts` (`timeline`) を出す (`features/work-monitor.md`「タイムラインの更新」)。この知らせのために会話のイベント番号を進めない
 - `notice` は、開発者に知らせる AI 側の出来事である。例: 預けた指示の画像が見つからず外して届けた。画面のサーバーは、これを AI 側の知らせの通知にする (`features/notices.md`「AI 側の知らせ」)。同じ処理で会話を失敗 (`failed`) か `stopped` (`error`) に移すときは送らない。失敗は判断待ちの通知で知らせるためである
@@ -1028,7 +1028,7 @@ type ClientMessage =
 `app` の `notification` と `notification_dismissed` の `payload` の形は `features/notices.md`「配信」が正本である。
 
 - 一覧、ツリー、プロジェクトの画面は `inbox` を購読する。`changed` を受けたら、表示している一覧を API で読み直す
-- 改善案の画面、左のツリー、スマホの一覧は `improvements` を購読する。`changed` を受けたら、`GET /api/improvements` で読み直す (`features/improvements.md`「一覧のツリーの件数」)
+- 改善案の画面、左のツリー、スマホの一覧は `improvements` を購読する。`changed` を受けたら、`GET /api/improvements` で読み直す (`features/improvements.md`「一覧のツリーの件数」)。改善案の画面が開いているあいだだけ、まだ消費していない会話の数の store が `inbox` も購読し、`changed` を受けたら数だけを `GET /api/improvements/unconsumed-conversations` で読み直す (`features/improvements.md`「画面 (PC)」)。左のツリーとスマホの一覧の件数の store は `inbox` を購読しない
 - 改善案の進捗の画面は `improvements` と `app` を購読し、`changed` か `settings_changed` を受けたら、`GET /api/improvements/progress` で読み直す (`features/improvements.md`「改善案の進捗の画面 (PC)」)
 - 定期タスクの一覧と詳細の画面、会話の画面、一覧のボードは `app` を購読し、`schedule_changed` を受けたら、それぞれの API (`GET /api/schedule/tasks`、`GET /api/conversations/:id`、`GET /api/inbox` など) で読み直す (`features/scheduled-tasks.md`「配信と更新」)
 - `inbox` の購読要求に `ack: true` があれば、サーバーは購読を登録してから、要求した接続だけに `subscribed` を返す。`payload` は `{}` とする。受付の確認と所属変更の扱いは `features/workspaces.md`「読み込みと配信の順」に従う

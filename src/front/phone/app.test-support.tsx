@@ -7,7 +7,11 @@ import { DiagramRenderer } from "./Markdown";
 import { createFlash } from "./parts";
 import { createSectionStore } from "./section-store";
 import { PhoneApp, type PhoneServices } from "./PhoneApp";
-import { createImprovementsStore, type ImprovementsApi } from "../lib/improvements-api";
+import {
+  createImprovementsStore,
+  createUnconsumedConversationsStore,
+  type ImprovementsApi,
+} from "../lib/improvements-api";
 import type { ScheduleApi } from "../lib/schedule/api";
 import type { PhoneScheduleServices } from "./screens/ScheduleScreens";
 import {
@@ -61,6 +65,7 @@ export function appServices(
     round: vi.fn(async () => ({})),
     retry: vi.fn(async () => ({})),
     closeApply: vi.fn(async () => ({ closedAt: 1 })),
+    unconsumedConversations: vi.fn(async () => ({ count: 0 })),
     progress: vi.fn(async () => ({
       round: null,
       proposalEvents: [],
@@ -116,6 +121,10 @@ export function appServices(
       api: improvementsApi,
       subscribe: () => () => {},
       count: createImprovementsStore({ api: improvementsApi, subscribe: () => () => {} }),
+      unconsumed: createUnconsumedConversationsStore({
+        api: improvementsApi,
+        subscribe: () => () => {},
+      }),
       formatTime: () => "12/14 04:00",
       flash: flash.show,
     },
