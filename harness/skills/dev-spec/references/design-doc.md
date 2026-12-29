@@ -128,6 +128,7 @@ E2E 対象動線: <表でレベルを E2E にした 1 行をそのまま。E2E �
 ## 記入基準
 
 - **決めが要る点はその場で聞く**: 変更コストの高い決定 (データストア選定・API の外部契約・認証方式・データ保持・トランザクション境界) はその場でユーザーに確認して書き込む。独立したインタビューフェーズは無い
+- **自前の変換・生成の仕組みは、既存の OSS と比べてから決める**: 変換・生成・整形などを自前で作る案が出たら、決める前に `<HARNESS_ROOT>/skills/utility-library-research/SKILL.md` で同じ目的の既存の OSS を調べ、対応範囲と足りない点を比べる。比べた結果 (採用する候補、または自前で作るときに OSS がどこまで対応し何が足りないか) を「アーキテクチャと技術選定」に書く
 - **技術検証待ちの未確定要素**は `<!-- POC_NEEDED: id=<id>, scope=<検証対象>, risk=<high|medium|low>, blocker=<true|false> -->` マーカーを該当節に残す。blocker=true 相当の不確実性が設計中に見つかったら、マーカーを `blocker=true` で残して dev-spec のフェーズ 5 (PoC 検証) へ差し戻す (poc-verification.md 手順 1 が設計書のマーカーも拾って PoC 計画に足す)。dev-spec のフェーズ 5 が終わったら本フェーズに戻り、**解決した (`verified` / `fallback_adopted` / `scope_reduced`) マーカーは、結果を設計へ反映すると同時に除去する** — blocker=true の残置は /dev-impl の開始ガードを恒久的にブロックする。除去の確認は dev-spec のフェーズ 8 の開始前の検査が行う
 - **未検証のまま残す blocker=false のマーカー**は、実装ループの中で解消される。マーカー 1 つにつき、ちょうど 1 つの子 issue の DoD に「マーカーの検証項目を確かめ、結果を docs に反映してマーカーを除去し、FEASIBILITY.md の同じ id の POC_STATUS 行と「PoC 結果」を更新する」が入る (issue-template.md「子 issue テンプレート」の DoD)
 - **特性と検証**: 複数の機能にまたがる特性と検証を書く。書式は機能設計書の表と同じとする (`feature-doc.md` の記入基準「特性と検証」)。節は「開発・検証コマンド」の後に置く。手順と特性のカタログは `<HARNESS_ROOT>/skills/dev-spec/references/characteristics.md` に従う。プロジェクトのプレイブック (`docs/design/playbooks/<特性>.md`) を読み、複数の機能にまたがる特性をここに書く。横断する特性が初めて出たときにこの節を足し、それまでは遡及しない
