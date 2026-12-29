@@ -20,6 +20,8 @@ const task = (
   status: "completed" | "in_progress" | "pending" | "blocked",
   firstInProgressAt: number | null = null,
   lastCompletedAt: number | null = null,
+  workTimeMs: number | null = null,
+  growingSince: number | null = null,
 ) => ({
   id,
   parent,
@@ -30,6 +32,8 @@ const task = (
   units: "",
   firstInProgressAt,
   lastCompletedAt,
+  workTimeMs,
+  growingSince,
 });
 
 it("（US-081）会話の「…」からタイムラインを開くと、既定のタスクの木を状態・題名・進み具合の行で読める", async () => {
@@ -74,7 +78,8 @@ it("（US-081）会話の「…」からタイムラインを開くと、既定�
   };
   const { services } = appServices("/conversations/c1");
   let current = progress;
-  services.conversations.progress = vi.fn(async () => current);
+  const progressApi = vi.fn(async () => current);
+  services.conversations.progress = progressApi;
   let receive: Parameters<LifecycleFeed>[1] = () => {};
   const unsubscribe = vi.fn();
   services.watchTimeline = vi.fn((_topic, listener) => {
@@ -141,8 +146,26 @@ it("（US-081）スマホのタイムラインで、各タスクの行の 2 段�
         },
       ],
       tasks: [
-        task("root", null, "予約の期限\n2 行目", "in_progress", now - 45_000),
-        task("plan", "root", "計画を立てる", "completed", now - 30 * minute, now - 5 * minute),
+        task(
+          "root",
+          null,
+          "予約の期限\n2 行目",
+          "in_progress",
+          now - 45_000,
+          null,
+          0,
+          now - 45_000,
+        ),
+        task(
+          "plan",
+          "root",
+          "計画を立てる",
+          "completed",
+          now - 30 * minute,
+          now - 5 * minute,
+          25 * minute,
+          null,
+        ),
         task("check", "root", "確かめる", "completed", null, now - 5 * minute),
         task("stop", "root", "止めた作業", "blocked"),
         task("later", "root", "後の作業", "pending", now - 30 * minute),
@@ -154,7 +177,14 @@ it("（US-081）スマホのタイムラインで、各タスクの行の 2 段�
       unresolvedComments: [],
     },
   };
-  services.conversations.progress = vi.fn().mockResolvedValue(progress);
+  let current = progress;
+  const progressApi = vi.fn(async () => current);
+  services.conversations.progress = progressApi;
+  let receive: Parameters<LifecycleFeed>[1] = () => {};
+  services.watchTimeline = vi.fn((_topic, listener) => {
+    receive = listener;
+    return () => {};
+  });
   await openPhone(services);
   fireEvent.click(await screen.findByRole("button", { name: "この会話" }));
   await act(async () => {
@@ -171,6 +201,63 @@ it("（US-081）スマホのタイムラインで、各タスクの行の 2 段�
   ]);
   act(() => conversation.clock.advance(30_000));
   expect(rows()[0]).toBe("◐予約の期限進行中50.00%時間 1分");
+  current = {
+    ...progress,
+    timeline: {
+      ...progress.timeline!,
+      tasks: progress.timeline!.tasks.map((item) =>
+        item.id === "root" ? { ...item, workTimeMs: 60_000, growingSince: null } : item,
+      ),
+    },
+  };
+  await act(async () =>
+    receive({
+      topic: "conversation:c1",
+      seq: 1,
+      type: "changed",
+      payload: { parts: ["timeline"] },
+    }),
+  );
+  await waitFor(() => expect(rows()[0]).toBe("◐予約の期限進行中50.00%時間 1分"));
+  act(() => conversation.clock.advance(30_000));
+  expect(rows()[0]).toBe("◐予約の期限進行中50.00%時間 1分");
+  const before = progressApi.mock.calls.length;
+  await act(async () =>
+    receive({
+      topic: "conversation:c1",
+      seq: 5,
+      type: "event",
+      payload: {
+        type: "user_message",
+        conversation_id: "c1",
+        seq: 5,
+        created_at: 5000,
+        sdk_uuid: null,
+        payload: { text: "次", images: [], origin: "developer" },
+      },
+    } as Parameters<typeof receive>[0]),
+  );
+  await waitFor(() => expect(progressApi.mock.calls.length).toBe(before + 1));
+  const afterUser = progressApi.mock.calls.length;
+  await act(async () =>
+    receive({
+      topic: "conversation:c1",
+      seq: 6,
+      type: "event",
+      payload: {
+        type: "tool_use",
+        conversation_id: "c1",
+        seq: 6,
+        created_at: 6000,
+        sdk_uuid: null,
+        payload: { tool_use_id: "b1", name: "Bash", input: {}, parent_tool_use_id: null },
+      },
+    } as Parameters<typeof receive>[0]),
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(progressApi.mock.calls.length).toBe(afterUser);
 });
 
 it("（US-081）会話のファイルの一覧で名前を絞り込み (欄から外れずに書き続けられる)、ファイルを押すと中身を行番号付きで読める", async () => {

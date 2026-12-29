@@ -40,9 +40,7 @@ type TaskRow = {
   think: number;
   tool: number;
   agent: number;
-  developer: number;
   background: number;
-  stopped: number;
   calls: string;
   conversationTitle: string | null;
 };
@@ -151,7 +149,7 @@ function readScope(
       .prepare(
         `SELECT t.conversation_id AS conversationId, t.task_id AS taskId, t.category, t.title,
            t.seq, t.started_at AS startedAt, t.ended_at AS endedAt, t.duration_ms AS durationMs,
-           t.tokens, t.think, t.tool, t.agent, t.developer, t.background, t.stopped, t.calls,
+           t.tokens, t.think, t.tool, t.agent, t.background, t.calls,
            c.title AS conversationTitle
          FROM stats_tasks t JOIN conversations c ON c.id = t.conversation_id
          WHERE t.ended_at >= @lower AND t.ended_at <= @to
@@ -174,9 +172,7 @@ function readScope(
         think: row.think,
         tool: row.tool,
         agent: row.agent,
-        developer: row.developer,
         background: row.background,
-        stopped: row.stopped,
       },
       calls: parseCalls(row.calls) ?? [],
     }));

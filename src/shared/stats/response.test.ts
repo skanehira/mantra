@@ -17,9 +17,7 @@ const parts = (over: Partial<StatsSavedTask["parts"]> = {}) => ({
   think: 0,
   tool: 0,
   agent: 0,
-  developer: 0,
   background: 0,
-  stopped: 0,
   ...over,
 });
 const task = (over: Partial<StatsSavedTask> = {}): StatsSavedTask => ({
@@ -169,9 +167,7 @@ describe("タスクの分類でまとめる", () => {
           think: 2000,
           tool: 2000,
           agent: 0,
-          developer: 0,
           background: 0,
-          stopped: 0,
         },
         previous: null,
         items: [
@@ -187,9 +183,7 @@ describe("タスクの分類でまとめる", () => {
               think: 1000,
               tool: 2000,
               agent: 0,
-              developer: 0,
               background: 0,
-              stopped: 0,
             },
           },
           {
@@ -204,9 +198,7 @@ describe("タスクの分類でまとめる", () => {
               think: 1000,
               tool: 0,
               agent: 0,
-              developer: 0,
               background: 0,
-              stopped: 0,
             },
           },
         ],

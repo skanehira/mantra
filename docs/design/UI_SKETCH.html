@@ -9035,9 +9035,7 @@ const STATS_PARTS = [
   { k: "think", t: "AI の考え中", c: "var(--accent)" },
   { k: "tool", t: "ツール", c: "var(--done)" },
   { k: "agent", t: "サブエージェント", c: "#8b5cf6" },
-  { k: "dev", t: "開発者待ち", c: "var(--wait)" },
   { k: "bg", t: "バックグラウンドタスク待ち", c: "#0e7490" },
-  { k: "stop", t: "止まっていた", c: "#9aa1ad" },
 ];
 const STATS_CALLS = {
   tasks: [
@@ -9057,19 +9055,19 @@ const STATS_CALLS = {
 };
 const STATS_DEMO = {
   cats: [
-    { t: "レビュー", n: 58, q: [9, 18, 31, 62], prev: [14, 25, 40, 70], pn: 52, sum: "21時間10分", tok: "798.9M", med: "18分", max: "2時間40分", p: [14, 9, 62, 8, 7, 0] },
-    { t: "実装", n: 61, q: [7, 14, 26, 55], prev: [8, 14, 25, 49], pn: 57, sum: "19時間02分", tok: "539.4M", med: "14分", max: "1時間55分", p: [22, 12, 58, 3, 5, 0] },
-    { t: "その他", n: 34, q: [6, 13, 22, 40], prev: [5, 9, 20, 38], pn: 30, sum: "9時間48分", tok: "196.1M", med: "13分", max: "52分", p: [6, 71, 0, 0, 21, 2] },
-    { t: "開発者とのやりとり", n: 22, q: [8, 17, 30, 58], prev: null, pn: 2, sum: "8時間31分", tok: "889.1M", med: "17分", max: "1時間12分", p: [8, 2, 0, 88, 0, 2] },
-    { t: "設計", n: 47, q: [4, 8, 14, 25], prev: [4, 9, 15, 27], pn: 44, sum: "7時間15分", tok: "384.2M", med: "8分", max: "41分", p: [61, 27, 9, 3, 0, 0] },
-    { t: "テスト", n: 39, q: [2, 5, 9, 18], prev: [3, 6, 12, 24], pn: 35, sum: "4時間02分", tok: "10.6M", med: "5分", max: "33分", p: [18, 80, 0, 0, 2, 0] },
-    { t: "調べる", n: 66, q: [1, 3, 6, 11], prev: [1, 3, 5, 12], pn: 70, sum: "3時間40分", tok: "12.0M", med: "3分", max: "22分", p: [52, 38, 10, 0, 0, 0] },
-    { t: "分類待ち", n: 12, q: [2, 3, 6, 9], prev: null, pn: 0, sum: "52分", tok: "3.4M", med: "3分", max: "11分", p: [40, 45, 15, 0, 0, 0], pending: true },
+    { t: "レビュー", n: 58, q: [9, 18, 31, 62], prev: [14, 25, 40, 70], pn: 52, sum: "19時間28分", tok: "798.9M", med: "18分", max: "2時間40分", p: [15, 10, 67, 8] },
+    { t: "実装", n: 61, q: [7, 14, 26, 55], prev: [8, 14, 25, 49], pn: 57, sum: "9時間43分", tok: "539.4M", med: "14分", max: "1時間55分", p: [23, 12, 60, 5] },
+    { t: "その他", n: 34, q: [6, 13, 22, 40], prev: [5, 9, 20, 38], pn: 30, sum: "5時間01分", tok: "196.1M", med: "13分", max: "52分", p: [6, 71, 0, 23] },
+    { t: "開発者とのやりとり", n: 22, q: [8, 17, 30, 58], prev: null, pn: 2, sum: "4時間21分", tok: "889.1M", med: "17分", max: "1時間12分", p: [70, 30, 0, 0] },
+    { t: "設計", n: 47, q: [4, 8, 14, 25], prev: [4, 9, 15, 27], pn: 44, sum: "3時間43分", tok: "384.2M", med: "8分", max: "41分", p: [61, 27, 9, 3] },
+    { t: "テスト", n: 39, q: [2, 5, 9, 18], prev: [3, 6, 12, 24], pn: 35, sum: "2時間04分", tok: "10.6M", med: "5分", max: "33分", p: [18, 80, 0, 2] },
+    { t: "調べる", n: 66, q: [1, 3, 6, 11], prev: [1, 3, 5, 12], pn: 70, sum: "1時間53分", tok: "12.0M", med: "3分", max: "22分", p: [52, 38, 10, 0] },
+    { t: "分類待ち", n: 12, q: [2, 3, 6, 9], prev: null, pn: 0, sum: "27分", tok: "3.4M", med: "3分", max: "11分", p: [40, 45, 15, 0], pending: true },
   ],
   tasks: [
-    ["review-impl でレビューと修正", "#412 一覧の幅を変えられるようにする", "2時間40分", "300.3M", [10, 6, 70, 0, 14, 0]],
-    ["レビューと修正", "#398 ストックの並べ替え", "1時間47分", "181.6M", [12, 10, 61, 17, 0, 0]],
-    ["別のコンテキストで検査", "通知の設計の相談", "1時間05分", "72.4M", [18, 4, 40, 38, 0, 0]],
+    ["review-impl でレビューと修正", "#412 一覧の幅を変えられるようにする", "2時間40分", "300.3M", [10, 6, 70, 14]],
+    ["レビューと修正", "#398 ストックの並べ替え", "1時間47分", "181.6M", [12, 10, 61, 17]],
+    ["別のコンテキストで検査", "通知の設計の相談", "1時間05分", "72.4M", [18, 4, 40, 38]],
   ],
 };
 const STATS_WORK_PARTS = [
@@ -9101,7 +9099,7 @@ function StatsSample({ empty, state, agents, wsPick, wsOpen, aggregating, never 
   const d = agents ? STATS_AGENT_DEMO : STATS_DEMO;
   const PARTS = agents ? STATS_WORK_PARTS : STATS_PARTS;
   const num = "text-right tabular-nums";
-  const mins = agents ? STATS_AGENT_DEMO.mins : [1270, 1142, 588, 511, 435, 242, 220, 52];
+  const mins = agents ? STATS_AGENT_DEMO.mins : [1168, 583, 301, 261, 223, 124, 113, 27];
   const total = mins.reduce((a, b) => a + b, 0);
   const topI = (p) => p.indexOf(Math.max(...p));
   const pick = (t, v) => <label className="inline-flex items-center gap-2"><span className="text-muted">{t}</span><span className="inline-block rounded-md border border-line bg-surface px-2">{v} ▾</span></label>;
@@ -9113,7 +9111,7 @@ function StatsSample({ empty, state, agents, wsPick, wsOpen, aggregating, never 
   const callCols = { gridTemplateColumns: "minmax(0,1fr) 5rem" };
   const taskCols = { gridTemplateColumns: "minmax(0,1fr) 5.5rem 4.5rem 3.5rem" };
   const cat = d.cats[0];
-  const partTimes = agents ? ["4時間07分", "7時間58分"] : ["2時間58分", "1時間54分", "13時間07分", "1時間42分", "1時間29分", "0秒"];
+  const partTimes = agents ? ["4時間07分", "7時間58分"] : ["2時間57分", "1時間54分", "13時間07分", "1時間28分"];
   const head = (t, sub) => <h2 className="px-5 pb-2 text-[14px] font-bold">{t}{sub ? <span className="ml-2 text-[12px] font-normal text-muted">{sub}</span> : null}</h2>;
   return (
     <main data-sketch-screen={shownId} className="bg-ground text-[13px] leading-6 p-5" style={{ containerType: "inline-size" }} data-sketch-change="stats:新しい画面">
@@ -9125,8 +9123,8 @@ function StatsSample({ empty, state, agents, wsPick, wsOpen, aggregating, never 
       : state === "error" ? <div className="rounded-lg border border-line bg-surface p-6"><b className="text-wait">統計を読み込めませんでした。</b> <span className="text-muted">r で読み直します。</span></div>
       : empty ? <div className="rounded-lg border border-line bg-surface p-6 text-muted">直近 7 日に完了したタスクはありません。期間を広げると、前のタスクも数えます。</div> : <>
       <section className="rounded-lg border border-line bg-surface px-5 pt-4 pb-5 mb-4">
-        <p className="text-[22px] leading-9 font-bold tracking-tight">{agents ? <>サブエージェントの 154 回に <span className="tabular-nums">25時間46分</span>かかりました</> : <>339 件のタスクに <span className="tabular-nums">74時間20分</span>かかりました</>}<span data-sketch-change="stats:トークンの合計" className="ml-3 text-[13px] font-normal text-muted tabular-nums">トークン {agents ? "2.2B" : "2.8B"}</span>{aggregating ? <span className="ml-3 text-[12px] font-normal text-doing">集計しています…</span> : null}</p>
-        <p className="text-muted">{agents ? "前の 7 日より 1時間05分長い。中の記録が無いサブエージェント 6 回は数えていません。" : "前の 7 日より 7時間30分短い。時間が分からない 63 件は数えていません。"}</p>
+        <p className="text-[22px] leading-9 font-bold tracking-tight">{agents ? <>サブエージェントの 154 回に <span className="tabular-nums">25時間46分</span>かかりました</> : <>339 件のタスクに <span className="tabular-nums">46時間40分</span>かかりました</>}<span data-sketch-change="stats:トークンの合計" className="ml-3 text-[13px] font-normal text-muted tabular-nums">トークン {agents ? "2.2B" : "2.8B"}</span>{aggregating ? <span className="ml-3 text-[12px] font-normal text-doing">集計しています…</span> : null}</p>
+        <p className="text-muted">{agents ? "前の 7 日より 1時間05分長い。中の記録が無いサブエージェント 6 回は数えていません。" : "前の 7 日より 4時間43分短い。時間が分からない 63 件は数えていません。"}</p>
         <div className="mt-4 flex gap-[3px] items-end" style={{ height: 172 }} aria-label="分類ごとの時間と内訳。幅が時間、色が内訳">
           {d.cats.map((c, i) => {
             const w = mins[i] / total * 100;

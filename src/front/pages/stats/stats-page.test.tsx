@@ -30,7 +30,7 @@ function row(
     percentiles: { p25: minute, p50: 2 * minute, p75: 3 * minute, p90: 4 * minute },
     previous: null,
     maxMs: 4 * minute,
-    parts: { think: durationMs, tool: 0, agent: 0, developer: 0, background: 0, stopped: 0 },
+    parts: { think: durationMs, tool: 0, agent: 0, background: 0 },
     calls: [],
     items: [],
     ...extra,
@@ -131,9 +131,7 @@ const mixedRow = (name: string) =>
           think: 10 * minute,
           tool: 30 * minute,
           agent: 0,
-          developer: 0,
           background: 0,
-          stopped: 0,
         },
       },
     ],
@@ -332,6 +330,50 @@ describe("統計の画面", () => {
     }).toEqual({ p50: "2分00秒 ↓2分00秒", p90: "4分00秒 ↓1分00秒", bars: 2 });
   });
 
+  it("時間の図の凡例と右の欄の内訳には、タスクの分類のときは AI の考え中・ツール・サブエージェント・バックグラウンドタスク待ちの 4 つが、サブエージェントの種類のときは AI の考え中とツールの 2 つが出る", async () => {
+    const category = row("review", "レビュー", 90 * minute, {
+      parts: {
+        think: 10 * minute,
+        tool: 20 * minute,
+        agent: 50 * minute,
+        background: 10 * minute,
+      },
+    });
+    const first = await open(async () => response([category]));
+    await screen.findByText("「レビュー」の内訳");
+    const legend = () =>
+      [...(screen.getByText("幅が時間、色が内訳").parentElement?.children ?? [])].map(
+        (element) => element.textContent,
+      );
+    const breakdown = (heading: string) =>
+      [
+        ...(screen
+          .getByText(heading)
+          .closest("h2")
+          ?.parentElement?.querySelectorAll("div.grid > span > span.whitespace-nowrap") ?? []),
+      ].map((element) => element.textContent);
+    expect({ legend: legend(), breakdown: breakdown("「レビュー」の内訳") }).toEqual({
+      legend: [
+        "幅が時間、色が内訳",
+        "AI の考え中",
+        "ツール",
+        "サブエージェント",
+        "バックグラウンドタスク待ち",
+      ],
+      breakdown: ["AI の考え中", "ツール", "サブエージェント", "バックグラウンドタスク待ち"],
+    });
+    first.shown.unmount();
+    const agent = row("review", "レビュー", 90 * minute, {
+      parts: { think: 30 * minute, tool: 60 * minute },
+    });
+    await open(async () => response([agent], { group: "agent" }));
+    await screen.findByText("「レビュー」の中");
+    expect({ legend: legend(), breakdown: breakdown("「レビュー」の中") }).toEqual({
+      legend: ["幅が時間、色が内訳", "AI の考え中", "ツール"],
+      breakdown: ["AI の考え中", "ツール"],
+    });
+  });
+
   it("時間の長いタスクの行は、会話の題名の横に、いちばん時間を使った内訳の名前とタスクの時間に占める割合を出す", async () => {
     const withItem = row("review", "レビュー", 40 * minute, {
       items: [
@@ -347,9 +389,7 @@ describe("統計の画面", () => {
             think: 10 * minute,
             tool: 30 * minute,
             agent: 0,
-            developer: 0,
             background: 0,
-            stopped: 0,
           },
         },
       ],
@@ -377,9 +417,7 @@ describe("統計の画面", () => {
               think: 10 * minute,
               tool: 30 * minute,
               agent: 0,
-              developer: 0,
               background: 0,
-              stopped: 0,
             },
           },
         ],

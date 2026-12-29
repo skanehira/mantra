@@ -1,4 +1,6 @@
 import { objectOf } from "../activity/stage";
+import { taskWorkTime } from "../activity/work-time";
+import type { BreakdownRecord } from "../stats/time-breakdown";
 import {
   taskOpSchema,
   timelineEntrySchema,
@@ -186,6 +188,7 @@ export function replayTaskSpans(journal: readonly TimelineEntry[]): TaskSpan[] {
 export function sumLeafTaskDurations(
   spans: readonly TaskSpan[],
   completedAt: number,
+  records: readonly BreakdownRecord[],
 ): number | null {
   let total = 0;
   let known = false;
@@ -199,7 +202,7 @@ export function sumLeafTaskDurations(
       end = completedAt;
     }
     known = true;
-    total += Math.max(0, end - span.started.at);
+    total += taskWorkTime(records, span.started.at, end).workTimeMs;
   }
   return known ? total : null;
 }
@@ -255,6 +258,8 @@ export function replayTimeline(data: {
         firstInProgressAt: firstInProgress.get(task.id)?.at || null,
         lastCompletedAt:
           task.status === "completed" ? lastCompleted.get(task.id)?.at || null : null,
+        workTimeMs: null,
+        growingSince: null,
       };
     }),
     history: history.reverse(),

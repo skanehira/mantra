@@ -9,7 +9,7 @@ export type BreakdownRecord = {
   agentToolUseId: string | null;
   backgroundAlive: boolean | null;
 };
-export const partKeys = ["think", "tool", "agent", "developer", "background", "stopped"] as const;
+export const partKeys = ["think", "tool", "agent", "background"] as const;
 export type PartKey = (typeof partKeys)[number];
 export type Parts = Record<PartKey, number>;
 export type WorkParts = Pick<Parts, "think" | "tool">;
@@ -19,9 +19,7 @@ export const emptyParts = (): Parts => ({
   think: 0,
   tool: 0,
   agent: 0,
-  developer: 0,
   background: 0,
-  stopped: 0,
 });
 
 export function subagentIds(records: readonly BreakdownRecord[]): Set<string> {
@@ -39,23 +37,30 @@ function integrate<K extends string>(
   start: number,
   end: number,
   parts: Record<K, number>,
-  machine: { part(): K; apply(record: BreakdownRecord): void },
+  machine: { part(): K | null; apply(record: BreakdownRecord): void },
 ): Record<K, number> {
   let cursor = start;
+  let previous = -Infinity;
   for (const record of records) {
-    const at = Math.min(record.at, end);
+    const normalized = Math.max(record.at, previous);
+    previous = normalized;
+    const at = Math.min(normalized, end);
     if (at > cursor) {
-      parts[machine.part()] += at - cursor;
+      const part = machine.part();
+      if (part !== null) parts[part] += at - cursor;
       cursor = at;
     }
     machine.apply(record);
   }
-  if (end > cursor) parts[machine.part()] += end - cursor;
+  if (end > cursor) {
+    const part = machine.part();
+    if (part !== null) parts[part] += end - cursor;
+  }
   return parts;
 }
 
 export type BreakdownMachine = {
-  part(): PartKey;
+  part(): PartKey | null;
   apply(record: BreakdownRecord): void;
 };
 
@@ -65,18 +70,18 @@ export function createBreakdownMachine(agents: Iterable<string> = []): Breakdown
   let inTurn = false;
   let background = false;
   const waits = new Set<string>();
-  const calls = new Map<string, PartKey>();
+  const calls = new Map<string, "developer" | "agent" | "tool">();
   const endTurn = () => {
     inTurn = false;
     calls.clear();
   };
   return {
     part() {
-      if (stopped) return "stopped";
-      if (waits.size) return "developer";
-      if (!inTurn) return background ? "background" : "developer";
+      if (stopped) return null;
+      if (waits.size) return null;
+      if (!inTurn) return background ? "background" : null;
       const open = new Set(calls.values());
-      if (open.has("developer")) return "developer";
+      if (open.has("developer")) return null;
       if (open.has("agent")) return "agent";
       return open.has("tool") ? "tool" : "think";
     },

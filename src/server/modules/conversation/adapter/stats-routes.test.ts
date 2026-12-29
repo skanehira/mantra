@@ -92,9 +92,7 @@ function task(over: Partial<typeof statsTasks.$inferInsert> & { conversationId: 
       think: 1000,
       tool: 0,
       agent: 0,
-      developer: 0,
       background: 0,
-      stopped: 0,
       calls: [],
       ...over,
     })
@@ -259,9 +257,7 @@ describe("GET /api/stats", () => {
               think: 60_900,
               tool: 60_100,
               agent: 0,
-              developer: 0,
               background: 0,
-              stopped: 0,
             },
             calls: [
               {
@@ -305,9 +301,7 @@ describe("GET /api/stats", () => {
                   think: 60_900,
                   tool: 60_100,
                   agent: 0,
-                  developer: 0,
                   background: 0,
-                  stopped: 0,
                 },
               },
             ],
@@ -321,7 +315,7 @@ describe("GET /api/stats", () => {
             percentiles: { p25: 30_000, p50: 30_000, p75: 30_000, p90: 30_000 },
             previous: null,
             maxMs: 30_000,
-            parts: { think: 30_000, tool: 0, agent: 0, developer: 0, background: 0, stopped: 0 },
+            parts: { think: 30_000, tool: 0, agent: 0, background: 0 },
             calls: [
               {
                 conversationId: "c2",
@@ -355,9 +349,7 @@ describe("GET /api/stats", () => {
                   think: 30_000,
                   tool: 0,
                   agent: 0,
-                  developer: 0,
                   background: 0,
-                  stopped: 0,
                 },
               },
             ],

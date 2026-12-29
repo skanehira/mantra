@@ -25,6 +25,7 @@ type TimelineReader = {
   timeline(id: string): ReturnType<typeof readTimeline>;
   summaries(ids: readonly string[]): ReturnType<typeof readTimelineSummaries>;
   plans(ids: readonly string[]): ReturnType<typeof readTimelinePlans>;
+  events(ids: readonly string[]): Map<string, ProgressEvent[]>;
 };
 export interface ProgressRepositoryPort {
   findConversation(id: string): Result<ProgressConversation | null, ProgressError>;

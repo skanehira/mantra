@@ -39,6 +39,8 @@ const data: Timeline = {
       units: "0 / 1",
       firstInProgressAt: null,
       lastCompletedAt: null,
+      workTimeMs: null,
+      growingSince: null,
     },
     {
       id: "one",
@@ -52,6 +54,8 @@ const data: Timeline = {
       note: "途中",
       firstInProgressAt: 1000,
       lastCompletedAt: null,
+      workTimeMs: 0,
+      growingSince: 1000,
     },
   ],
   recap: null,

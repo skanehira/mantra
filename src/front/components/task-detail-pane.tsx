@@ -25,6 +25,7 @@ export function taskDetailLines(
   taskId: string | null,
   readError: boolean,
   now: Date,
+  runnerConnected = true,
 ): LineInfo[] {
   const rows: LineInfo[] = readError ? [timelineNote(timelineFailure(data !== null))] : [];
   if (!data && readError) return rows;
@@ -48,7 +49,7 @@ export function taskDetailLines(
     ...timelineField("状態", taskStates[task.status].label),
     ...timelineField("木", tree?.title ?? "—"),
     ...timelineField("進み", percent(task.completed)),
-    ...timelineField("時間", taskElapsed(task, now.getTime())),
+    ...timelineField("時間", taskElapsed(task, now.getTime(), runnerConnected)),
     ...timelineField("重み", String(task.weight)),
     ...timelineField("完了した単位", task.units),
     ...timelineField("説明", task.description || "—"),

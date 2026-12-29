@@ -5,14 +5,14 @@
 
 ## 何を作るか
 
-過去の会話の計画を集計し、どの作業に、何で時間がかかり、どれだけトークンを使ったかを 1 つの画面で見せる機能である。開発者はこの画面で遅い作業とその原因、トークンを多く使う作業を見つけ、ハーネスや作業の進め方を直す。
+過去の会話の計画を集計し、どの作業に、何で時間がかかり、どれだけトークンを使ったかを 1 つの画面で見せる機能である。開発者はこの画面で遅い作業とその原因、トークンを多く使う作業を見つけ、ハーネスや作業の進め方を直す。時間は、開発者待ちと止まっていた時間を除いたタスクの作業時間を数える。
 
 **使う人**: 開発者 (1 人)。作業が遅いと感じたとき、トークンを多く使っている作業を見つけたいとき、直した後に速くなったかを確かめるときに使う。
 
 **流れ**:
 
 1. PC の左のツリーかコマンド行で統計を開き、必要なら「今すぐ集計」で集計し直し、期間・ワークスペース・プロジェクトを選ぶ
-2. 上の図で、タスクの分類ごとにかかった時間と、その内訳を一目で見る。図の列の幅が時間、色が内訳である。左の表で、分類ごとの時間とトークンの合計を比べる
+2. 上の図で、タスクの分類ごとの作業時間と、その内訳を一目で見る。図の列の幅が時間、色が内訳である。左の表で、分類ごとの時間とトークンの合計を比べる
 3. 分類を選ぶと、右に時間の内訳とトークンの合計、時間の長いタスク、時間の長い呼び出しが出る
 4. まとめる単位をサブエージェントの種類に替えると、サブエージェントの中で時間を使った呼び出しが出る
 5. 呼び出しかタスクの行を開くと、会話のその箇所に移り、何をしていたかを読める
@@ -21,14 +21,14 @@
 
 | まとめる単位 | 数える対象 | 時間の内訳 | トークン |
 | --- | --- | --- | --- |
-| タスクの分類 | 期間に完了した、子の無いタスク (対象外の分類を除く) | AI の考え中、ツール、サブエージェント、開発者待ち、バックグラウンドタスク待ち、止まっていた | タスクの区間で使った会話の番とサブエージェントの回の合計 |
+| タスクの分類 | 期間に完了した、子の無いタスク (対象外の分類を除く) | AI の考え中、ツール、サブエージェント、バックグラウンドタスク待ち | タスクの区間で使った会話の番とサブエージェントの回の合計 |
 | サブエージェントの種類 | 期間に終わったサブエージェントの 1 回 | AI の考え中、ツール | その回の合計 |
 
 **主な決まり**:
 
-- タスクの時間は、タイムラインのタスクにかかった時間と同じである。進行中を経ずに完了したタスクは時間が分からないので数えず、件数だけを示す
+- タスクの時間は、タイムラインのタスクにかかった時間と同じ、AI が作業していた時間の合計である。開発者待ちと止まっていた時間は数えない。進行中を経ずに完了したタスクは時間が分からないので数えず、件数だけを示す
 - タスクの分類は、AI が計画を書くときに付ける。分類が無い場合は、アプリが会話の接続先で題名から振り分ける。コミット・PR・CI・merge・準備の作業は対象外とする (BR-141)
-- 内訳の時間を足すと、タスクにかかった時間とちょうど等しくなる (BR-142)
+- 内訳の 4 つの時間を足すと、タスクの時間とちょうど等しくなる (BR-142)
 - タスクのトークンは、そのタスクの区間に入る会話の番とサブエージェントの回のトークンの合計である。1 つの記録は 1 つのタスクにだけ数え、タスクの外のトークンとアプリの AI 呼び出しは数えない (BR-153)
 - トークン数は、入力、出力、キャッシュの作成と読み取りの 4 区分の合計である (features/project-settings.md「利用量」と同じ)
 - 分類ごとに p50 と p90 と分布を出し、すぐ前の同じ長さの期間との差を添えて、直した後に速くなったかを比べられるようにする。トークンは合計だけを出し、前の期間とは比べない
@@ -78,12 +78,25 @@
 | * | 画面が隠れる | 起きない: 隠れても統計の中身は変わらない |
 | * | 削除される | 起きない: 統計の画面は消える対象を持たない。選んだプロジェクトの登録を解除すると、次に求めたときに、一部のワークスペースを選んでいれば 404 で失敗に、すべてを選んでいれば同じ統計になる。選んだワークスペースを消したときも 404 で失敗になる |
 
+## 特性と検証
+
+当てはまる特性: なし
+
+当てはまらないと確認した特性:
+- 性能: 開発者の判断で性能の計測は行わない。タスクごとに記録を読み直さず、進捗の API の読み直しは番や待ちの始まりと終わりに限る。既存の 90 日の統計を 0.5 秒以内の目安は「入出力と振る舞い」に残す
+- セキュリティ: 外部からの入力と権限の扱いを変えない
+- アクセシビリティ: 内訳は色に凡例の名前と右の欄の時間・割合を併記しており、色だけで伝えない。キーボード操作と読み上げの構造を変えない
+- データ量・境界: 保存する行の列が減り、件数と上限を変えない
+- 同時実行・二重実行: 集計を 1 つずつ動かす決まりと、画面の要求の重複の扱いを変えない
+- 外部依存・障害: 外部の API とネットワークの扱いを変えない
+
 ## 入出力と振る舞い
 
 ### この機能の前提
 
 - 本書は、タスクの分類、分類の振り分け、時間の内訳の求め方、トークンの数え方、統計の集計と保存、`GET /api/stats` と `POST /api/stats/aggregate`、統計の画面の正本である
 - タスクにかかった時間の始まりと終わりの時刻は、`features/work-monitor.md`「エッジケースの決定」11 の求め方に従う。本書はその時刻を使い、求め方を写さない
+- タスクの時間は、`features/work-monitor.md`「タスクにかかった時間」に従うタスクの作業時間とする。本書は、その時間の内訳と集計を持つ
 - 計画の操作の当て方と木の再生は `features/work-monitor.md`「タイムラインの読み方」に従う。本書は、操作に分類の項目を足す
 - 会話の記録の種類と形は `features/runtime.md`「会話の記録の種類」に従う。トークンの数え方で使う記録は、`turn_end` の `usage`、`subagent_usage` の `usage_by_model`、`subagent_ended` の `tokens` である
 - 統計は、ランナーが会話の記録から集計して保存した行を、画面のサーバーが読んで返す。会話の記録を読むのは、ランナーが集計するときだけである
@@ -169,24 +182,25 @@
 
 タスクの内訳は、タスクの始まりから終わりまでの会話の記録を、時刻の順に読んで求める。サブエージェントの記録 (`parent_tool_use_id` があるもの) は、この表では読まない。
 
-ある時刻の内訳は、次の表で決める。上から順に見て、最初に当たる行を使う。
+ある時刻の内訳は、次の表で決める。上から順に見て、最初に当たる行を使う。「数えない」の行の時間は、タスクの時間にも内訳にも入らない。
 
 | その時刻の状況 | 内訳 |
 | --- | --- |
-| `stopped` の後で、次の `resumed` か `user_message` か番の始まりの前 | 止まっていた |
-| 許可の確認 (`permission_request` から `permission_decision` まで) か、質問 (`question` から `answer` まで) の途中 | 開発者待ち |
+| `stopped` の後で、次の `resumed` か `user_message` か番の始まりの前 | 数えない |
+| 許可の確認 (`permission_request` から `permission_decision` まで) か、質問 (`question` から `answer` まで) の途中 | 数えない |
 | 番の外 (下の番の定義で、番の中でないとき) で、生きているバックグラウンドタスクがある | バックグラウンドタスク待ち |
-| 番の外で、生きているバックグラウンドタスクが無い | 開発者待ち |
-| 番の中で、質問のツール (`AskUserQuestion`) の呼び出しから結果までの途中 | 開発者待ち |
+| 番の外で、生きているバックグラウンドタスクが無い | 数えない |
+| 番の中で、質問のツール (`AskUserQuestion`) の呼び出しから結果までの途中 | 数えない |
 | 番の中で、サブエージェントを起動したツールの呼び出しから結果までの途中。起動したツールとは、`tool_use_id` が `subagent_started` の `agent_tool_use_id` か `tool_use_id` に一致する呼び出しである | サブエージェント |
 | 番の中で、ほかのツールの呼び出しから結果までの途中 | ツール |
 | 番の中で、上のどれでもない | AI の考え中 |
 
-- 番は、`user_message` か、`turn_end` か `stopped` の後に届いた親の無い `assistant_text`・`tool_use` で始まり、次の `turn_end` か `stopped` で終わる。後者は、バックグラウンドタスクが終わって SDK が指示なしに始めた番である (`features/runtime.md`「番の始まりの番号」)。許可の確認と質問の記録では番を始めない。番の外で、バックグラウンドのサブエージェントが許可を求めることがあるためで、その待ちは表の 2 行目で開発者待ちに入る
+- 番は、`user_message` か、`turn_end` か `stopped` の後に届いた親の無い `assistant_text`・`tool_use` で始まり、次の `turn_end` か `stopped` で終わる。後者は、バックグラウンドタスクが終わって SDK が指示なしに始めた番である (`features/runtime.md`「番の始まりの番号」)。許可の確認と質問の記録では番を始めない。番の外で、バックグラウンドのサブエージェントが許可を求めることがあるためで、その待ちは表の 2 行目で数えない時間に入る
 - 生きているバックグラウンドタスクがあるかは、その時刻より前の最後の `background_tasks` の記録で決める。`counted` が `alive` で `parent_task_id` が null のタスクが 1 つ以上あれば、ある (`features/runtime.md`「タスクの集合の記録」)。`background_tasks` の記録が無ければ、無いとみなす。Codex では、動いているサブエージェントだけが記録に入る (`features/agent.md`「作業の見張りで使えないもの」)
 - タスクの始まりの時点の状況は、始まりの時刻以前の最後の `user_message`・`turn_end`・`stopped`・`resumed` から決める
 - ツールの呼び出しに結果が無いまま番が終わったときは、番の終わりで呼び出しを終えたものとする
-- 許可の確認と質問は、答えの記録が無くても `stopped` で終えたものとする。止めたときとランナーの再起動では答えの記録が書かれないことがあり、終えないと再開した後の時間がすべて開発者待ちに入るためである
+- 許可の確認と質問は、答えの記録が無くても `stopped` で終えたものとする。止めたときとランナーの再起動では答えの記録が書かれないことがあり、終えないと再開した後の時間がすべて数えない時間に入るためである
+- 取り消した発言の区間、CLI 履歴から引き継いだ発言、`restarted` の停止の時刻の扱いは `features/work-monitor.md`「作業の状況の求め方」と同じにする
 - 同時に進行中のタスクが 2 つ以上あれば、重なる時間はそれぞれのタスクに入る。タスクの時間をタイムラインと同じにするためで、合計は実際の経過時間を超えることがある
 - サブエージェントが計画に書いたタスクも、会話の AI の記録で内訳を求める。その時間の多くはサブエージェントに入る
 
@@ -194,7 +208,8 @@
 
 | 約束 | 崩れうる操作 | 守る場所 |
 | --- | --- | --- |
-| 6 つの内訳の時間を足すと、タスクにかかった時間に等しい | 内訳の求め方の変更 | 内訳の関数の property テスト |
+| 4 つの内訳の時間を足すと、タスクの作業時間に等しい | 内訳の求め方の変更 | 内訳の関数の property テスト |
+| 内訳の時間の合計は、タスクの区間の長さを超えない | 内訳の求め方の変更 | 内訳の関数の property テスト |
 | どの内訳も 0 以上 | 時刻が前後した記録 (端末の時計のずれ) | 前後した区間を 0 として数える |
 
 **サブエージェントの中の内訳**: サブエージェントの 1 回は、起動の記録 (`subagent_started`) から終わりの記録 (`subagent_ended`) までとする。前景で起動した回で終わりの記録が無いときは、起動したツールの結果の時刻を終わりとする。終わりの時刻が決まらない回は数えない。中の時間は、その回の記録で次のように分ける。その回の記録とは、`parent_tool_use_id` が起動の記録の `agent_tool_use_id` に等しく、時刻がその回の区間に入るものである。続きを頼んだ回も同じ `agent_tool_use_id` を持つので、区間で分ける。
@@ -228,6 +243,7 @@
 | 記録の時刻が、子の無いタスクのどの区間にも入らない | どのタスクにも数えない (タスクの外のトークン) |
 
 - タスクの区間は、`features/work-monitor.md`「エッジケースの決定」11 の始まりから終わりまでとし、両端の時刻も入れる。終わっていないタスクと終わりの時刻が分からないタスクの区間の終わりは、集計した時刻とする
+- トークンの割り当てに使うタスクの区間は、始まりから終わりまでの経過時間の区間である。タスクの作業時間とは別で、開発者待ちや止まっていた時間も区間に含む
 - エージェントが `dsh` の会話の番とサブエージェントの回は数えない (DESIGN.md「Claude の接続先とモデルの移行」)
 - 1 つの記録は、最大 1 つのタスクに数える。同時に進行中のタスクには、時間は重ねて数えるが、トークンは重ねない。行のトークンの合計が、実際に使ったトークンを超えないようにするためである
 - 割り当てたタスクが行にしないタスク (対象外の分類、完了していない、終わりの時刻が分からない、分岐で引き継いだ) なら、その記録はどの行にも数えない
@@ -283,10 +299,12 @@
 | 上のどれにも当たらない | 行にする |
 
 - 分岐で引き継いだ操作は、計画の操作の表の `phase` 0 の行のうち、呼び出しの `tool_use_id` がその会話の `tool_use` の記録に無いものである。起動時の写しは会話自身の操作も `phase` 0 で書くので、`phase` だけでは見分けない (`features/work-monitor.md`「計画の持ち方」)
-- 行の列は、`conversation_id`、`task_id`、`category` (集計した時点のタスクの分類。分類待ちなら `pending`)、`title`、`seq` (初めて進行中になった計画の呼び出しの記録番号。分からなければ空)、`started_at`、`ended_at`、`duration_ms`、`tokens`、`think`、`tool`、`agent`、`developer`、`background`、`stopped`、`calls` である
-- `duration_ms` は、終わりの時刻から始まりの時刻を引いた値 (0 未満は 0) である。`tokens` はタスクに割り当てたトークンの合計で、始まりが分からないタスクは 0 にする。`think` から `stopped` までは 6 つの内訳の時間で、始まりが分からないタスクはどれも 0 にする
+- 行の列は、`conversation_id`、`task_id`、`category` (集計した時点のタスクの分類。分類待ちなら `pending`)、`title`、`seq` (初めて進行中になった計画の呼び出しの記録番号。分からなければ空)、`started_at`、`ended_at`、`duration_ms`、`tokens`、`think`、`tool`、`agent`、`background`、`calls` である
+- `duration_ms` は、`think`・`tool`・`agent`・`background` の 4 つの内訳の時間の合計 (タスクの作業時間) である。`tokens` はタスクに割り当てたトークンの合計で、始まりが分からないタスクは 0 にする。4 つの内訳は、始まりが分からないタスクはどれも 0 にする
+- 始まりが分からないタスクは例外で、`duration_ms` は空、4 つの内訳は 0 である
+- `started_at` と `ended_at` はタスクの区間である。期間の絞り込みは `ended_at` を使う。トークンの割り当ての区間も同じである
 - `calls` は、会話の AI の呼び出しをまとめたもののうち、始まりの時刻がそのタスクの区間にある呼び出しを、時間の長い順に 10 件まで並べた JSON の配列である。1 件は `{ seq, tool, text, count, durationMs, endedAt }` とし、`endedAt` は呼び出しの終わりの時刻である。同じ長さの呼び出しを並べるのに使う
-- タスクの内訳は `時間の内訳の求め方`、トークンは `トークンの数え方` の決まりで求める。トークンの割り当てには、完了していないタスクも含めた子の無いタスクの区間を使い、完了していないタスクの区間の終わりは集計した時刻とする
+- タスクの内訳は `時間の内訳の求め方`、トークンは `トークンの数え方` の決まりで求める。取り消した発言の区間、CLI 履歴から引き継いだ発言、`restarted` の停止の時刻の扱いは `features/work-monitor.md`「作業の状況の求め方」と同じにする。トークンの割り当てには、完了していないタスクも含めた子の無いタスクの区間を使い、完了していないタスクの区間の終わりは集計した時刻とする
 - 始まりが分からないタスクの行は、応答の組み立てで「時間が分からない」の件数に数える
 
 **サブエージェントの回の行** (`stats_subagent_rounds`): 1 行は、終わりの時刻が決まるサブエージェントの回 1 回である。起動の記録の時刻に進行中だった子の無いタスクがあり、それがすべて対象外の分類なら、その回は行にしない。
@@ -317,7 +335,7 @@
 **タスクの分類でまとめるとき** (`group=category`):
 
 - 数える対象は、`stats_tasks` の行のうち `ended_at` が今の期間にあるもので、`started_at` が空の行は時間の行に数えない。`started_at` が空の行は、今の期間にあるときだけ「時間が分からない」の件数に数える
-- 分類の行には、件数、時間の合計、p25・p50・p75・p90、最長、6 つの内訳の合計、トークンの合計を返す。行は時間の合計の長い順に並べ、同じなら分類の表の順にする。分類待ちの行は最後に置く
+- 分類の行には、件数、時間の合計、p25・p50・p75・p90、最長、4 つの内訳の合計、トークンの合計を返す。行は時間の合計の長い順に並べ、同じなら分類の表の順にする。分類待ちの行は最後に置く
 - 行のトークンの合計は、その行に数えたタスクのトークンの合計である。`items` の各タスクには、そのタスクのトークンを返す
 - 行の並びと前の期間の比較は時間だけで決め、トークンは並びに使わない。前の期間のトークンは返さない
 - パーセンタイルは、タスクの時間を短い順に並べた値 x[0]〜x[n−1] から求める。p 分位 (p は 0〜1) の位置を h = (n − 1) × p とし、x[⌊h⌋] + (h − ⌊h⌋) × (x[⌈h⌉] − x[⌊h⌋]) とする。件数が偶数なら、p50 は中央の 2 つの平均になる。件数が 1 なら、どれもその値になる。ミリ秒の整数に丸める
@@ -370,7 +388,7 @@
 | --- | --- |
 | 題名の行 | 「作業の統計」と、4 つの選択の欄。「まとめる単位」(タスクの分類 / サブエージェントの種類、既定はタスクの分類)、「期間」(直近 1 日 / 7 日 / 30 日 / 90 日、既定は 7 日)、「ワークスペース」(複数選べる。既定はすべてのワークスペースを選んだ状態で、欄には「すべて」と出す。すべてを選んでいるときは、登録を解除したプロジェクトも含めて全体を数える。最後の 1 つは外せない)、「プロジェクト」(すべて / 選んだワークスペースに登録中の各プロジェクト。既定はすべて)。ワークスペースの欄は、選んだ名前を「、」でつないで出す (例: 「仕事、個人開発」)。右端に、最後に集計した日時 (「最終集計: MM/DD HH:mm」。まだ集計していなければ「まだ集計していません」。データが無いときは「最終集計: —」)、「今すぐ集計」のボタン (キー `R` の札を添える)、「K 条件を変える」を並べる |
 | 要約 | 1 行目に「<n> 件のタスクに <合計>かかりました」と、その右に「トークン <合計>」。サブエージェントのときは「サブエージェントの <n> 回に <合計>かかりました」と、その右に「トークン <合計>」。2 行目に、前の期間との差と、数えなかった件数 (下の表) |
-| 時間の図 | 行ごとに 1 列を立て、列の幅を時間の合計に、列の中の色の高さを内訳の時間に比例させる。列は合計の長い順に左から並べる。幅が全体の 7% 以上の列だけ、上に名前と合計を出す。選んだ行の列を枠で囲む。分類待ちの列は薄く描く。図の下に「幅が時間、色が内訳」と色の凡例を出す |
+| 時間の図 | 行ごとに 1 列を立て、列の幅を時間の合計に、列の中の色の高さを内訳の時間に比例させる。列は合計の長い順に左から並べる。幅が全体の 7% 以上の列だけ、上に名前と合計を出す。選んだ行の列を枠で囲む。分類待ちの列は薄く描く。図の下に「幅が時間、色が内訳」と色の凡例を出す。凡例は、タスクの分類のときは AI の考え中・ツール・サブエージェント・バックグラウンドタスク待ちの 4 つ、サブエージェントの種類のときは AI の考え中とツールの 2 つである |
 | 左の表 | 見出し「分類ごと」か「サブエージェントの種類ごと」。列は「分類 (種類) / 件数 (回数) / 合計 / トークン / p50 / p90 / 分布」。トークンの列は右にそろえ、k・M・B で書く。主な内訳は、上の時間の図と右の欄で見せる。分類待ちの行の下に「AI が分類しています」を出す。表の下に「↓ ↑ は前の <期間> との差。分布は、濃い部分が p25〜p75、縦線が p50、右端の線が p90。下の薄い棒が前の <期間>」を出す。差と分布の出し方は下の表に従う |
 | 右の欄 | 見出し「「<分類>」の内訳」か「「<種類>」の中」と、件数 (回数)・合計・最長・トークン。内訳の帯と、内訳ごとの時間と割合。続けて「時間の長いタスク」(サブエージェントのときは「時間の長い回」) と「時間の長い呼び出し」 |
 
@@ -495,7 +513,7 @@
   "from": 1795000000000,
   "to": 1795604800000,
   "aggregatedAt": 1795604700000,
-  "total": { "count": 339, "durationMs": 267600000, "previousDurationMs": 294600000, "tokens": 1840000000 },
+  "total": { "count": 339, "durationMs": 168000000, "previousDurationMs": 185000000, "tokens": 1840000000 },
   "unknownCount": 63,
   "noRecordCount": 0,
   "rows": [
@@ -503,12 +521,12 @@
       "key": "review",
       "name": "レビュー",
       "count": 58,
-      "durationMs": 76200000,
+      "durationMs": 70080000,
       "tokens": 798900000,
       "percentiles": { "p25": 540000, "p50": 1080000, "p75": 1860000, "p90": 3720000 },
       "previous": { "count": 52, "percentiles": { "p25": 840000, "p50": 1500000, "p75": 2400000, "p90": 4200000 } },
       "maxMs": 9600000,
-      "parts": { "think": 10668000, "tool": 6840000, "agent": 47244000, "developer": 6120000, "background": 5328000, "stopped": 0 },
+      "parts": { "think": 10668000, "tool": 6840000, "agent": 47244000, "background": 5328000 },
       "calls": [
         {
           "conversationId": "01JF…",
@@ -529,7 +547,7 @@
           "durationMs": 9600000,
           "tokens": 300300000,
           "endedAt": 1795560000000,
-          "parts": { "think": 960000, "tool": 576000, "agent": 6720000, "developer": 0, "background": 1344000, "stopped": 0 }
+          "parts": { "think": 960000, "tool": 576000, "agent": 6720000, "background": 1344000 }
         }
       ]
     }
@@ -541,6 +559,7 @@
 - `rows[].key` は、`group` が `category` なら分類のキーか `pending` (分類待ち) で、`excluded` の行は返さない。`agent` なら `subagent_type` か空の文字列である。`name` は画面に出す名前である
 - `group` が `agent` のとき、`parts` は `think` と `tool` だけを持つ。`items` はサブエージェントの回で、`title` に `description` を入れる
 - `items[].seq` は、タスクなら初めて進行中になった計画の呼び出しの記録番号、回なら起動の記録番号である。分からなければ `null` にする
+- タスクの `durationMs` と `parts` は作業時間だけを数える。`parts` は `think`・`tool`・`agent`・`background` の 4 つで、その合計は `durationMs` に等しい。開発者待ちと止まっていた時間は、`durationMs` にも `parts` にも含まれない
 - `tokens` は行のトークンの合計、`items[].tokens` はそのタスク (回) のトークン、`total.tokens` は `rows` の `tokens` の合計である。トークンの記録が無い回は `items[].tokens` を 0 とする
 - `percentiles`・`previous`・`maxMs` は時間だけで、トークンを含まない
 - `total.previousDurationMs` は、前の期間に数えたものが無ければ `null` にする
@@ -571,17 +590,18 @@
 | 木のタスクに分類を持たせる | 共有 | `src/shared/progress/timeline-tree.ts` | 足す |
 | 計画の操作の表を読むときに `phase` と `seq` も返す → timeline_entries | インフラ | `src/shared/progress/sqlite-timeline.ts` | 足す |
 | 木の再生で、タスクに最後に当てた分類と、初めて進行中になった呼び出しの記録番号と、最後に完了した変更が引き継いだ操作かを求める | 共有 | `src/shared/progress/timeline-replay.ts` | 足す |
-| 時間の内訳の求め方 (記録の並びとタスクの区間から、6 つの内訳を返す純粋な関数。サブエージェントの中の内訳も持つ) | 共有 | `src/shared/stats/time-breakdown.ts` | 足す |
+| 時間の内訳の求め方 (記録の並びとタスクの区間から、4 つの内訳を返す純粋な関数。数えない時間は内訳に入れず、サブエージェントの中の内訳も持つ) | 共有 | `src/shared/stats/time-breakdown.ts` | 足す |
+| 取り消した発言・引き継いだ発言・再起動の停止の扱いと、タスクの区間の作業時間の求め方 | 共有 | `src/shared/activity/work-time.ts` | 足す |
 | 時間の内訳の property テスト | テスト | `src/shared/stats/time-breakdown.prop.test.ts` | 足す |
-| 統計の集計 (会話 1 つから、タスクの行とサブエージェントの回の行を作る。数える対象の選び方、タスクの分類の選び方、時間の内訳、トークンの割り当てと合計、呼び出しのまとめ方と文) | 共有 | `src/shared/stats/aggregate.ts` | 足す |
+| 統計の集計 (会話 1 つから、タスクの行とサブエージェントの回の行を作る。数える対象の選び方、タスクの分類の選び方、時間の内訳と作業時間、トークンの割り当てと合計、呼び出しのまとめ方と文) | 共有 | `src/shared/stats/aggregate.ts` | 足す |
 | 統計の集計のテスト (保存する行の作り方) | テスト | `src/shared/stats/aggregate.test.ts` | 足す |
 | 保存した行から統計の応答を組み立てる (行のまとめ方、並び、パーセンタイル、前の期間、時間の長いタスクと呼び出し、合計) | 共有 | `src/shared/stats/response.ts` | 作る |
 | 応答の組み立てのテスト | テスト | `src/shared/stats/response.test.ts` | 作る |
 | トークンの割り当ての求め方 (記録のトークンをタスクの区間に割り当てる純粋な関数) | 共有 | `src/shared/stats/token-assignment.ts` | 足す |
 | トークンの割り当ての property テスト | テスト | `src/shared/stats/token-assignment.prop.test.ts` | 足す |
 | 左の表の差と分布の棒 (差を出す条件、行ごとの尺度) | UI | `src/front/pages/stats/percentile-bar.tsx` | 足す |
-| `GET /api/stats` と `POST /api/stats/aggregate` のクエリと応答の Zod のスキーマ (`tokens` と `aggregatedAt` を含む) | 共有 | `src/shared/api/stats.ts` | 足す |
-| 統計の表を作る → stats_tasks, stats_subagent_rounds, stats_conversations。マイグレーションの SQL は Drizzle Kit で生成する | インフラ | `src/shared/db/schema.ts` | 足す |
+| `GET /api/stats` と `POST /api/stats/aggregate` のクエリと応答の Zod のスキーマ (`tokens` と `aggregatedAt` を含み、`parts` は 4 つの内訳だけを持つ) | 共有 | `src/shared/api/stats.ts` | 足す |
+| 統計の表を作る → stats_tasks, stats_subagent_rounds, stats_conversations。`stats_tasks` から `developer` と `stopped` の列を外す。マイグレーションの SQL は Drizzle Kit で生成し、3 つの表の行と `settings` の `stats_aggregated_at` を消す | インフラ | `src/shared/db/schema.ts` | 足す |
 | 計画の指示と計画ツールの説明に、分類の付け方を足す | ドメイン | `src/runner/modules/conversation/domain/timeline-instructions.ts` | 足す |
 | 計画ツールの入力の検査で、分類のキー以外をエラーにする | アダプター | `src/runner/modules/conversation/adapter/timeline-tools.ts` | 足す |
 | 振り分けの指示の文と、応答の読み取り (番号と分類のキーの組) | ドメイン | `src/runner/modules/conversation/domain/task-category-prompt.ts` | 足す |
@@ -589,12 +609,12 @@
 | 振り分けに使う設定の読み取りと結果の読み書き → conversations, projects, settings, task_categories, timeline_entries | インフラ (Repository) | `src/runner/modules/conversation/adapter/sqlite-task-categories.ts` | 足す |
 | 振り分けの処理を組み立て、起動のときに始める | 配線 | `src/runner/app.ts`, `src/runner/main.ts` | 足す |
 | 統計の集計の実行 (変わった会話の選び方、起動時と 12 時間ごとの時計、前の処理が終わるまで次を飛ばすこと、今すぐ集計の要求を待たせること、会話ごとの計算と保存、集計した時刻の更新) | ユースケース | `src/runner/modules/conversation/usecase/aggregate-stats.ts` | 作る |
-| 統計の集計の読み書き (会話ごとの入力の指紋 → conversations, timeline_entries, task_categories, subagent_usage。記録の読み出し → conversation_events, timeline_entries, task_categories, subagent_usage。`turn_end` の `usage`、`subagent_ended` の `tokens`、`subagent_usage` の `start_seq` と `usage_by_model` も読む。行の保存 → stats_tasks, stats_subagent_rounds, stats_conversations。集計した時刻 → settings) | インフラ (Repository) | `src/runner/modules/conversation/adapter/sqlite-stats.ts` | 作る |
+| 統計の集計の読み書き (会話ごとの入力の指紋 → conversations, timeline_entries, task_categories, subagent_usage。記録の読み出し → conversation_events, timeline_entries, task_categories, subagent_usage。`turn_end` の `usage`、`subagent_ended` の `tokens`、`subagent_usage` の `start_seq` と `usage_by_model`、取り消しの対象の `seq`、`imported`、`stopped` の `reason` も読む。行の保存 → stats_tasks, stats_subagent_rounds, stats_conversations。集計した時刻 → settings) | インフラ (Repository) | `src/runner/modules/conversation/adapter/sqlite-stats.ts` | 作る |
 | 統計の集計の結合テスト (変わった会話の選び方、12 時間ごとの時計、行の置き換え、集計した時刻) | テスト | `src/runner/modules/conversation/adapter/stats-aggregate.test.ts` | 作る |
 | 統計の集計を組み立て、起動のときに始め、止めるときに止める | 配線 | `src/runner/app.ts`, `src/runner/main.ts` | 足す |
 | 統計の集計の要求のスキーマ (`POST /stats/aggregate`) | 共有 | `src/shared/ipc.ts` | 足す |
 | `POST /stats/aggregate` を集計の実行につなぐ | アダプター | `src/runner/modules/conversation/adapter/ipc-routes.ts` | 足す |
-| 保存した行の読み出しと条件の解決 → stats_tasks, stats_subagent_rounds, conversations, projects, workspaces, settings | インフラ (Repository) | `src/server/modules/conversation/adapter/stats-repository.ts` | 足す |
+| 保存した行の読み出しと条件の解決 → stats_tasks, stats_subagent_rounds, conversations, projects, workspaces, settings (`stats_tasks` の 4 つの内訳だけを読む) | インフラ (Repository) | `src/server/modules/conversation/adapter/stats-repository.ts` | 足す |
 | 条件から保存した行を読んで応答を組み立てる。集計の要求をランナーに転送する | ユースケース | `src/server/modules/conversation/usecase/get-stats.ts` | 足す |
 | API ハンドラ (`GET /api/stats`、`POST /api/stats/aggregate`) | API ハンドラ | `src/server/modules/conversation/adapter/stats-routes.ts` | 足す |
 | ハンドラを `/api` に登録する (`createApp` のオプションに依存を足す) | インフラ | `src/server/app.ts` | 足す |
@@ -609,20 +629,21 @@
 | 統計の画面のキーの操作 (フォーカスの場所、`j` / `k`・`gg` / `G`・`h` / `l`・`K`・`Ctrl+a` / `Ctrl+x`・Space・`r`・`R`、選んでいた行の記憶) | UI | `src/front/pages/stats/stats-keys.ts` | 足す |
 | 会話を開く前に、統計の画面の URL をジャンプの履歴に積む (`Ctrl+o` で戻るため) | UI | `src/front/buffer/controller.ts` | 足す |
 | 左のツリーの下部の「統計」のボタン | UI | `src/front/components/tree.tsx` | 足す |
-| 時間の図 | UI | `src/front/pages/stats/time-mosaic.tsx` | 足す |
+| 時間の図 (内訳の色と凡例) | UI | `src/front/pages/stats/time-mosaic.tsx` | 足す |
 | 画面とコマンドを組み立てる | 配線 | `src/front/desktop.tsx` | 足す |
-| 統計の E2E と前提データ (トークンの記録と、保存した集計の行と最後に集計した時刻を含む) | テスト | `e2e/stats.spec.ts`, `e2e/seed-stats.mjs` | 足す |
+| 統計の E2E と前提データ (トークンの記録と、保存した集計の行 (4 つの内訳) と最後に集計した時刻を含む) | テスト | `e2e/stats.spec.ts`, `e2e/seed-stats.mjs` | 足す |
 
 - 集計の読み出しは、会話 1 つについて、その会話の計画の操作、分類、サブエージェントの利用量、会話の記録を読む。記録は、タスクか回の始まりのうち最も早い時刻を起点にし、その時刻以前の最後の `user_message`・`turn_end`・`stopped`・`resumed` の記録と、その記録より前の最後の `background_tasks` の記録から、会話の終わりまで読む。その記録が無ければ、会話の最初の記録から読む。タスクも回も無ければ、記録を読まない
-- 記録は `payload` を丸ごと読まず、要る項目だけを SQLite の JSON 関数で取り出す。種類、時刻、記録番号、`tool_use_id`、`parent_tool_use_id`、ツール名、`request_id`、`agent_tool_use_id`、`task_id`、`subagent_type`、`description`、`background`、呼び出しの文の元になる入力の項目、`turn_end` の `usage`、`subagent_ended` の `tokens`、`background_tasks` の `tasks` である。ツールの結果の本文は読まない
+- 記録は `payload` を丸ごと読まず、要る項目だけを SQLite の JSON 関数で取り出す。取り出すのは、種類、時刻、記録番号、`tool_use_id`、`parent_tool_use_id`、ツール名、`request_id`、`agent_tool_use_id`、`task_id`、`subagent_type`、`description`、`background` である。呼び出しの文の元になる入力の項目、`turn_end` の `usage`、`subagent_ended` の `tokens`、`background_tasks` の `tasks` も取り出す。取り消しの対象の `seq`、`imported`、`stopped` の `reason` も取り出す。ツールの結果の本文は読まない
+- マイグレーションで統計の 3 つの表の行と `settings` の `stats_aggregated_at` を消す。ランナーの起動時の集計が、すべての会話の行を作り直す。集計が終わるまで統計は 0 件か、集計済みの会話の行だけを返す。最後に集計した日時は「まだ集計していません」になる
 - 目安は、本番の量で 90 日の統計を 0.5 秒以内に返すことである。集計はランナーが裏で行うので、画面を開く待ち時間に影響しない
 - `turn_end` などの種類ごとの記録は、`conversation_events (conversation_id, type, seq)` の索引で会話ごとに引く
 - テーブルの定義は DESIGN.md「データスキーマ」参照
 
 ## エッジケースの決定
 
-1. **空・最小データ**: 保存した行が無ければ `rows` を空で返し、画面は 0 件の案内を出す。まだ一度も集計していなければ `aggregatedAt` を空にし、画面の題名の行に「まだ集計していません」を出す。データが無いときは「最終集計: —」を出す。計画の無い会話はタスクの行を作らず、サブエージェントの記録があるときだけ回の行を作る。分類待ちだけのときも、分類待ちの行を出す。トークンの記録が無いタスク (回) は、トークンを 0 とする
-2. **上限・境界値**: 期間は 1・7・30・90 日だけを受け付ける。終わりの時刻がちょうど期間の始まりのタスクは入れ、要求の時刻ちょうどのものも入れる。時間の長い呼び出しとタスクは行ごとに 10 件まで返す。呼び出しの文は先頭の 1 行を 200 文字までにする。タスク (回) の行の `calls` は、そのタスク (回) について 10 件まで保存する。振り分けは 1 回の処理で 1,000 件までとする。集計は起動時と 12 時間ごとに行う
+1. **空・最小データ**: 保存した行が無ければ `rows` を空で返し、画面は 0 件の案内を出す。まだ一度も集計していなければ `aggregatedAt` を空にし、画面の題名の行に「まだ集計していません」を出す。データが無いときは「最終集計: —」を出す。計画の無い会話はタスクの行を作らず、サブエージェントの記録があるときだけ回の行を作る。分類待ちだけのときも、分類待ちの行を出す。トークンの記録が無いタスク (回) は、トークンを 0 とする。タスクの区間がすべて開発者待ちと止まっていた時間のときは、時間と内訳を 0 として数える
+2. **上限・境界値**: 期間は 1・7・30・90 日だけを受け付ける。終わりの時刻がちょうど期間の始まりのタスクは入れ、要求の時刻ちょうどのものも入れる。時間の長い呼び出しとタスクは行ごとに 10 件まで返す。呼び出しの文は先頭の 1 行を 200 文字までにする。タスク (回) の行の `calls` は、そのタスク (回) について 10 件まで保存する。振り分けは 1 回の処理で 1,000 件までとする。集計は起動時と 12 時間ごとに行う。タスクの時間は 0 以上で、タスクの区間の長さ以下である
 3. **エラー時に利用者へ見えるもの**: クエリの誤りと、ワークスペースの ID が空か 101 個以上のときは 400、無いプロジェクトと無いワークスペースは 404 で、`message` に直し方を書く。`POST /api/stats/aggregate` でランナーにつながらないときと 120 秒を過ぎたときは 503 を返す。旧いランナーが 404 を返したときも 503 とし、ランナーの更新を案内する。payload の読めない記録は飛ばす。集計の途中で失敗した会話は、前の行と集計の記録のまま残し、残りの会話の集計を続け、次の集計でやり直す。画面: 統計の画面: 状態機械の表で決めた
 4. **並行操作・二重実行**: 統計の画面: 状態機械の表で決めた。集計は 1 つずつ動かし、前の集計が終わる前に 12 時間ごとの時刻が来たら飛ばす。今すぐ集計の要求が前の集計と重なったら、前の集計が終わってからもう 1 回集計し、重なった要求にはその結果を返す。会話 1 つの集計は 1 つのトランザクションで行い、読む側には前の行か新しい行のどちらかだけが見える。キーの割り当ての続きを待っているあいだにマウスで押したときの扱いは「統計の画面」のキーの項に従う。振り分けは 1 つずつ動かし、前の処理が終わる前に次の時刻が来たら飛ばす
 5. **再表示時の整合**: 統計の画面: 状態機械の表で決めた。統計は保存した行から求め、要求のたびに会話の記録は読まない。r を押すと保存した行を読み直し、今すぐ集計を押すと集計し直してから読み直す。12 時間ごとの自動の集計のあとは、画面は自動で変わらず、r を押すと入る。会話を閉じても集計は走らず、次の集計まで同じ内容が表示される
@@ -631,8 +652,8 @@
 8. **状態の移り変わり**: 統計の画面: 状態機械の表で決めた。集計し直す会話は「集計し直す会話」の表で決まる。タスクの分類は「タスクの分類の選び方」の表で決まる
 9. **自動で進むこと**: 統計の画面: 状態機械の表で決めた。集計は、ランナーの起動時と 12 時間ごとに自動で動く。前の集計が終わる前に次の時刻が来たら飛ばす。振り分けは、ランナーの起動のときと 10 分ごとに動く。失敗が 3 回続いたタスクは振り分けない
 10. **端末と画面をまたぐこと**: 統計の条件は URL に持ち、タブごとに別の条件で開ける。保存した行と集計した時刻はサーバーにあり、どの端末から開いても同じ統計を返す。今すぐ集計を押すと、ほかのタブの画面も次に読み直したときに新しい結果になる
-11. **並びと数え方**: 行は時間の合計の長い順、同じなら分類の表の順で、分類待ちを最後にする。呼び出しとタスクは時間の長い順、同じなら終わりの時刻の新しい順とする。右の欄は、時間の長いタスク (回) の一覧を上、時間の長い呼び出しの一覧を下に置く。タスクは終わりの時刻で、サブエージェントの回は終わりの記録の時刻で期間に入れる。時刻が同じ記録の前後は `seq` で決める。行の並びと前の期間の比較は、時間だけで決める。同じ呼び出しが複数のタスクにまたがるときは、会話と記録番号の組で 1 回だけ数える
-12. **既存への波及**: 会話の接続先やモデルを変更しても、分類済みのタスクを振り分け直さない。API の応答に `aggregatedAt` が増え、画面の題名の行にボタンと最後に集計した日時が増える。`docs/design/USECASES.md` の UC-018 に BR-155 と受け入れ基準を足す。`docs/design/DESIGN.md`「データスキーマ」に `stats_tasks`・`stats_subagent_rounds`・`stats_conversations` を、「API 一覧」に `POST /api/stats/aggregate` を足す。`docs/design/features/runtime.md`「書くプロセスの分担」に 3 つの表と `settings` のキー `stats_aggregated_at` を足す。`docs/design/UI_SKETCH.html` の `pc-stats` の題名の行と画面一覧を合わせる。`src/front/pages/stats/stats-state.prop.test.ts` は状態機械の表に合わせ、`src/front/pages/stats/stats-keys.test.ts` に `R` を足し、`src/front/pages/stats/stats-page.test.tsx` は応答の `aggregatedAt`、題名の行のボタンと日時、集計中の表示、読み込み中の文「読み込んでいます…」に合わせる。`src/server/modules/conversation/adapter/stats-routes.test.ts` は保存した行を読む API と集計の要求の転送を確かめる形にし、集計の決まり (内訳・トークン・分岐・分類) のテストは `src/runner/modules/conversation/adapter/stats-aggregate.test.ts` へ移す。`src/shared/stats/aggregate.test.ts` は行の作り方と応答の組み立てに分ける。`e2e/seed-stats.mjs` は、保存した集計の行と最後に集計した時刻を入れ、`e2e/stats.spec.ts` の流れは変えない。`src/server/modules/conversation/adapter/stats-routes.ts` の 400 の文から「会話の種類」を消す。`src/server/modules/conversation/adapter/stats-repository.ts` から会話の記録 (`conversation_events`) と計画の操作 (`timeline_entries`) を読む処理を `src/runner/modules/conversation/adapter/sqlite-stats.ts` へ移す。マイグレーションで足した表は空で始まり、ランナーの起動時の集計が埋める。そのあいだ、統計は 0 件か、前回までに集計した会話の分だけを返す。ランナーと画面のサーバーは同じ版に更新する (`features/operations.md`「更新」)。分類待ちの行は、分類が振り分けられて次の集計が走るまで残る。右の欄の並びと、キー列を待っているあいだのキーの動きは変わらない。
+11. **並びと数え方**: 行は時間の合計の長い順、同じなら分類の表の順で、分類待ちを最後にする。呼び出しとタスクは時間の長い順、同じなら終わりの時刻の新しい順とする。右の欄は、時間の長いタスク (回) の一覧を上、時間の長い呼び出しの一覧を下に置く。タスクは終わりの時刻で、サブエージェントの回は終わりの記録の時刻で期間に入れる。時刻が同じ記録の前後は `seq` で決める。行の並びと前の期間の比較は、時間だけで決める。同じ呼び出しが複数のタスクにまたがるときは、会話と記録番号の組で 1 回だけ数える。タスクの時間と内訳は作業時間で、開発者待ちと止まっていた時間は数えない
+12. **既存への波及**: 会話の接続先やモデルを変更しても、分類済みのタスクを振り分け直さない。API の応答に `aggregatedAt` が増え、画面の題名の行にボタンと最後に集計した日時が増える。`docs/design/USECASES.md` の UC-018 に BR-155 と受け入れ基準を足す。`docs/design/DESIGN.md`「データスキーマ」に `stats_tasks`・`stats_subagent_rounds`・`stats_conversations` を、「API 一覧」に `POST /api/stats/aggregate` を足す。`docs/design/features/runtime.md`「書くプロセスの分担」に 3 つの表と `settings` のキー `stats_aggregated_at` を足す。`docs/design/UI_SKETCH.html` の `pc-stats` の題名の行と画面一覧を合わせる。`src/front/pages/stats/stats-state.prop.test.ts` は状態機械の表に合わせ、`src/front/pages/stats/stats-keys.test.ts` に `R` を足し、`src/front/pages/stats/stats-page.test.tsx` は応答の `aggregatedAt`、題名の行のボタンと日時、集計中の表示、読み込み中の文「読み込んでいます…」に合わせる。`src/server/modules/conversation/adapter/stats-routes.test.ts` は保存した行を読む API と集計の要求の転送を確かめる形にし、集計の決まり (内訳・トークン・分岐・分類) のテストは `src/runner/modules/conversation/adapter/stats-aggregate.test.ts` へ移す。`src/shared/stats/aggregate.test.ts` は行の作り方と応答の組み立てに分ける。`e2e/seed-stats.mjs` は、保存した集計の行と最後に集計した時刻を入れ、`e2e/stats.spec.ts` の流れは変えない。`src/server/modules/conversation/adapter/stats-routes.ts` の 400 の文から「会話の種類」を消す。`src/server/modules/conversation/adapter/stats-repository.ts` から会話の記録 (`conversation_events`) と計画の操作 (`timeline_entries`) を読む処理を `src/runner/modules/conversation/adapter/sqlite-stats.ts` へ移す。マイグレーションで足した表は空で始まり、ランナーの起動時の集計が埋める。そのあいだ、統計は 0 件か、前回までに集計した会話の分だけを返す。ランナーと画面のサーバーは同じ版に更新する (`features/operations.md`「更新」)。分類待ちの行は、分類が振り分けられて次の集計が走るまで残る。右の欄の並びと、キー列を待っているあいだのキーの動きは変わらない。タスクの時間から開発者待ちと止まっていた時間を外し、統計とタイムラインのタスクの時間をタスクの作業時間にそろえる。`docs/design/USECASES.md` の BR-140・BR-142・BR-161 と、US-002・US-069・US-081・US-092 の受け入れ基準を合わせる。`docs/design/features/work-monitor.md`「タスクにかかった時間」「作業の状況の求め方」「GET /api/conversations/:id/progress」と、`docs/design/features/inbox.md`「完了のカードの作業にかかった時間」を合わせる。`docs/design/DESIGN.md`「データスキーマ」の `stats_tasks` から `developer` と `stopped` を外す。`docs/design/UI_SKETCH.html` の `pc-stats` の内訳の見本を 4 つにし、合計と差と内訳の時間を作業時間の値にする。`src/shared/stats/time-breakdown.ts`・`src/shared/stats/time-breakdown.test.ts`・`src/shared/stats/time-breakdown.prop.test.ts`・`src/shared/activity/work-time.ts`・`src/shared/activity/work-time.prop.test.ts`・`src/shared/stats/aggregate.ts`・`src/shared/stats/aggregate.test.ts`・`src/shared/stats/response.ts`・`src/shared/api/stats.ts`・`src/shared/db/schema.ts`・`src/shared/db/schema.test.ts`・`src/runner/modules/conversation/adapter/sqlite-stats.ts`・`src/runner/modules/conversation/adapter/stats-aggregate.test.ts`・`src/server/modules/conversation/adapter/stats-repository.ts`・`src/server/modules/conversation/adapter/stats-routes.test.ts`・`src/front/pages/stats/time-mosaic.tsx`・`src/front/pages/stats/stats-page.tsx`・`src/front/pages/stats/stats-page.test.tsx`・`src/front/pages/stats/percentile-bar.test.tsx`・`src/front/pages/stats/stats-state.prop.test.ts`・`e2e/seed-stats.mjs` を合わせる。マイグレーションで消した統計の行は、ランナーの起動時の集計が作り直す。
 
 ## テスト方針
 
@@ -647,8 +668,9 @@
 | （US-092）計画ツールに分類の表に無い分類を渡すと、理由を示すエラーが返り、その呼び出しの操作はどれも計画に当たらない | 単体 |
 | （US-092）分類の無い完了したタスクは、ランナーの起動時と 10 分ごとに会話の接続先で振り分けられて保存され、題名を変えると振り分け直される | 結合 |
 | （US-092）振り分けに 3 回失敗したタスクは、それ以上振り分けられず分類待ちのまま残る | 単体 |
-| （US-092）タスクの時間は、AI の考え中・ツール・サブエージェント・開発者待ち・バックグラウンドタスク待ち・止まっていたの 6 つに分けられ、その合計はタスクにかかった時間に等しい | 単体 |
-| （US-092）番の外で、生きているバックグラウンドタスクがあるあいだはバックグラウンドタスク待ちに、無いあいだは開発者待ちに数えられる | 単体 |
+| （US-092）タスクの時間は、AI の考え中・ツール・サブエージェント・バックグラウンドタスク待ちの 4 つに分けられ、その合計はタスクの作業時間に等しい。開発者待ちと止まっていた時間は、タスクの時間にも内訳にも数えられない | 単体 |
+| （US-092）番の外で、生きているバックグラウンドタスクがあるあいだはバックグラウンドタスク待ちに数えられ、無いあいだの時間と開発者待ちと止まっていた時間はどの内訳にも数えられない | 単体 |
+| （US-092）統計の画面の時間の図の凡例と右の欄の内訳には、タスクの分類のときは AI の考え中・ツール・サブエージェント・バックグラウンドタスク待ちの 4 つが、サブエージェントの種類のときは AI の考え中とツールの 2 つが出る | 単体 |
 | （US-092）進行中を経ずに完了したタスクは時間に数えられず、時間が分からないタスクの件数に数えられる | 単体 |
 | （US-092）分岐した会話では、分岐の後にその会話で完了したタスクだけが数えられ、元の会話と二重に数えられない | 単体 |
 | （US-092）まとめる単位をサブエージェントの種類にすると、期間に終わった回が種類ごとに合計され、中の時間が AI の考え中とツールに分けられ、中の記録が無い回は回数だけが返る | 結合 |
@@ -691,6 +713,7 @@ E2E 対象動線: （US-092）`:stats` で統計を開き、キーボードだ�
 
 - 結合は、本物の SQLite に、会話・計画の操作・会話の記録・振り分けの表を前提データで入れる。トークンの記録 (`turn_end` の `usage`、`subagent_usage`、`subagent_ended` の `tokens`) も入れる。集計の結合は、前提データを入れて集計を走らせ、保存した行と `GET /api/stats` の応答を確かめる。画面のサーバーの API の結合は、保存した行を前提データで入れて `GET /api/stats` を呼んで確かめる。振り分けの結合は、`AgentPort.complete` を偽物に替え、時計を差し替える。集計の結合も時計を差し替える
 - 単体の集計と内訳は、記録の並びを渡して確かめる。時計は使わず、要求の時刻と集計した時刻を引数で渡す
-- 内訳の関数は入出力を持たず、記録の組み合わせが多いので、`src/shared/stats/time-breakdown.prop.test.ts` の property テストでも確かめる。正の性質には「6 つの内訳の合計はタスクにかかった時間に等しい」と「番の外の区間に、AI の考え中・ツール・サブエージェントは入らない」を入れる。番の外の区間は、上の番の始まりの定義 (指示なしに始まる番を含む) で求める
+- 集計の結合テストでは、取り消した発言の区間・CLI 履歴から引き継いだ発言・`restarted` の停止の記録を含む会話も前提データに入れ、タスクの時間と内訳がタスクの区間の作業時間と同じになることを確かめる
+- 内訳の関数は入出力を持たず、記録の組み合わせが多いので、`src/shared/stats/time-breakdown.prop.test.ts` の property テストでも確かめる。正の性質には「4 つの内訳の合計はタスクの作業時間に等しい」「内訳の合計はタスクの区間の長さを超えない」「番の外の区間に、AI の考え中・ツール・サブエージェントは入らない」を入れる。タスクの作業時間は、同じ記録から作業時間の求め方で求める。番の外の区間は、上の番の始まりの定義 (指示なしに始まる番を含む) で求める
 - 割り当ての関数は入出力を持たず、記録とタスクの区間の組み合わせが多いので、`src/shared/stats/token-assignment.prop.test.ts` の property テストでも確かめる。正の性質には「トークンが 0 でない記録が 1 つのタスクの区間だけに入るとき、その記録はそのタスクに割り当てられ、そのタスクに割り当てた記録の合計に含まれる」と「タスクに割り当てたトークンの合計は、割り当てた記録のトークンの合計に等しい」を入れる
 - 統計の画面の遷移は、`stats-state.ts` を状態機械の表と突き合わせるモデルベースのテストで確かめる

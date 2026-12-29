@@ -17,6 +17,8 @@ const data: Timeline = {
       units: "1 / 2",
       firstInProgressAt: 1000,
       lastCompletedAt: null,
+      workTimeMs: 90 * 60_000,
+      growingSince: null,
     },
     {
       id: "paid",
@@ -28,6 +30,8 @@ const data: Timeline = {
       units: "1 / 1",
       firstInProgressAt: 1000,
       lastCompletedAt: 1000 + 25 * 60_000,
+      workTimeMs: 25 * 60_000,
+      growingSince: null,
     },
     {
       id: "bills",
@@ -39,6 +43,8 @@ const data: Timeline = {
       units: "0 / 1",
       firstInProgressAt: null,
       lastCompletedAt: null,
+      workTimeMs: null,
+      growingSince: null,
     },
     {
       id: "new",
@@ -50,6 +56,8 @@ const data: Timeline = {
       units: "0 / 1",
       firstInProgressAt: null,
       lastCompletedAt: null,
+      workTimeMs: null,
+      growingSince: null,
     },
   ],
   trees: [
@@ -181,7 +189,21 @@ it("同じ親の下に後から足した手順も含めて 5 件を並べ、2 �
     ]),
   );
 
-  const rows = timelineLines(replayTimeline({ journal }), null, false, new Date(61000), false);
+  const replayed = replayTimeline({ journal });
+  const rows = timelineLines(
+    {
+      ...replayed,
+      tasks: replayed.tasks.map((task) =>
+        task.firstInProgressAt === null
+          ? task
+          : { ...task, workTimeMs: 0, growingSince: task.firstInProgressAt },
+      ),
+    },
+    null,
+    false,
+    new Date(61000),
+    false,
+  );
   expect(rows.map((row) => row.text).slice(3)).toEqual([
     "タスク名  1 / 1  注文 CSV の準備",
     "状態  進行中",

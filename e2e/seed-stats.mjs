@@ -146,8 +146,8 @@ try {
     const task = database.prepare(
       `INSERT INTO stats_tasks (
          conversation_id, task_id, category, title, seq, started_at, ended_at, duration_ms,
-         tokens, think, tool, agent, developer, background, stopped, calls
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         tokens, think, tool, agent, background, calls
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     task.run(
       id,
@@ -162,8 +162,6 @@ try {
       2000,
       0,
       3 * hour - 2000,
-      0,
-      0,
       0,
       JSON.stringify([
         {
@@ -200,12 +198,10 @@ try {
       8,
       t0 + 3 * hour + 1000,
       testEnd,
-      2 * hour,
+      2 * hour - 1000,
       350_000_000,
       1000,
       2 * hour - 2000,
-      0,
-      1000,
       0,
       0,
       JSON.stringify([

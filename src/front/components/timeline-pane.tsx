@@ -110,6 +110,7 @@ export function timelineLines(
   readError: boolean,
   now: Date,
   working: boolean,
+  runnerConnected = true,
 ): LineInfo[] {
   const rows: LineInfo[] = readError ? [timelineNote(timelineFailure(data !== null))] : [];
   if (!data && readError) return rows;
@@ -153,7 +154,7 @@ export function timelineLines(
         `${"    ".repeat(depth)}${state.mark} ${first.text}`,
         state.label,
         percent(task.completed),
-        taskElapsed(task, now.getTime()),
+        taskElapsed(task, now.getTime(), runnerConnected),
       ];
       rows.push(
         {

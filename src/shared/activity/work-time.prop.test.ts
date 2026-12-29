@@ -1,7 +1,7 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
 import { taskBreakdown, type BreakdownRecord } from "../stats/time-breakdown";
-import { workTimeFromRecords } from "./work-time";
+import { taskWorkTime, workTimeFromRecords, workTimeTotal } from "./work-time";
 
 const ids = ["a", "b", "c"];
 const shape: fc.Arbitrary<Omit<BreakdownRecord, "seq" | "at">> = fc
@@ -47,6 +47,9 @@ const records = fc
     });
   });
 
+const sum = (parts: Record<string, number>) =>
+  parts.think + parts.tool + parts.agent + parts.background;
+
 function totalWorkTime(list: readonly BreakdownRecord[]): number {
   const time = workTimeFromRecords(list);
   const lastAt = list.at(-1)!.at;
@@ -68,3 +71,26 @@ test.prop([records])("作業時間は、会話を始めてからの経過時間�
   expect(totalWorkTime(list)).toBeLessThanOrEqual(elapsed);
   expect(totalWorkTime(list)).toBeGreaterThanOrEqual(0);
 });
+
+test.prop([records, fc.integer({ min: 0, max: 3_000 }), fc.integer({ min: 0, max: 1_000 })])(
+  "タスクの時間は、0 以上でタスクの区間の長さ以下",
+  (list, offset, length) => {
+    const start = list[0]!.at - offset;
+    const end = start + length;
+    const time = taskWorkTime(list, start, end);
+    expect(time.growingSince).toBeNull();
+    expect(time.workTimeMs).toBeGreaterThanOrEqual(0);
+    expect(time.workTimeMs).toBeLessThanOrEqual(Math.max(0, end - start));
+  },
+);
+
+test.prop([records, fc.integer({ min: 0, max: 1_000 }), fc.integer({ min: 0, max: 1_000 })])(
+  "タスクの時間は、確定分と、growingSince があるときは今の時刻までの増えている区間の時間の合計に等しい",
+  (list, offset, after) => {
+    const start = list[0]!.at - offset;
+    const now = list.at(-1)!.at + after;
+    const time = taskWorkTime(list, start, null);
+    expect(workTimeTotal(time, now)).toBe(sum(taskBreakdown(list, start, now)));
+    expect(workTimeTotal(time, now)).toBeLessThanOrEqual(Math.max(0, now - start));
+  },
+);

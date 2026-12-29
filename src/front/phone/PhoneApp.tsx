@@ -1,4 +1,4 @@
-import { Component, StrictMode, useSyncExternalStore, type ReactNode } from "react";
+import { Component, StrictMode, useCallback, useSyncExternalStore, type ReactNode } from "react";
 // oxlint-disable-next-line no-restricted-imports -- ネットワーク購読: タイムラインを開いているあいだ、会話の配信を購読して作業中かを保つ
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -192,6 +192,11 @@ function ConversationTimeline({ id, services }: { id: string; services: PhoneSer
     store.subscribe,
     () => store.snapshot().data?.conversation.runState === "working",
   );
+  const runnerConnected = useSyncExternalStore(
+    store.subscribeWorking,
+    () => store.workingSnapshot().runnerConnected,
+  );
+  const events = useCallback(() => store.events, [store]);
   return (
     <TimelineScreen
       target={{ kind: "conversation", id }}
@@ -199,6 +204,8 @@ function ConversationTimeline({ id, services }: { id: string; services: PhoneSer
       subscribe={services.watchTimeline}
       clock={conversations.env}
       working={working}
+      runnerConnected={runnerConnected}
+      events={events}
       navigation={services.navigation}
     />
   );

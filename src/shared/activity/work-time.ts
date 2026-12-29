@@ -20,10 +20,14 @@ export type WorkEvent = {
   createdAt: number;
 };
 
-const workParts: ReadonlySet<PartKey> = new Set(["think", "tool", "agent", "background"]);
+export type BreakdownSource = BreakdownRecord & {
+  imported?: boolean;
+  retractedSeq?: number | null;
+  stoppedReason?: string | null;
+};
 
-export function isWorkPart(part: PartKey): boolean {
-  return workParts.has(part);
+export function isWorkPart(part: PartKey | null): boolean {
+  return part !== null;
 }
 
 function field(value: unknown, key: string): unknown {
@@ -47,11 +51,78 @@ function backgroundAlive(payload: unknown): boolean {
   );
 }
 
-function isImported(event: WorkEvent): boolean {
-  return (
-    (event.type === "user_message" || event.type === "assistant_text") &&
-    field(event.payload, "imported") === true
-  );
+function eventSource(event: WorkEvent): BreakdownSource {
+  const payload = event.payload;
+  return {
+    seq: event.seq,
+    type: event.type,
+    at: event.createdAt,
+    toolUseId: stringField(payload, "tool_use_id"),
+    parentToolUseId: stringField(payload, "parent_tool_use_id"),
+    name: event.type === "tool_use" ? stringField(payload, "name") : null,
+    requestId: stringField(payload, "request_id"),
+    agentToolUseId: stringField(payload, "agent_tool_use_id"),
+    backgroundAlive: event.type === "background_tasks" ? backgroundAlive(payload) : null,
+    imported:
+      (event.type === "user_message" || event.type === "assistant_text") &&
+      field(payload, "imported") === true,
+    retractedSeq:
+      event.type === "retracted" && typeof field(payload, "seq") === "number"
+        ? (field(payload, "seq") as number)
+        : null,
+    stoppedReason: event.type === "stopped" ? stringField(payload, "reason") : null,
+  };
+}
+
+function normalizeRecord(
+  source: BreakdownSource,
+  previousAt: number | null,
+  lastSavedAt: number | null,
+): BreakdownRecord | null {
+  if (source.parentToolUseId !== null) return null;
+  let at = source.at;
+  if (source.type === "stopped" && source.stoppedReason === "restarted" && lastSavedAt !== null)
+    at = lastSavedAt;
+  if (previousAt !== null && at < previousAt) at = previousAt;
+  return {
+    seq: source.seq,
+    type: source.type,
+    at,
+    toolUseId: source.toolUseId,
+    parentToolUseId: null,
+    name: source.type === "tool_use" ? source.name : null,
+    requestId: source.requestId,
+    agentToolUseId: source.agentToolUseId,
+    backgroundAlive: source.type === "background_tasks" ? source.backgroundAlive : null,
+  };
+}
+
+export function breakdownRecords(records: readonly BreakdownSource[]): BreakdownRecord[] {
+  const sorted = [...records].sort((a, b) => a.seq - b.seq);
+  const ranges: [number, number][] = [];
+  for (const record of sorted) {
+    if (record.type === "retracted" && typeof record.retractedSeq === "number")
+      ranges.push([record.retractedSeq, record.seq]);
+  }
+  const excluded = (record: BreakdownSource) =>
+    ranges.some(([from, to]) => record.seq >= from && record.seq <= to);
+  const result: BreakdownRecord[] = [];
+  let previousAt: number | null = null;
+  let lastSavedAt: number | null = null;
+  for (const source of sorted) {
+    if (excluded(source) || source.imported === true) continue;
+    const record = normalizeRecord(source, previousAt, lastSavedAt);
+    if (record !== null) {
+      result.push(record);
+      previousAt = record.at;
+    }
+    lastSavedAt = source.at;
+  }
+  return result;
+}
+
+export function normalizedRecords(events: readonly WorkEvent[]): BreakdownRecord[] {
+  return breakdownRecords(events.map(eventSource));
 }
 
 export function toBreakdownRecord(
@@ -59,38 +130,9 @@ export function toBreakdownRecord(
   previousAt: number | null = null,
   lastSavedAt: number | null = null,
 ): BreakdownRecord | null {
-  if (isImported(event)) return null;
-  const payload = event.payload;
-  const parentToolUseId = stringField(payload, "parent_tool_use_id");
-  if (parentToolUseId !== null) return null;
-  let at = event.createdAt;
-  if (event.type === "stopped" && field(payload, "reason") === "restarted" && lastSavedAt !== null)
-    at = lastSavedAt;
-  if (previousAt !== null && at < previousAt) at = previousAt;
-  return {
-    seq: event.seq,
-    type: event.type,
-    at,
-    toolUseId: stringField(payload, "tool_use_id"),
-    parentToolUseId: null,
-    name: event.type === "tool_use" ? stringField(payload, "name") : null,
-    requestId: stringField(payload, "request_id"),
-    agentToolUseId: stringField(payload, "agent_tool_use_id"),
-    backgroundAlive: event.type === "background_tasks" ? backgroundAlive(payload) : null,
-  };
-}
-
-function activeWorkEvents(events: readonly WorkEvent[]): WorkEvent[] {
-  const sorted = [...events].sort((a, b) => a.seq - b.seq);
-  const ranges: [number, number][] = [];
-  for (const event of sorted) {
-    if (event.type !== "retracted") continue;
-    const target = field(event.payload, "seq");
-    if (typeof target === "number") ranges.push([target, event.seq]);
-  }
-  const excluded = (event: WorkEvent) =>
-    ranges.some(([from, to]) => event.seq >= from && event.seq <= to);
-  return sorted.filter((event) => !excluded(event) && !isImported(event));
+  const source = eventSource(event);
+  if (source.imported === true) return null;
+  return normalizeRecord(source, previousAt, lastSavedAt);
 }
 
 export type WorkTimeState = {
@@ -140,16 +182,14 @@ export function workTimeFromRecords(records: readonly BreakdownRecord[]): WorkTi
 }
 
 export function applyWorkTimeEvent(state: WorkTimeState, event: WorkEvent): void {
-  if (isImported(event)) return;
+  if (eventSource(event).imported === true) return;
   const record = toBreakdownRecord(event, state.cursor, state.lastSavedAt);
   if (record !== null) applyWorkTimeRecord(state, record);
   state.lastSavedAt = event.createdAt;
 }
 
 export function workTimeStateFromEvents(events: readonly WorkEvent[]): WorkTimeState {
-  const state = createWorkTimeState();
-  for (const event of activeWorkEvents(events)) applyWorkTimeEvent(state, event);
-  return state;
+  return workTimeStateFromRecords(normalizedRecords(events));
 }
 
 export function workTimeFromEvents(events: readonly WorkEvent[]): WorkTime {
@@ -163,4 +203,36 @@ export function workTimeTotal(workTime: WorkTime, now: number, runnerConnected =
 
 export function formatWorkTime(workTime: WorkTime, now: number, runnerConnected = true): string {
   return formatWorkDuration(workTimeTotal(workTime, now, runnerConnected));
+}
+
+export function taskWorkTime(
+  records: readonly BreakdownRecord[],
+  start: number,
+  end: number | null,
+): WorkTime {
+  const state = createWorkTimeState();
+  let index = 0;
+  for (; index < records.length; index++) {
+    const record = records[index]!;
+    if (record.at > start) break;
+    state.machine.apply(record);
+    state.cursor = state.cursor === null ? record.at : Math.max(state.cursor, record.at);
+  }
+  state.cursor = start;
+  state.workTimeMs = 0;
+  state.growingSince = isWorkPart(state.machine.part()) ? start : null;
+  const limit = end ?? Infinity;
+  for (; index < records.length; index++) {
+    const record = records[index]!;
+    if (record.at > limit) break;
+    applyWorkTimeRecord(state, record);
+  }
+  if (end !== null) {
+    if (state.growingSince !== null) {
+      state.workTimeMs += Math.max(0, end - state.growingSince);
+      state.growingSince = null;
+    }
+    return { workTimeMs: state.workTimeMs, growingSince: null };
+  }
+  return { workTimeMs: state.workTimeMs, growingSince: state.growingSince };
 }

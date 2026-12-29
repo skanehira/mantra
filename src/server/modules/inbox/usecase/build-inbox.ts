@@ -88,28 +88,20 @@ export async function buildInbox(
     card.progress = read.progress;
     card.tree = { task: read.task, startedAt: read.startedAt };
   }
-  const finished = placed.filter(
-    (entry): entry is typeof entry & { conversationId: string } =>
-      entry.column === "done" && entry.card.sign === "done" && entry.conversationId !== null,
-  );
   const completionTime = (card: InboxCard): number | null =>
     card.closedAt ?? card.designCompletedAt ?? card.doneAt;
-  const requests = finished.flatMap(({ card, conversationId }) => {
-    const completedAt = completionTime(card);
-    return completedAt === null ? [] : [{ conversationId, completedAt }];
-  });
-  const durations = deps.taskDurations?.(requests);
-  for (const { card, conversationId } of finished) {
-    const completedAt = completionTime(card);
-    if (completedAt === null) continue;
-    const fromTasks = durations?.get(conversationId) ?? null;
-    if (fromTasks !== null) {
-      card.workDurationMs = fromTasks;
-      continue;
-    }
-    const createdAt = conversationCreatedAt(conversationId);
-    card.workDurationMs = createdAt === null ? null : Math.max(0, completedAt - createdAt);
-  }
+  const conversationSeq = new Map(
+    snapshot.projects.flatMap((project) =>
+      project.conversations.map((conversation) => [conversation.id, conversation.lastSeq] as const),
+    ),
+  );
+  const doneConversations = new Map(
+    placed.flatMap((entry) =>
+      entry.column === "done" && entry.conversationId !== null
+        ? [[entry.card, entry.conversationId] as const]
+        : [],
+    ),
+  );
   return {
     columns: normalizeBoardColumns(snapshot.columnOrder).map((name) => {
       const cards = placed
@@ -122,14 +114,36 @@ export async function buildInbox(
               ? compareClosedCards
               : compareInboxRows,
         );
-      return {
-        name,
-        total: cards.length,
-        cards:
-          name === "done" && !options.allClosed
-            ? cards.slice(0, deps.closedShown ?? CLOSED_SHOWN)
-            : cards,
-      };
+      const shown =
+        name === "done" && !options.allClosed
+          ? cards.slice(0, deps.closedShown ?? CLOSED_SHOWN)
+          : cards;
+      if (name === "done") {
+        const requests = shown.flatMap((card) => {
+          const conversationId = doneConversations.get(card);
+          const completedAt = completionTime(card);
+          if (card.sign !== "done" || conversationId === undefined || completedAt === null)
+            return [];
+          return [
+            { conversationId, completedAt, lastSeq: conversationSeq.get(conversationId) ?? 0 },
+          ];
+        });
+        const durations = deps.taskDurations?.(requests);
+        for (const card of shown) {
+          const conversationId = doneConversations.get(card);
+          const completedAt = completionTime(card);
+          if (card.sign !== "done" || conversationId === undefined || completedAt === null)
+            continue;
+          const fromTasks = durations?.get(conversationId) ?? null;
+          if (fromTasks !== null) {
+            card.workDurationMs = fromTasks;
+            continue;
+          }
+          const createdAt = conversationCreatedAt(conversationId);
+          card.workDurationMs = createdAt === null ? null : Math.max(0, completedAt - createdAt);
+        }
+      }
+      return { name, total: cards.length, cards: shown };
     }),
   };
 }

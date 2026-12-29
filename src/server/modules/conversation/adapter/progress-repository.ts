@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { Result } from "neverthrow";
 import { withReadSnapshot, type OpenedDatabase } from "../../../../shared/db/open";
 import {
@@ -11,7 +11,7 @@ import {
   readTimelinePlans,
   readTimelineSummaries,
 } from "../../../../shared/progress/sqlite-timeline";
-import type { ProgressError, ProgressRepositoryPort } from "../domain/progress-port";
+import type { ProgressError, ProgressEvent, ProgressRepositoryPort } from "../domain/progress-port";
 
 export function createProgressRepository(
   db: OpenedDatabase["db"],
@@ -62,6 +62,28 @@ export function createProgressRepository(
               timeline: (id) => readTimeline(connection, id),
               summaries: (ids) => readTimelineSummaries(connection, ids),
               plans: (ids) => readTimelinePlans(connection, ids),
+              events: (ids) => {
+                const events = new Map<string, ProgressEvent[]>();
+                if (!ids.length) return events;
+                const rows = db
+                  .select({
+                    conversationId: conversationEvents.conversationId,
+                    seq: conversationEvents.seq,
+                    type: conversationEvents.type,
+                    payload: conversationEvents.payload,
+                    createdAt: conversationEvents.createdAt,
+                  })
+                  .from(conversationEvents)
+                  .where(inArray(conversationEvents.conversationId, [...ids]))
+                  .orderBy(asc(conversationEvents.conversationId), asc(conversationEvents.seq))
+                  .all();
+                for (const { conversationId, ...event } of rows) {
+                  const list = events.get(conversationId) ?? [];
+                  list.push(event);
+                  events.set(conversationId, list);
+                }
+                return events;
+              },
             }),
           ),
         failure,

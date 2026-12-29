@@ -2,6 +2,7 @@ import type { TimelineEntry } from "../progress/schema";
 import { replayTaskSpans, type PlanCall, type TaskSpan } from "../progress/timeline-replay";
 import type { LegacyAgent } from "../agent";
 import { pendingCategory, type TaskCategory } from "./categories";
+import { breakdownRecords } from "../activity/work-time";
 import {
   emptyParts,
   subagentBreakdown,
@@ -13,6 +14,9 @@ import {
 import { assignTokens, tokenTotal, type TokenRecord, type TokenUsage } from "./token-assignment";
 
 export type StatsRecord = BreakdownRecord & {
+  imported?: boolean;
+  retractedSeq?: number | null;
+  stoppedReason?: string | null;
   input?: unknown;
   taskId?: string | null;
   description?: string | null;
@@ -220,6 +224,7 @@ function taskRows(conversation: StatsConversationInput, aggregatedAt: number): S
   const inherited = (call: PlanCall) =>
     call.phase === 0 && !conversation.planCalls.has(call.toolUseId);
   const own = conversation.records.filter((record) => record.parentToolUseId === null);
+  const records = breakdownRecords(conversation.records);
   const turnEnd = (seq: number) =>
     own.find(
       (record) => record.seq > seq && (record.type === "turn_end" || record.type === "stopped"),
@@ -266,6 +271,7 @@ function taskRows(conversation: StatsConversationInput, aggregatedAt: number): S
     }
     const start = span.started.at;
     groups ??= callGroups(own, turnEnd);
+    const parts = taskBreakdown(records, start, end);
     rows.push({
       conversationId: conversation.id,
       taskId: span.id,
@@ -274,9 +280,9 @@ function taskRows(conversation: StatsConversationInput, aggregatedAt: number): S
       seq: conversation.planCalls.get(span.started.toolUseId) ?? null,
       startedAt: start,
       endedAt: end,
-      durationMs: Math.max(0, end - start),
+      durationMs: parts.think + parts.tool + parts.agent + parts.background,
       tokens: tokensByTask.get(span.id) ?? 0,
-      parts: taskBreakdown(conversation.records, start, end),
+      parts,
       calls: savedCalls(groups.filter((group) => group.at >= start && group.at <= end)),
     });
   }

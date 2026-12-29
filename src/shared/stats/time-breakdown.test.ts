@@ -24,7 +24,7 @@ const result = (at: number, id: string, parent: string | null = null) =>
   record(at, "tool_result", { toolUseId: id, parentToolUseId: parent });
 
 describe("タスクの時間の内訳", () => {
-  it("番の中の時刻を、質問のツール・サブエージェントの起動・ほかのツールの途中とそれ以外に分け、許可の確認と止まっていた時間を先に数える", () => {
+  it("番の中の時刻を質問のツール・サブエージェントの起動・ほかのツールの途中とそれ以外に分け、許可の確認と質問と止まっていた時間は数えない", () => {
     const records = [
       record(0, "user_message"),
       call(10, "b1", "Bash"),
@@ -48,13 +48,11 @@ describe("タスクの時間の内訳", () => {
       think: 10 + 5 + 2 + 8 + 10,
       tool: 10 + 3 + 2,
       agent: 20,
-      developer: 5 + 5,
       background: 0,
-      stopped: 10,
     });
   });
 
-  it("番の外で、生きているバックグラウンドタスクがあるあいだはバックグラウンドタスク待ちに、無いあいだは開発者待ちに数える", () => {
+  it("番の外で、生きているバックグラウンドタスクがあるあいだはバックグラウンドタスク待ちに数え、無いあいだの時間と開発者待ちと止まっていた時間はどの内訳にも数えない", () => {
     const records = [
       record(0, "user_message"),
       record(5, "background_tasks", { backgroundAlive: true }),
@@ -67,13 +65,11 @@ describe("タスクの時間の内訳", () => {
       think: 10 + 5,
       tool: 0,
       agent: 0,
-      developer: 15 + 10,
       background: 20,
-      stopped: 0,
     });
   });
 
-  it("止まる前に答えの無かった許可の確認と質問は、止まった記録で閉じ、再開した後の時間を開発者待ちに数えない", () => {
+  it("止まる前に答えの無かった許可の確認と質問は、止まった記録で閉じ、再開した後の時間を数えない", () => {
     const records = [
       record(0, "user_message"),
       record(10, "permission_request", { requestId: "r1" }),
@@ -86,9 +82,7 @@ describe("タスクの時間の内訳", () => {
       think: 10 + 20,
       tool: 0,
       agent: 0,
-      developer: 20,
       background: 0,
-      stopped: 10,
     });
   });
 });
@@ -98,9 +92,7 @@ describe("内訳の表の規則", () => {
     think: 0,
     tool: 0,
     agent: 0,
-    developer: 0,
     background: 0,
-    stopped: 0,
     ...values,
   });
   const launched = (at: number, fields: Partial<BreakdownRecord>) =>
@@ -113,25 +105,25 @@ describe("内訳の表の規則", () => {
         record(10, "question", { requestId: "q1" }),
         record(20, "answer", { requestId: "q1" }),
       ],
-      expected: parts({ think: 20, developer: 10 }),
+      expected: parts({ think: 20 }),
     },
     {
-      name: "番の中で止まった後に再開の記録だけが届くと、止まっていたを終えて番の外に数える",
+      name: "番の中で止まった後に再開の記録だけが届くと、止まっていた時間を数えず番の外のままにする",
       records: [record(0, "user_message"), record(10, "stopped"), record(20, "resumed")],
-      expected: parts({ think: 10, stopped: 10, developer: 10 }),
+      expected: parts({ think: 10 }),
     },
     {
-      name: "止まった後に指示なしで始まった番は、止まっていたでなく AI の考え中に数える",
+      name: "止まった後に指示なしで始まった番は、止まっていた時間を数えず AI の考え中に数える",
       records: [record(0, "user_message"), record(10, "stopped"), record(20, "assistant_text")],
-      expected: parts({ think: 20, stopped: 10 }),
+      expected: parts({ think: 20 }),
     },
     {
-      name: "止まった後に再開の記録を挟まず開発者の発言が届くと、止まっていたを終える",
+      name: "止まった後に再開の記録を挟まず開発者の発言が届くと、止まっていた時間を数えない",
       records: [record(0, "user_message"), record(10, "stopped"), record(20, "user_message")],
-      expected: parts({ think: 20, stopped: 10 }),
+      expected: parts({ think: 20 }),
     },
     {
-      name: "質問のツールとサブエージェントの起動が重なる区間は開発者待ちに数える",
+      name: "質問のツールとサブエージェントの起動が重なる区間は開発者待ちに数えない",
       records: [
         record(0, "user_message"),
         call(10, "a1", "Agent"),
@@ -140,7 +132,7 @@ describe("内訳の表の規則", () => {
         result(25, "q1"),
         result(28, "a1"),
       ],
-      expected: parts({ think: 10 + 2, agent: 10 + 3, developer: 5 }),
+      expected: parts({ think: 10 + 2, agent: 10 + 3 }),
     },
     {
       name: "サブエージェントの起動とほかのツールが重なる区間はサブエージェントに数える",
@@ -172,7 +164,7 @@ describe("内訳の表の規則", () => {
         record(20, "turn_end"),
         record(25, "user_message"),
       ],
-      expected: parts({ think: 10 + 5, tool: 10, developer: 5 }),
+      expected: parts({ think: 10 + 5, tool: 10 }),
     },
   ])("$name", ({ records, expected }) => {
     expect(taskBreakdown(records, 0, 30)).toEqual(expected);

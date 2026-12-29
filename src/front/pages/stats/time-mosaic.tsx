@@ -6,9 +6,7 @@ export const statsParts = [
   { key: "think", name: "AI の考え中", color: "var(--color-accent)" },
   { key: "tool", name: "ツール", color: "var(--color-done)" },
   { key: "agent", name: "サブエージェント", color: "#8b5cf6" },
-  { key: "developer", name: "開発者待ち", color: "var(--color-wait)" },
   { key: "background", name: "バックグラウンドタスク待ち", color: "#0e7490" },
-  { key: "stopped", name: "止まっていた", color: "#9aa1ad" },
 ] as const;
 export type StatsPart = (typeof statsParts)[number];
 

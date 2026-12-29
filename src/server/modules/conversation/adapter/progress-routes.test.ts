@@ -116,6 +116,110 @@ const sampleRecap = {
 const reportReply = (report: string, recap: object = sampleRecap) =>
   JSON.stringify({ recap, report });
 
+it("（US-069）タイムラインのタスクの時間は、AI が質問や許可の確認の答えを待つあいだ増えず、答えを受け取って動き出すとまた増える", async () => {
+  database.db
+    .insert(conversations)
+    .values({
+      id: "chat",
+      kind: "chat",
+      projectId: "project",
+      cwd: "/work",
+      sessionId: "chat",
+      runState: "working",
+    })
+    .run();
+  seedTimelineImport(database.db, "chat", {
+    journal: [
+      {
+        at: 1000,
+        toolUseId: "plan",
+        ops: [{ op: "add", id: "a", title: "調べる", status: "in_progress" }],
+      },
+    ],
+  });
+  copyTimelineEntries(database.sqlite);
+  database.db
+    .insert(conversationEvents)
+    .values([
+      {
+        conversationId: "chat",
+        seq: 1,
+        type: "user_message",
+        payload: { origin: "developer", text: "依頼" },
+        createdAt: 1000,
+      },
+      {
+        conversationId: "chat",
+        seq: 2,
+        type: "question",
+        payload: { request_id: "q1", questions: [] },
+        createdAt: 2000,
+      },
+      {
+        conversationId: "chat",
+        seq: 3,
+        type: "answer",
+        payload: { request_id: "q1", answers: {}, as_message: false },
+        createdAt: 5000,
+      },
+      {
+        conversationId: "chat",
+        seq: 4,
+        type: "tool_use",
+        payload: {
+          name: "Bash",
+          tool_use_id: "b1",
+          parent_tool_use_id: null,
+          input: { command: "ls" },
+        },
+        createdAt: 6000,
+      },
+      {
+        conversationId: "chat",
+        seq: 5,
+        type: "tool_result",
+        payload: { tool_use_id: "b1", is_error: false },
+        createdAt: 7000,
+      },
+      {
+        conversationId: "chat",
+        seq: 6,
+        type: "permission_request",
+        payload: { request_id: "r1" },
+        createdAt: 7000,
+      },
+      {
+        conversationId: "chat",
+        seq: 7,
+        type: "permission_decision",
+        payload: { request_id: "r1" },
+        createdAt: 9000,
+      },
+    ])
+    .run();
+  const response = await app().request(
+    "/api/conversations/chat/progress",
+    {},
+    incomingWith("127.0.0.1", 1234),
+  );
+  const result = progressResponseSchema.parse(await response.json());
+  expect(result.timeline?.tasks).toEqual([
+    {
+      id: "a",
+      parent: null,
+      title: "調べる",
+      status: "in_progress",
+      weight: 1,
+      completed: 0,
+      units: "0 / 1",
+      firstInProgressAt: 1000,
+      lastCompletedAt: null,
+      workTimeMs: 3000,
+      growingSince: 9000,
+    },
+  ]);
+});
+
 describe("進捗の API と SQLite に保存したタイムライン", () => {
   it.each(
     [
@@ -491,6 +595,8 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
                 units: "0 / 1",
                 firstInProgressAt: null,
                 lastCompletedAt: null,
+                workTimeMs: null,
+                growingSince: null,
               },
             ],
             history: [
@@ -644,6 +750,8 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
               units: "0 / 1",
               firstInProgressAt: null,
               lastCompletedAt: null,
+              workTimeMs: null,
+              growingSince: null,
             })),
             history: [
               history(2, id, title, "pending"),
@@ -768,6 +876,8 @@ it("会話に保存した計画ツールの成功結果から、プラグイン�
       units: "0 / 1",
       firstInProgressAt: null,
       lastCompletedAt: null,
+      workTimeMs: null,
+      growingSince: null,
     },
   ]);
 });
@@ -1034,7 +1144,17 @@ it("移行した計画の変更履歴と報告・相談を読み、更新の後�
     const child = (
       await runner.runtime.fork(conversationId, { kind: "thread", title: "子" })
     )._unsafeUnwrap().conversationId;
-    expect(await progress(child)).toEqual({ ...original, reports: [], comments: [] });
+    const withoutWorkTime = (timeline: typeof original) => ({
+      ...timeline,
+      tasks: timeline?.tasks.map(
+        ({ workTimeMs: _workTimeMs, growingSince: _growingSince, ...task }) => task,
+      ),
+    });
+    expect(withoutWorkTime(await progress(child))).toEqual({
+      ...withoutWorkTime(original),
+      reports: [],
+      comments: [],
+    });
     await runner.runtime.send(conversationId, { text: "完了", images: [], origin: "developer" });
     await runner.runtime.send(child, { text: "分岐を更新", images: [], origin: "developer" });
     await expect

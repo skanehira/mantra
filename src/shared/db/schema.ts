@@ -516,9 +516,7 @@ export const statsTasks = sqliteTable(
     think: integer("think").notNull(),
     tool: integer("tool").notNull(),
     agent: integer("agent").notNull(),
-    developer: integer("developer").notNull(),
     background: integer("background").notNull(),
-    stopped: integer("stopped").notNull(),
     calls: text("calls", { mode: "json" }).$type<StatsSavedCall[]>().notNull(),
   },
   (table) => [

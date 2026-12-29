@@ -30,9 +30,7 @@ const partsSchema = z.strictObject({
   think: z.number(),
   tool: z.number(),
   agent: z.number().optional(),
-  developer: z.number().optional(),
   background: z.number().optional(),
-  stopped: z.number().optional(),
 });
 const conversationRef = {
   conversationId: z.string(),

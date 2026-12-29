@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { formatWorkTime, workTimeFromEvents, workTimeTotal, type WorkEvent } from "./work-time";
+import {
+  formatWorkTime,
+  normalizedRecords,
+  taskWorkTime,
+  workTimeFromEvents,
+  workTimeTotal,
+  type WorkEvent,
+} from "./work-time";
 
 const event = (seq: number, type: string, createdAt: number, payload: unknown = {}): WorkEvent => ({
   seq,
@@ -270,6 +277,42 @@ describe("作業時間の求め方", () => {
     expect(workTimeTotal({ workTimeMs: 60_000, growingSince: 300_000 }, 240_000, true)).toBe(
       60_000,
     );
+  });
+});
+
+describe("タスクの作業時間", () => {
+  it("ターンの途中でタスクを進行中にすると、growingSince はタスクを進行中にした時刻になり、質問の答えを待つあいだは増えない", () => {
+    const events: WorkEvent[] = [
+      event(1, "user_message", 0),
+      event(2, "tool_use", 5000, {
+        tool_use_id: "plan",
+        name: "timeline_tasks",
+        input: {},
+        parent_tool_use_id: null,
+      }),
+      event(3, "question", 6000, { request_id: "q1", questions: [] }),
+    ];
+    expect(taskWorkTime(normalizedRecords(events.slice(0, 2)), 5000, null)).toEqual({
+      workTimeMs: 0,
+      growingSince: 5000,
+    });
+    expect(taskWorkTime(normalizedRecords(events), 5000, null)).toEqual({
+      workTimeMs: 1000,
+      growingSince: null,
+    });
+  });
+
+  it("完了したタスクは、タスクの区間の作業時間だけを確定分として返す", () => {
+    const events: WorkEvent[] = [
+      event(1, "user_message", 0),
+      event(2, "question", 1000, { request_id: "q1", questions: [] }),
+      event(3, "answer", 2000, { request_id: "q1", answers: {}, as_message: false }),
+      event(4, "turn_end", 3000),
+    ];
+    expect(taskWorkTime(normalizedRecords(events), 500, 3000)).toEqual({
+      workTimeMs: 1500,
+      growingSince: null,
+    });
   });
 });
 

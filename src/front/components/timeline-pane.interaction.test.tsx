@@ -9,6 +9,7 @@ import { ConversationSession } from "../lib/conversation/session";
 import { MonitorPane, WorkMonitor } from "../lib/conversation/work-monitor";
 import type { ConversationApi, MessageResult, Snapshot } from "../lib/conversation/types";
 import type { ProgressResponse, Timeline } from "../../shared/progress/schema";
+import type { ServerMessage } from "../../shared/ws";
 import { itemRows, itemTexts, lineView, press } from "../items/item-window.test-support";
 import { TimelinePane, timelineLines } from "./timeline-pane";
 
@@ -57,6 +58,8 @@ const task = (id: string, parent: string | null, title: string): Timeline["tasks
   units: "0 / 1",
   firstInProgressAt: null,
   lastCompletedAt: null,
+  workTimeMs: null,
+  growingSince: null,
 });
 
 function renderTimeline(trees: Timeline["trees"], defaultTreeId: string) {
@@ -491,6 +494,95 @@ it("（US-093）会話の作業が終わると、進捗を読み直さずに概�
     await waitFor(() => expect(itemTexts(window)[2]).toBe("現状  書き出しの正常系が終わった"));
     expect(api).toHaveBeenCalledTimes(calls);
     unmount();
+  } finally {
+    disconnect();
+  }
+});
+
+it("タイムラインを表示しているあいだ、番の始まりの記録で進捗の API を読み直し、番の中の普通のツールの呼び出しでは読み直さない", async () => {
+  const controller = new BufferController({ url: "/conversations/chat" });
+  const session = new ConversationSession(
+    "chat",
+    {
+      get: async () => state,
+      events: async () => ({
+        events: [
+          {
+            seq: 1,
+            type: "user_message",
+            payload: { text: "依頼", images: [], origin: "developer" },
+            createdAt: 1000,
+          },
+        ],
+        lastSeq: 1,
+        hasMore: false,
+      }),
+    } as Partial<ConversationApi> as ConversationApi,
+    controller,
+    { clientId: "one", id: () => "one", now: () => 1000, schedule: () => () => {} },
+  );
+  await session.load();
+  const api = vi.fn(async (): Promise<ProgressResponse> => ({
+    conversationId: "chat",
+    activity: null,
+    readError: null,
+    timeline: {
+      defaultTreeId: null,
+      trees: [],
+      tasks: [],
+      history: [],
+      recap: null,
+      reports: [],
+      comments: [],
+      unresolvedComments: [],
+    },
+  }));
+  const monitor = new WorkMonitor(session, {
+    api,
+    now: () => 1000,
+    schedule: () => () => {},
+    storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  });
+  const disconnect = monitor.connect();
+  try {
+    monitor.open();
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    api.mockClear();
+    act(() =>
+      monitor.receive({
+        topic: "conversation:chat",
+        seq: 2,
+        type: "event",
+        payload: {
+          type: "tool_use",
+          conversation_id: "chat",
+          seq: 2,
+          created_at: 2000,
+          sdk_uuid: null,
+          payload: { tool_use_id: "b1", name: "Bash", input: {}, parent_tool_use_id: null },
+        },
+      } as unknown as ServerMessage),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api).not.toHaveBeenCalled();
+    act(() =>
+      monitor.receive({
+        topic: "conversation:chat",
+        seq: 3,
+        type: "event",
+        payload: {
+          type: "user_message",
+          conversation_id: "chat",
+          seq: 3,
+          created_at: 3000,
+          sdk_uuid: null,
+          payload: { text: "続き", images: [], origin: "developer" },
+        },
+      } as unknown as ServerMessage),
+    );
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
   } finally {
     disconnect();
   }

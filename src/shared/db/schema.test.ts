@@ -377,9 +377,7 @@ const expectedColumns: Record<string, string[]> = {
     "think",
     "tool",
     "agent",
-    "developer",
     "background",
-    "stopped",
     "calls",
   ],
   stats_subagent_rounds: [

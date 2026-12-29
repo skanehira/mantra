@@ -13,6 +13,7 @@ import {
   timelineSummaries,
 } from "../../../../shared/db/schema";
 import { ulid } from "ulid";
+import { eq } from "drizzle-orm";
 import { ManualClock } from "../../../../test/manual-clock";
 import { readRecordedTimelinePlans } from "../../../../shared/progress/sqlite-timeline";
 import { replayTimeline } from "../../../../shared/progress/timeline-replay";
@@ -152,7 +153,7 @@ it("（US-002）会話で実装を頼み、AI が実装を始めたことを知�
   }
 });
 
-it("（US-002）完了のカードの作業にかかった時間は、タイムラインに時間の分かるタスクがあれば子の無いタスクの時間の合計になり、無ければ会話を始めてから完了するまでの時間になる", async () => {
+it("（US-002）完了のカードの作業にかかった時間は、タイムラインに時間の分かるタスクがあれば子の無いタスクの作業時間の合計になり、無ければ会話を始めてから完了するまでの時間になる", async () => {
   const minute = 60_000;
   const created = 1_700_000_000_000;
   const withTimeline = ulid(created);
@@ -217,6 +218,82 @@ it("（US-002）完了のカードの作業にかかった時間は、タイム�
     toolUseId: `call-${seq}`,
     ops,
   });
+  const minuteAt = (offset: number) => created + offset * minute;
+  database.db
+    .insert(conversationEvents)
+    .values([
+      {
+        conversationId: withTimeline,
+        seq: 1,
+        type: "user_message",
+        payload: { origin: "developer", text: "依頼" },
+        createdAt: minuteAt(5),
+      },
+      {
+        conversationId: withTimeline,
+        seq: 2,
+        type: "question",
+        payload: { request_id: "q1", questions: [] },
+        createdAt: minuteAt(8),
+      },
+      {
+        conversationId: withTimeline,
+        seq: 3,
+        type: "answer",
+        payload: { request_id: "q1", answers: {}, as_message: false },
+        createdAt: minuteAt(10),
+      },
+      {
+        conversationId: withTimeline,
+        seq: 4,
+        type: "stopped",
+        payload: { reason: "user" },
+        createdAt: minuteAt(12),
+      },
+      {
+        conversationId: withTimeline,
+        seq: 5,
+        type: "resumed",
+        payload: { by: "developer" },
+        createdAt: minuteAt(14),
+      },
+      {
+        conversationId: withTimeline,
+        seq: 6,
+        type: "user_message",
+        payload: { origin: "developer", text: "続き" },
+        createdAt: minuteAt(16),
+      },
+      {
+        conversationId: withTimeline,
+        seq: 7,
+        type: "turn_end",
+        payload: {},
+        createdAt: minuteAt(20),
+      },
+      {
+        conversationId: withTimeline,
+        seq: 8,
+        type: "user_message",
+        payload: { origin: "developer", text: "後片付け" },
+        createdAt: minuteAt(80),
+      },
+      {
+        conversationId: withTimeline,
+        seq: 9,
+        type: "permission_request",
+        payload: { request_id: "r1" },
+        createdAt: minuteAt(84),
+      },
+      {
+        conversationId: withTimeline,
+        seq: 10,
+        type: "permission_decision",
+        payload: { request_id: "r1" },
+        createdAt: minuteAt(86),
+      },
+    ])
+    .run();
   database.db
     .insert(timelineEntries)
     .values([
@@ -262,7 +339,7 @@ it("（US-002）完了のカードの作業にかかった時間は、タイム�
     ]),
   );
   expect(durations).toEqual({
-    [withTimeline]: 110 * minute,
+    [withTimeline]: 31 * minute,
     [withoutTimeline]: 45 * minute,
     [parentOnly]: 30 * minute,
     [designWorking]: null,
@@ -450,8 +527,25 @@ it("（US-069）更新前に計画を立てていた会話は、更新したあ�
   copyTimelineEntries(database.sqlite);
   copyTimelineEntries(database.sqlite);
 
+  const withoutWorkTime = (timeline: Awaited<ReturnType<typeof timelines>>[string]) =>
+    timeline === null
+      ? null
+      : {
+          ...timeline,
+          tasks: timeline.tasks.map(
+            ({ workTimeMs: _workTimeMs, growingSince: _growingSince, ...task }) => task,
+          ),
+        };
   const after = await timelines();
-  expect(after).toEqual(before);
+  expect(
+    Object.fromEntries(
+      Object.entries(after).map(([id, timeline]) => [id, withoutWorkTime(timeline)]),
+    ),
+  ).toEqual(
+    Object.fromEntries(
+      Object.entries(before).map(([id, timeline]) => [id, withoutWorkTime(timeline)]),
+    ),
+  );
   expect(
     Object.fromEntries(
       Object.entries(after).map(([id, timeline]) => [
@@ -504,4 +598,139 @@ it("（US-069）更新前に計画を立てていた会話は、更新したあ�
     ["conversation:imported", "working", 25, { task: "b", startedAt: 2 }],
     ["conversation:forked", "working", (2 / 3) * 100, { task: "b", startedAt: 1 }],
   ]);
+});
+
+it("同じ一覧を続けて取得したときは完了のカードの会話の記録を読み直さず、表示しない完了のカードの記録は読まない", async () => {
+  const minute = 60_000;
+  const base = 1_700_000_000_000;
+  const shown = ulid(base + 2_000);
+  const hidden = ulid(base + 1_000);
+  database.db
+    .insert(conversations)
+    .values([
+      {
+        id: hidden,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "idle",
+        closedAt: base + 10 * minute,
+      },
+      {
+        id: shown,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "idle",
+        closedAt: base + 20 * minute,
+      },
+    ])
+    .run();
+  const entry = (conversationId: string, at: number, doneAt: number) => [
+    {
+      conversationId,
+      phase: 1,
+      seq: 1,
+      at,
+      toolUseId: "call-1",
+      ops: [{ op: "add", id: "a", title: "調べる", status: "in_progress" }],
+    },
+    {
+      conversationId,
+      phase: 1,
+      seq: 2,
+      at: doneAt,
+      toolUseId: "call-2",
+      ops: [{ op: "update", id: "a", status: "completed" }],
+    },
+  ];
+  database.db
+    .insert(timelineEntries)
+    .values([
+      ...entry(shown, base + 2_000, base + 4_000),
+      ...entry(hidden, base + 1_000, base + 3_000),
+    ])
+    .run();
+  database.db
+    .insert(conversationEvents)
+    .values([
+      {
+        conversationId: shown,
+        seq: 1,
+        type: "user_message",
+        payload: { origin: "developer", text: "依頼" },
+        createdAt: base + 2_000,
+      },
+      {
+        conversationId: shown,
+        seq: 2,
+        type: "turn_end",
+        payload: {},
+        createdAt: base + 4_000,
+      },
+      {
+        conversationId: hidden,
+        seq: 1,
+        type: "user_message",
+        payload: { origin: "developer", text: "依頼" },
+        createdAt: base + 1_000,
+      },
+      {
+        conversationId: hidden,
+        seq: 2,
+        type: "turn_end",
+        payload: {},
+        createdAt: base + 3_000,
+      },
+    ])
+    .run();
+  const baseRepository = createProgressRepository(database.db, database.sqlite);
+  const eventReads: string[][] = [];
+  const app = createApp({
+    build: "test",
+    inbox: {
+      repository: createInboxRepository(() => database.db),
+      resetTime: () => "",
+      closedShown: 1,
+    },
+    progress: {
+      repository: {
+        ...baseRepository,
+        readTimelineSnapshot: (read) =>
+          baseRepository.readTimelineSnapshot((reader) =>
+            read({
+              ...reader,
+              events: (ids) => {
+                eventReads.push([...ids]);
+                return reader.events(ids);
+              },
+            }),
+          ),
+      },
+    },
+  });
+  const first = inboxResponseSchema.parse(
+    await (await app.request("/api/inbox", {}, incomingWith("127.0.0.1", 1234))).json(),
+  );
+  const firstCards = first.columns.find(({ name }) => name === "done")?.cards ?? [];
+  expect(firstCards.map(({ id, workDurationMs }) => [id, workDurationMs])).toEqual([[shown, 2000]]);
+  const second = inboxResponseSchema.parse(
+    await (await app.request("/api/inbox", {}, incomingWith("127.0.0.1", 1234))).json(),
+  );
+  expect({
+    reads: eventReads,
+    second: (second.columns.find(({ name }) => name === "done")?.cards ?? []).map(
+      ({ id, workDurationMs }) => [id, workDurationMs],
+    ),
+  }).toEqual({ reads: [[shown]], second: [[shown, 2000]] });
+  database.db.update(conversations).set({ lastSeq: 3 }).where(eq(conversations.id, shown)).run();
+  const third = inboxResponseSchema.parse(
+    await (await app.request("/api/inbox", {}, incomingWith("127.0.0.1", 1234))).json(),
+  );
+  expect({
+    reads: eventReads,
+    third: (third.columns.find(({ name }) => name === "done")?.cards ?? []).map(
+      ({ id, workDurationMs }) => [id, workDurationMs],
+    ),
+  }).toEqual({ reads: [[shown], [shown]], third: [[shown, 2000]] });
 });

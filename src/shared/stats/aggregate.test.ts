@@ -134,10 +134,28 @@ describe("タスクの行", () => {
         endedAt: at(500),
         durationMs: null,
         tokens: 0,
-        parts: { think: 0, tool: 0, agent: 0, developer: 0, background: 0, stopped: 0 },
+        parts: { think: 0, tool: 0, agent: 0, background: 0 },
         calls: [],
       },
     ]);
+  });
+
+  it("タスクの区間がすべて開発者待ちと止まっていた時間のときは、時間と内訳を 0 とする", () => {
+    const { tasks } = run({
+      journal: [
+        plan(1, at(0), [{ op: "add", id: "a", category: "read", status: "in_progress" }]),
+        plan(2, at(1000), [{ op: "update", id: "a", status: "completed" }]),
+      ],
+      records: [
+        record(at(0), "user_message"),
+        record(at(0), "question", { requestId: "q1" }),
+        record(at(1000), "answer", { requestId: "q1" }),
+      ],
+    });
+    expect(tasks[0]).toMatchObject({
+      durationMs: 0,
+      parts: { think: 0, tool: 0, agent: 0, background: 0 },
+    });
   });
 
   it("子のあるタスクと完了していないタスクは行にしない", () => {
@@ -176,6 +194,7 @@ describe("タスクの行", () => {
     const { tasks } = run({
       journal,
       planCalls: new Map(["plan-5", "plan-6", "plan-2", "plan-3"].map((id, index) => [id, index])),
+      records: [record(at(150), "user_message"), record(at(1000), "turn_end")],
     });
     expect(tasks.map(({ taskId, durationMs }) => [taskId, durationMs])).toEqual([
       ["copied", 600],
@@ -203,7 +222,7 @@ describe("タスクの行", () => {
         plan(2, at(10_000), [{ op: "update", id: "a", status: "completed" }]),
       ],
       records: [
-        record(at(0), "user_message"),
+        { ...record(at(0), "user_message"), seq: 999 },
         ...calls,
         record(at(10_000), "turn_end", { usage: usage(5) }),
       ],
@@ -232,9 +251,7 @@ describe("タスクの行", () => {
         think: 10_000 - 780,
         tool: 780,
         agent: 0,
-        developer: 0,
         background: 0,
-        stopped: 0,
       },
       calls: ids
         .toReversed()

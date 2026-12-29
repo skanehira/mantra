@@ -167,6 +167,8 @@ describe("タイムラインの復元", () => {
           units: "1 / 1",
           firstInProgressAt: 1,
           lastCompletedAt: 5,
+          workTimeMs: null,
+          growingSince: null,
         },
         {
           id: "b",
@@ -179,6 +181,8 @@ describe("タイムラインの復元", () => {
           units: "2 / 2",
           firstInProgressAt: 2,
           lastCompletedAt: 5,
+          workTimeMs: null,
+          growingSince: null,
         },
       ],
       history: [
@@ -320,6 +324,8 @@ describe("タイムラインの復元", () => {
           units: "1 / 1",
           firstInProgressAt: 10,
           lastCompletedAt: 20,
+          workTimeMs: null,
+          growingSince: null,
         },
         {
           id: "child",
@@ -334,6 +340,8 @@ describe("タイムラインの復元", () => {
           units: "2 / 2",
           firstInProgressAt: 10,
           lastCompletedAt: 20,
+          workTimeMs: null,
+          growingSince: null,
         },
         {
           id: "other",
@@ -345,6 +353,8 @@ describe("タイムラインの復元", () => {
           units: "0 / 1",
           firstInProgressAt: null,
           lastCompletedAt: null,
+          workTimeMs: null,
+          growingSince: null,
         },
       ],
       history: [

@@ -63,6 +63,8 @@ const taskSchema = z.strictObject({
   units: z.string(),
   firstInProgressAt: z.number().nullable(),
   lastCompletedAt: z.number().nullable(),
+  workTimeMs: z.number().nullable(),
+  growingSince: z.number().nullable(),
 });
 export const timelineSchema = z.strictObject({
   defaultTreeId: z.string().nullable(),

@@ -43,7 +43,7 @@ import type { ActionContext, ActionInfo } from "../../buffer/keymap/registry";
 import { isTimelineView } from "../../buffer/right-window";
 import { bufferField } from "../../buffer/state";
 import { tailPartRange } from "../../buffer/tail";
-import { timelineFailure, timelineNote } from "../timeline-lines";
+import { changesTaskWorkTime, timelineFailure, timelineNote } from "../timeline-lines";
 import type { TabStorage } from "../recap/read-tracking";
 import { timelineActions } from "../work-actions";
 import type { ConversationSession } from "./session";
@@ -121,7 +121,9 @@ export class WorkMonitor {
     return this.conversation.id;
   }
   subscribeConversation = (listener: () => void) => this.conversation.subscribe(listener);
+  subscribeWorking = (listener: () => void) => this.conversation.subscribeWorking(listener);
   working = () => this.conversation.snapshot().data?.conversation.runState === "working";
+  runnerConnected = () => this.conversation.workingSnapshot().runnerConnected;
 
   connect(splitId?: string): () => void {
     const target =
@@ -241,6 +243,18 @@ export class WorkMonitor {
   }
 
   receive(message: ServerMessage): void {
+    if (message.type === "event" && this.visible()) {
+      const event = {
+        seq: message.payload.seq,
+        type: message.payload.type,
+        payload: message.payload.payload,
+        createdAt: message.payload.created_at,
+      };
+      if (changesTaskWorkTime(this.conversation.eventRecords(), event)) {
+        void this.refresh();
+        return;
+      }
+    }
     if (
       (message.type === "changed" &&
         (message.payload.parts?.includes("timeline") || message.payload.parts?.length === 0) &&
@@ -326,13 +340,31 @@ export class WorkMonitor {
       : null;
   }
 
-  lines(view: TimelineView, { data, error }: TimelineSnapshot, working: boolean) {
+  lines(
+    view: TimelineView,
+    { data, error }: TimelineSnapshot,
+    working: boolean,
+    runnerConnected = true,
+  ) {
     if (!data) return error ? [timelineNote(error)] : null;
     const now = new Date(this.now());
     const rows =
       view === "timeline"
-        ? timelineLines(data.timeline, this.treeId, data.readError !== null, now, working)
-        : taskDetailLines(data.timeline, this.selectedTask(), data.readError !== null, now);
+        ? timelineLines(
+            data.timeline,
+            this.treeId,
+            data.readError !== null,
+            now,
+            working,
+            runnerConnected,
+          )
+        : taskDetailLines(
+            data.timeline,
+            this.selectedTask(),
+            data.readError !== null,
+            now,
+            runnerConnected,
+          );
     return error ? [timelineNote(error), ...rows] : rows;
   }
 
@@ -355,9 +387,10 @@ export function MonitorPane({
   useEffect(() => subscribe?.(monitor, splitId), [monitor, splitId, subscribe]);
   const snapshot = useSyncExternalStore(monitor.subscribe, monitor.snapshot);
   const working = useSyncExternalStore(monitor.subscribeConversation, monitor.working);
+  const runnerConnected = useSyncExternalStore(monitor.subscribeWorking, monitor.runnerConnected);
   const lines = useMemo(
-    () => monitor.lines(view, snapshot, working),
-    [monitor, view, snapshot, working],
+    () => monitor.lines(view, snapshot, working, runnerConnected),
+    [monitor, view, snapshot, working, runnerConnected],
   );
   const posKey = monitor.positionKey(view);
   return view === "timeline" ? (

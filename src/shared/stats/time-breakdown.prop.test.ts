@@ -1,5 +1,6 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
+import { workTimeFromRecords } from "../activity/work-time";
 import { partKeys, taskBreakdown, type BreakdownRecord } from "./time-breakdown";
 
 const ids = ["a", "b", "c"];
@@ -37,7 +38,7 @@ const shape: fc.Arbitrary<Omit<BreakdownRecord, "seq" | "at">> = fc
     backgroundAlive: type === "background_tasks" ? alive : null,
   }));
 const records = fc
-  .array(fc.tuple(shape, fc.integer({ min: -20, max: 100 })), { maxLength: 40 })
+  .array(fc.tuple(shape, fc.integer({ min: 0, max: 60 })), { minLength: 1, maxLength: 40 })
   .map((items) => {
     let at = 1_000;
     return items.map(([record, step], index) => {
@@ -49,12 +50,23 @@ const records = fc
 const sum = (parts: Record<string, number>) =>
   partKeys.reduce((total, key) => total + parts[key]!, 0);
 
-test.prop([records, fc.integer({ min: 900, max: 5_000 }), fc.integer({ min: 0, max: 4_000 })])(
-  "6 つの内訳の合計は、タスクにかかった時間に等しい",
-  (list, start, length) => {
-    expect(sum(taskBreakdown(list, start, start + length))).toBe(length);
-  },
-);
+function totalWorkTime(list: readonly BreakdownRecord[]): number {
+  const time = workTimeFromRecords(list);
+  const lastAt = list.at(-1)!.at;
+  return time.workTimeMs + (time.growingSince === null ? 0 : lastAt - time.growingSince);
+}
+
+test.prop([records])("4 つの内訳の合計は、タスクの作業時間に等しい", (list) => {
+  const start = list[0]!.at;
+  const end = list.at(-1)!.at;
+  expect(sum(taskBreakdown(list, start, end))).toBe(totalWorkTime(list));
+});
+
+test.prop([records])("内訳の合計は、タスクの区間の長さを超えない", (list) => {
+  const start = list[0]!.at;
+  const end = list.at(-1)!.at;
+  expect(sum(taskBreakdown(list, start, end))).toBeLessThanOrEqual(end - start);
+});
 
 function outsideTurns(list: readonly BreakdownRecord[]): [number, number][] {
   const spans: [number, number][] = [];
@@ -76,8 +88,11 @@ function outsideTurns(list: readonly BreakdownRecord[]): [number, number][] {
 test.prop([records])("番の外の区間に、AI の考え中・ツール・サブエージェントは入らない", (list) => {
   for (const [start, end] of outsideTurns(list)) {
     const parts = taskBreakdown(list, start, end);
-    expect({ think: parts.think, tool: parts.tool, agent: parts.agent, total: sum(parts) }).toEqual(
-      { think: 0, tool: 0, agent: 0, total: end - start },
-    );
+    expect({ think: parts.think, tool: parts.tool, agent: parts.agent }).toEqual({
+      think: 0,
+      tool: 0,
+      agent: 0,
+    });
+    expect(parts.background).toBeLessThanOrEqual(end - start);
   }
 });

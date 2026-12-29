@@ -73,7 +73,7 @@ PC では選択中のワークスペースの会話をボードに並べ、要�
 | アクセシビリティ | 未整備 (一般の手順で書く) | マージ承認待ちの通知を、判断待ちの通知と同じ印と読み上げで出し、題名と本文で何を待っているか見分けられる | 既存の通知のカードの部品 (`features/notices.md`「通知の領域」) をそのまま使い、通知の種類 (`kind`) を `decision` にする | 色だけで伝えず、印 (`?`) と読み上げの語「判断待ち」で示す。カードの題名と本文で何を待っているかを読める | `CI=1 vp test --run src/server/modules/inbox/adapter/notifications.test.ts src/front/shell/NotificationCenter.test.tsx` が green。マージ承認待ちの通知の `kind` が `decision` で、本文が「マージ承認を待っています。証跡を確かめて「マージ」か「PRマージ」を押してください」になり、`decision` のカードが `?` と「判断待ち」の読み上げの名前を持つ |
 
 当てはまらないと確認した特性:
-- 性能 (一覧の読み直しで読み込んだ会話ごとに定数の判定を 1 回行うだけで、新たな問い合わせや件数に比例する処理を足さない。記号 1 文字の描画もデータ量を変えない。起動時のフォントの取得は `features/buffer-ui.md`「特性と検証」に従う)
+- 性能 (一覧の読み直しで読み込んだ会話ごとに定数の判定を 1 回行う。完了のカードの作業にかかった時間は表示するカードだけについて求め、会話の識別子・完了の時刻・`last_seq` の組で覚えるので、毎回の読み直しで記録を読み直さない。計測は開発者の判断で行わない)
 - セキュリティ (外部からの入力や認証・権限を扱わない)
 - データ量・境界 (保存するデータの形と、通知の一覧の上限 (100 件) を変えず、マージ承認待ちの通知も既存の通知と同じ上限に数える)
 - 同時実行・二重実行 (通知は既存の通知の記録と同じ 1 つの処理・同じトランザクションで記録し、同じ承認の契機の二重の記録は既存の照合用の記録で防ぐ。新しい同時実行の経路を足さない)
@@ -304,21 +304,25 @@ PR の段階の行は、会話の工程が PR か merge 済みのカードと、
 
 | タイムラインに時間の分かるタスクがある | 会話を作った時刻が分かる | 作業にかかった時間 |
 | --- | --- | --- |
-| ある | どれでも | 子の無いタスクの時間の合計 |
+| ある | どれでも | 子の無いタスクの作業時間の合計 |
 | 無い | 分かる | 完了の時刻 − 会話を作った時刻 (0 未満は 0) |
 | 無い | 分からない | 出さない (`閉じた` などの言葉だけを出す) |
 
 時間の分かるタスクとは、子の無いタスクのうち、初めて進行中になった時刻とタスクの終わりが分かるものである。子のあるタスクだけに時刻があっても、時間の分かるタスクがあることにはしない。
 
-タスクの時間は、初めて進行中になった時刻からタスクの終わりまでとする。完了の時刻までに完了したタスクの終わりは最後に完了した時刻で、タイムラインのタスクにかかった時間と同じである (`features/work-monitor.md`「主な決まり」、BR-140)。完了していないタスク (進行中・停止) の終わりは、タイムラインの「今まで」ではなく完了の時刻とする。タスクの終わりは完了の時刻を上限とし、完了の時刻より後に完了したタスクは完了の時刻で終わったものとして数える。完了の時刻より後に進行中になったタスクは 0 とする。未着手のタスクと、進行中を経ていないタスクは数えない。子のあるタスクは数えない。
+タスクの時間は、初めて進行中になった時刻からタスクの終わりまでのうち、AI が作業していた時間の合計とする。完了の時刻までに完了したタスクの終わりは最後に完了した時刻で、タイムラインのタスクにかかった時間と同じである (`features/work-monitor.md`「タスクにかかった時間」、BR-140)。完了していないタスク (進行中・停止) の終わりは、タイムラインの「今まで」ではなく完了の時刻とする。タスクの終わりは完了の時刻を上限とし、完了の時刻より後に完了したタスクは完了の時刻で終わったものとして数える。完了の時刻より後に進行中になったタスクは 0 とする。未着手のタスクと、進行中を経ていないタスクは数えない。子のあるタスクは数えない。
 
 - タスクは、会話のタイムラインのすべての木のタスクを対象にする。タイムラインを読めないときは、タイムラインが無いときと同じにする
 - タスクの分類が対象外のタスク (コミット・PR・CI・merge・準備) も数える
 - 同時に進行中のタスクは、重なる時間もそれぞれ数える。合計は、会話を始めてから完了するまでの時間を超えることがある
 - 会話を作った時刻は、会話の識別子 (ULID) が持つ時刻とする
 - 時間の書き方は作業時間と同じく、`1分未満`・`<分>分`・`<時間>時間<分>分` とする。100 時間を超えても日の単位は使わない
-- 完了のカードの作業にかかった時間は、作業中のカードの作業時間 (`features/work-monitor.md`「作業の状況の求め方」) とは別に求める。作業にかかった時間はタスクの時間の合計で、作業時間は AI の考え中・ツール・サブエージェント・バックグラウンドタスク待ちの時間の合計である
+- 完了のカードの作業にかかった時間は、作業中のカードの作業時間 (`features/work-monitor.md`「作業の状況の求め方」) とは別に求める。どちらも開発者待ちと止まっていた時間は数えないが、作業にかかった時間はタスクの区間ごとの作業時間の合計で、作業時間は会話を始めてから今までの AI の作業時間の合計である
 - 完了のカードの時間は、完了の時刻で決まり、画面を開いているあいだに変わらない
+- 完了のカードの作業にかかった時間は、一覧に出す完了のカードについてだけ求める。並びと畳み込みを決めたあとに、画面に出すカードの分だけ求める。畳んだ分を広げたときは、そのとき求める
+- 求めた値は、会話の識別子・完了の時刻・その会話の `last_seq` の組でサーバーのメモリに覚える。覚える場所はデータベースの接続ごとに持ち、上限を 200 件にして古い組から捨てる。同じ組なら会話の記録を読み直さず、覚えた値を使う。会話が変わると `last_seq` が変わるので求め直す。サーバーを起動し直したときは、最初の取得で求める
+- 完了のカードの作業にかかった時間を読む Port には、会話の識別子・完了の時刻・`last_seq` を渡す。`TaskDurationRequest` に `lastSeq` を足し、一覧の組み立てが会話の `last_seq` を渡す
+- タスクの作業時間の合計が 0 のとき (区間がすべて開発者待ちと止まっていた時間のときなど) は、0 として `1分未満` と出す。会話を作ってから完了までの時間には戻さない
 
 決定: 完了のカードに出す時間は、完了してからの経過時間ではなく、作業にかかった時間にする。
 理由: 完了のカラムは終えた作業を振り返る場所で、完了してからの経過時間からは作業の長さが分からない。作業の長さは、タイムラインの計画があればタスクの時間の合計で分かり、計画が無い会話では会話を始めてから完了するまでの時間で表せる。
@@ -1077,9 +1081,9 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | 一覧の行の材料に `conversations.background_wait` と `conversations.background_tasks` を読む → conversations | インフラ (Repository) | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
 | カードの進捗を読む Port (会話のタイムラインの木の割合、進行中のタスクの題名、木を足した時刻)。実物は、`src/server/app.ts` で conversation のモジュールの `conversation-progress.ts` を渡す | ドメイン / 配線 | `src/server/modules/inbox/domain/ports.ts`, `src/server/app.ts` | 足す |
 | 木の割合に加えて、進行中のタスクの題名 (末端の進行中のタスクのうち深さ優先で最初のもの) と木を足した時刻を返す | ユースケース | `src/server/modules/conversation/usecase/conversation-progress.ts` | 足す |
-| 完了のカードの作業にかかった時間を読む Port (会話の識別子と完了の時刻の組を受け取り、会話ごとに子の無いタスクの時間の合計をミリ秒で返す。タイムラインが無い・読めない・時間の分かる子の無いタスクが無いときは `null` を返す)。実物は、`src/server/app.ts` で conversation のモジュールの `conversation-progress.ts` の `taskDurations` を渡す | ドメイン / 配線 | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/conversation/usecase/conversation-progress.ts`, `src/server/app.ts` | 足す |
-| タイムラインの計画をまとめて読む口 (完了のカードの作業にかかった時間の材料) → timeline_entries | インフラ (Repository) | `src/server/modules/conversation/domain/progress-port.ts`, `src/server/modules/conversation/adapter/progress-repository.ts` | 足す |
-| タスクの時間の合計 (子の無いタスクの時間を足す。タスクの終わりは完了の時刻を上限とし、完了の時刻までに完了したタスクは最後に完了した時刻まで、完了していないタスクは渡された完了の時刻まで) | 共有 | `src/shared/progress/timeline-replay.ts` | 足す |
+| 完了のカードの作業にかかった時間を読む Port (会話の識別子・完了の時刻・`last_seq` の組を受け取り、会話ごとに子の無いタスクの作業時間の合計をミリ秒で返す。タイムラインが無い・読めない・時間の分かる子の無いタスクが無いときは `null` を返す)。求めた値はデータベースの接続ごとに 200 件まで覚える。実物は、`src/server/app.ts` で conversation のモジュールの `conversation-progress.ts` の `taskDurations` を渡す。`TaskDurationRequest` に `lastSeq` を足す | ドメイン / 配線 | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/conversation/usecase/conversation-progress.ts`, `src/server/app.ts`, `src/shared/progress/events.ts` | 足す |
+| タイムラインの計画と会話の記録をまとめて読む口 (完了のカードの作業にかかった時間の材料) → timeline_entries, conversation_events | インフラ (Repository) | `src/server/modules/conversation/domain/progress-port.ts`, `src/server/modules/conversation/adapter/progress-repository.ts` | 足す |
+| タスクの作業時間の合計 (子の無いタスクの作業時間を足す。タスクの終わりは完了の時刻を上限とし、完了の時刻までに完了したタスクは最後に完了した時刻まで、完了していないタスクは渡された完了の時刻まで。作業時間は `features/work-monitor.md`「タスクにかかった時間」の決まりで求める) | 共有 | `src/shared/progress/timeline-replay.ts`, `src/shared/activity/work-time.ts` | 足す |
 | 会話を作った時刻の読み取り (識別子の ULID が持つ時刻) | ドメイン | `src/server/modules/inbox/domain/conversation.ts` | 足す |
 | 作業にかかった時間の書き方 (`1分未満`・`<分>分`・`<時間>時間<分>分`) | 共有 | `src/shared/activity/stage.ts` | 足す |
 | 状況の文と通知の本文。PR の段階の行の組み立て (段階の決め方は `src/shared/pull-request/pr-stage.ts` を使う)、`pr_waiting` の状況の文、工程が PR か merge 済みの `turn_ended` の通知の本文 | ドメイン | `src/server/modules/inbox/domain/status-text.ts` | 足す |
@@ -1089,7 +1093,7 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | ボードの応答とツリーの応答のスキーマ (`pullRequests`・`designCompletedAt`・`doneAt`・`workDurationMs`・`stageLabel`・`stageChangedAt`・`workTime` を持ち、完了に使わなくなった `mergedAt` を外す。`kind`・`priority`・`children`・`keptWorktree`・`waitingAlive`・`issue` を外す。カラムの `name` に `pending` を足し、「エッジケースの決定」12 のとおりにする。issue の行にしか使わない理由 `design_review`・`flow_waiting` と、ツリーの `issues`・`issueCount` も外す)。要対応の各項目にも `lastActivityAt` を必須とする | 共有 | `src/shared/inbox/schema.ts` | 足す |
 | カードのスキーマに `merge` (マージの状態) を足す。形は `src/shared/conversation/merge-status.ts` を使う | 共有 | `src/shared/inbox/schema.ts` | 足す |
 | ツリーの会話の記号のスキーマに、マージ承認待ちを表す `merge_approval` を足す (ツリーの会話だけに使い、ボードのカードと `urgent` の記号には足さない)。型は `TreeConversationSign` として出す | 共有 | `src/shared/inbox/schema.ts` | 足す |
-| ボードの組み立て (一覧とプロジェクトのボード。完了のカラムの畳み、閉じた会話の PR と完了のカード、閉じていない設計完了や完了の会話の完了のカード、実装のカラムのカードの進捗と `tree`、返す完了のカードの作業にかかった時間 (タスクの時間の合計か、タイムラインが無いときは会話を作った時刻から完了までの時間)) → conversations, conversation_events, questions, conversation_pull_requests, timeline_entries, projects, settings | ユースケース | `src/server/modules/inbox/usecase/build-inbox.ts` | 足す |
+| ボードの組み立て (一覧とプロジェクトのボード。完了のカラムの畳み、閉じた会話の PR と完了のカード、閉じていない設計完了や完了の会話の完了のカード、実装のカラムのカードの進捗と `tree`、返す完了のカードの作業にかかった時間 (表示する完了のカードについてだけ求め、会話の `last_seq` も渡す。タスクの作業時間の合計か、タイムラインが無いときは会話を作った時刻から完了までの時間)) → conversations, conversation_events, questions, conversation_pull_requests, timeline_entries, projects, settings | ユースケース | `src/server/modules/inbox/usecase/build-inbox.ts` | 足す |
 | 変化を受けた行の計算し直し (通知の判定に渡す) | ユースケース | `src/server/modules/inbox/usecase/refresh-row.ts` | 足す |
 | 要対応の各項目にカードの最終更新時刻を渡す。プロジェクトごとの件数、未読、動いている通常のターミナル、左のツリーに並べる会話 (行のセクションに入る会話とマージ承認の工程で承認を待つ会話)、スマホのプロジェクトの画面に出す会話の数 (`conversationTotal`) をまとめる。ツリーの取得は閉じた会話を読まないため、閉じた会話の数は Repository が数える → projects, conversations | ユースケース | `src/server/modules/inbox/usecase/build-tree.ts`、`src/server/modules/inbox/domain/ports.ts`、`src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
 | マージ承認のカラムに待ちの記号で置かれる会話の記号を `merge_approval` にする。条件は `column === "merge"` かつ `card.sign === "waiting"` とする | ユースケース | `src/server/modules/inbox/usecase/build-tree.ts`、`src/server/modules/inbox/usecase/build-inbox.ts` | 足す |
@@ -1197,7 +1201,7 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
     - 閉じていない会話で、PR がすべて merge 済みのものは、保存した工程が設計完了か、最後の merge より後に工程を知らせた会話を除き、この変更のあと完了のカラムから PR のカラム (AI が作業を終えていれば要対応の指示待ち) へ移る
     - 最後の merge より後に知らせた工程があれば、その工程のカラムのままになる。データの移行はせず、開発者が会話で完了を知らせるように指示する。閉じた会話のカラムは変えない
     - 完了の時刻の並び (`src/shared/inbox/order.ts`、`src/server/modules/inbox/usecase/refresh-row.ts`、`src/shared/inbox/schema.ts`) を、`doneAt` を使う形に直す。merge の時刻を完了の時刻に使わない。テストの見本と期待値 (`src/server/modules/inbox/`、`src/front/components/board/`、`src/front/lib/inbox.test-support.ts`、`src/front/pages/inbox.test.tsx`、`src/front/pages/project.test.tsx`) も合わせて直す
-    - 完了のカードの作業にかかった時間 (`src/front/components/board/inbox-board.tsx`、`src/shared/inbox/schema.ts`、`src/shared/activity/stage.ts`、`src/shared/progress/timeline-replay.ts`、`src/server/modules/inbox/usecase/refresh-row.ts`、`src/server/modules/inbox/usecase/build-inbox.ts`、`src/server/modules/inbox/domain/ports.ts`、`src/server/modules/inbox/domain/conversation.ts`、`src/server/modules/conversation/domain/progress-port.ts`、`src/server/modules/conversation/adapter/progress-repository.ts`、`src/server/modules/conversation/usecase/conversation-progress.ts`、`src/server/app.ts`) を足す。完了のカードは完了してからの経過時間を出さず、作業にかかった時間を出す。テストの見本と期待値 (`src/server/modules/inbox/`、`src/front/components/board/`、`src/front/lib/inbox.test-support.ts`、`src/front/pages/inbox.test.tsx`、`src/front/pages/project.test.tsx`、`src/front/phone/screens/ListScreens.test.tsx`) も合わせて直す。E2E (`e2e/conversation-resume.spec.ts`・`e2e/lifecycle-row-close.spec.ts`・`e2e/lifecycle-navigation.spec.ts`・`e2e/design-implementation.spec.ts`) はカードの言葉の先頭 (`閉じた`・`設計完了`) で探しており、時間の文言は見ていないので変えない。UI_SKETCH.html の完了のカードの文言を作業にかかった時間に合わせ、補足の PR の段階の行と `PR を残して閉じた会話` を 1 行ずつに分けて幅を超える分を `…` で切る (カードの外へはみ出させない)
+    - 完了のカードの作業にかかった時間 (`src/front/components/board/inbox-board.tsx`、`src/shared/inbox/schema.ts`、`src/shared/activity/stage.ts`、`src/shared/progress/timeline-replay.ts`、`src/server/modules/inbox/usecase/refresh-row.ts`、`src/server/modules/inbox/usecase/build-inbox.ts`、`src/server/modules/inbox/domain/ports.ts`、`src/server/modules/inbox/domain/conversation.ts`、`src/server/modules/conversation/domain/progress-port.ts`、`src/server/modules/conversation/adapter/progress-repository.ts`、`src/server/modules/conversation/usecase/conversation-progress.ts`、`src/server/app.ts`) を足す。完了のカードは完了してからの経過時間を出さず、作業にかかった時間を出す。テストの見本と期待値 (`src/server/modules/inbox/`、`src/front/components/board/`、`src/front/lib/inbox.test-support.ts`、`src/front/pages/inbox.test.tsx`、`src/front/pages/project.test.tsx`、`src/front/phone/screens/ListScreens.test.tsx`) も合わせて直す。E2E (`e2e/conversation-resume.spec.ts`・`e2e/lifecycle-row-close.spec.ts`・`e2e/lifecycle-navigation.spec.ts`・`e2e/design-implementation.spec.ts`) はカードの言葉の先頭 (`閉じた`・`設計完了`) で探しており、時間の文言は見ていないので変えない。UI_SKETCH.html の完了のカードの文言を作業にかかった時間に合わせ、補足の PR の段階の行と `PR を残して閉じた会話` を 1 行ずつに分ける。幅を超える分を `…` で切る (カードの外へはみ出させない)。タスクの作業時間の決まり (`features/work-monitor.md`「タスクにかかった時間」) にそろえる。`src/server/modules/conversation/usecase/conversation-progress.ts` を合わせる。`src/shared/activity/work-time.ts` を合わせる。`src/shared/progress/timeline-replay.ts` を合わせる。`src/shared/progress/timeline-replay.prop.test.ts` を合わせる。`src/shared/progress/events.ts` の `TaskDurationRequest` に `lastSeq` を足す。完了のカードの作業にかかった時間は、表示するカードについてだけ求め、会話の識別子・完了の時刻・`last_seq` の組でメモリに覚える。完了のカードの結合テストも合わせる
     - カラムの見出しの文言、カラムの `name`、カードの記号の種類で要素を探しているテスト (`src/server/modules/inbox/` の下のテスト、`src/front/components/board/` の下のテスト、`src/front/pages/inbox.test.tsx`・`src/front/pages/project.test.tsx`、`e2e/inbox.spec.ts`) は、新しい値に合わせて直す
     - 行のセクションの判定の入力に、会話の工程と PR の段階を足す。判定の関数を呼ぶ一覧・ツリー・通知・切り替えの窓・スマホの一覧は、同じ組み立てを通るので一緒に変わる
     - issue の行と自動フローの行を作る処理を消す。一覧の行の型 (`kind` の `issue`)、issue のセクションと記号 (`issueSection`、`draft` と `waiting` のカラム、理由 `design_review`・`flow_waiting`・`ci_failed`・`merge_confirm`・`dependency_withdrawn`。`usage_limit` は会話の行も使うので残す)、issue の状態と優先度・子・取り下げ・依存の読み出し、issue の完了のカードを消す。ツリーのプロジェクトの下の issue の一覧 (`issues`・`issueCount`) と、切り替えの窓の issue の候補も消す
@@ -1241,7 +1245,7 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | （US-078）一覧を開いたまま AI が作業を進めると、作業中のカードの最後にしたことと、実装のカラムのカードの進行中のタスクと進捗の割合が、5 秒以内に新しい値に替わる | 単体 |
 | （US-002）AI が工程を知らせていない会話は応答のカラムに、設計を始めたと知らせた会話は設計のカラムに、作業中として表示される | 単体 |
 | （US-002）会話を閉じると、工程の分類によらずその会話のカードは完了のカラムに移り、「閉じた」と作業にかかった時間が表示される | 単体 |
-| （US-002）完了のカラムのカードの作業にかかった時間は、タイムラインに時間の分かるタスクがあれば子の無いタスクの時間の合計 (タスクの終わりは完了の時刻が上限で、完了の時刻までに完了したタスクは最後に完了した時刻まで、完了していないタスクは完了の時刻まで) になり、無ければ会話を始めてから完了するまでの時間になる | 結合 |
+| （US-002）完了のカラムのカードの作業にかかった時間は、タイムラインに時間の分かるタスクがあれば子の無いタスクの作業時間の合計 (タスクの終わりは完了の時刻が上限で、完了の時刻までに完了したタスクは最後に完了した時刻まで、完了していないタスクは完了の時刻まで) になり、無ければ会話を始めてから完了するまでの時間になる | 結合 |
 | （US-002）完了のカラムのカードの作業にかかった時間は、完了してからの経過時間ではなく、画面を開いているあいだに変わらない | 単体 |
 | （US-093）完了や設計完了の会話のカードは、完了のカラムで「完了」か「設計完了」と作業にかかった時間を表示する | 単体 |
 | （US-002）判断待ちか指示待ちになった会話のカードは、要対応のカラムの補足に、その会話の工程が表示される | 単体 |
@@ -1326,8 +1330,9 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 - 要対応のカードは最後の更新が変わると並び、読むだけでは並ばないことは、ボードの組み立ての単体テストで確かめる。このテストは、要対応のカードの最後の更新だけを変えたときは並びが変わり、未読だけを変えたときは並びが変わらないことを見る
 - 応答・設計・実装・マージ承認・PR のカラムでカードがカラムを移らないときの並びは、AI が作業を進めても読んでも変わらないことを、ボードの組み立ての単体テストで確かめる
 - カーソルが同じ識別子のカードについて行くことは、ボードの部品の単体テストで確かめる
-- 完了のカードの作業にかかった時間の結合テストは、本物の SQLite に会話と計画の操作 (`timeline_entries`) を書き、`GET /api/inbox` を読んで確かめる
-- タスクの時間の合計は、入出力を持たない関数として、子のあるタスク・完了の時刻より後に進行中になったタスク・完了の時刻より後に完了したタスクの組み合わせを入力にした property テストで確かめる
+- 完了のカードの作業にかかった時間の結合テストは、本物の SQLite に会話と計画の操作 (`timeline_entries`) と会話の記録 (`conversation_events`) を書き、`GET /api/inbox` を読んで確かめる。開発者待ちや止まっていた時間の記録を含む会話では、その時間が作業にかかった時間に数えられないことを確かめる
+- タスクの作業時間の合計は、入出力を持たない関数として、タスクと会話の記録 (開発者待ち・止まっていた時間・取り消した発言・引き継いだ発言を含む) の組み合わせを入力にした property テストで確かめる
+- 一覧の取得の結合テストでは、同じ一覧を続けて取得したときに完了のカードの会話の記録を読み直さないことと、表示しない完了のカードの記録を読まないことを確かめる
 - ボードの部品のカーソルの動き (`h` / `l` で空のカラムを飛ばすこと、同じ番目が無いときに最後のカードへ移ること、回数が端を越えると端で止まること、読み直しでカードが消えたときの置き場所) は、カーソルの関数の単体テストで、表の形で確かめる
 - 一覧・ツリー・プロジェクトの画面の閉じていない会話のカードの `dd` は、受け入れ基準を `features/conversation-lifecycle.md` が持つ。本書の画面の単体テストでは、閉じた会話のカードの削除の確認と削除、`dd` で何もしないもの (ツリーの見出しと `一覧`・`設定`・`ヘルプ`、`ほか <件数> 件を表示する` と「会話を始める」のカード) を確かめる
 - プロジェクトの画面の「会話を始める」は、画面の単体テストで確かめる。カードが応答のカラムの最後にあること、`Enter` でプロジェクトのディレクトリの会話を始める API を呼び、その会話を開くこと、失敗したら画面を移らずにエラーのメッセージを出すことを見る。カーソルをこのカードに置いたままカードが増える読み直しをしても、カーソルがこのカードに残ることも見る。会話がプロジェクトのディレクトリで始まること (US-018) は、`features/conversation.md` の結合テストが持つ

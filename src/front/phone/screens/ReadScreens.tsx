@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import useSWR from "swr";
 import type { FileContentResponse, FilesResponse } from "../../../shared/files";
 import type { ProgressResponse } from "../../../shared/progress/schema";
@@ -6,6 +6,7 @@ import { rawLinkLines } from "../Markdown";
 import { isMarkdown, sizeLabel } from "../../lib/files/display";
 import { buildFileTree, visibleFileTree } from "../../lib/files/tree";
 import {
+  changesTaskWorkTime,
   percent,
   recapEmpty,
   reportTime,
@@ -13,6 +14,7 @@ import {
   taskRows,
   taskStates,
 } from "../../lib/timeline-lines";
+import type { WorkEvent } from "../../../shared/activity/work-time";
 import type { ServerMessage } from "../../../shared/ws";
 import {
   useElapsedClock,
@@ -127,6 +129,8 @@ export function TimelineScreen({
   subscribe = noTimelineFeed,
   clock,
   working,
+  runnerConnected = true,
+  events,
   navigation,
 }: {
   target: { kind: "conversation"; id: string };
@@ -134,15 +138,29 @@ export function TimelineScreen({
   subscribe?: LifecycleFeed;
   clock: LifecycleClock;
   working: boolean;
+  runnerConnected?: boolean;
+  events?: () => readonly WorkEvent[];
   navigation: PhoneNavigation;
 }) {
   const now = useElapsedClock(clock);
+  const accepts = useCallback(
+    (message: ServerMessage) =>
+      timelineChanged(message) ||
+      (message.type === "event" &&
+        changesTaskWorkTime(events?.() ?? [], {
+          seq: message.payload.seq,
+          type: message.payload.type,
+          payload: message.payload.payload,
+          createdAt: message.payload.created_at,
+        })),
+    [events],
+  );
   const { data, error } = useLifecycleData(
     progress ? ["phone-timeline", target.id] : null,
     () => progress!(target),
     subscribe,
     `conversation:${target.id}`,
-    timelineChanged,
+    accepts,
   );
   if (error) return <ScreenMessage message={reason(error)} navigation={navigation} />;
   if (!data) return <Loading title="タイムライン" onBack={navigation.back} />;
@@ -165,7 +183,7 @@ export function TimelineScreen({
             {rows.map(({ task, depth }) => {
               const state = taskStates[task.status];
               const tone = taskTones[task.status];
-              const elapsed = taskElapsed(task, now);
+              const elapsed = taskElapsed(task, now, runnerConnected);
               return (
                 <li
                   key={task.id}

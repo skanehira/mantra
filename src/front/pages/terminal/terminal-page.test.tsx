@@ -1598,6 +1598,8 @@ it("会話 c1 のタイムラインを右に出したまま :new terminal で w2
     units: "0 / 1",
     firstInProgressAt: null,
     lastCompletedAt: null,
+    workTimeMs: null,
+    growingSince: null,
   });
   const { controller, workspace, sent, stop } = conversationWorkspace(
     (id) => (id === "t1" ? "c1" : null),

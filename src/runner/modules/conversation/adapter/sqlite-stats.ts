@@ -25,10 +25,22 @@ type FingerprintRow = {
   usageRows: number;
   usageFinalized: number;
 };
-type RecordRow = Omit<StatsRecord, "input" | "background" | "backgroundAlive" | "usage"> & {
+type RecordRow = Omit<
+  StatsRecord,
+  | "input"
+  | "background"
+  | "backgroundAlive"
+  | "usage"
+  | "imported"
+  | "retractedSeq"
+  | "stoppedReason"
+> & {
   input: string | null;
   background: number | null;
   backgroundAlive: number | null;
+  imported: number | null;
+  retractedSeq: number | null;
+  stoppedReason: string | null;
   inputTokens: number | null;
   outputTokens: number | null;
   cacheCreationTokens: number | null;
@@ -121,9 +133,14 @@ function readSubagentUsage(sqlite: Database.Database, id: string) {
 function readRecords(sqlite: Database.Database, id: string, since: number): StatsRecord[] {
   const anchor = sqlite
     .prepare(
-      `SELECT MAX(seq) AS seq FROM conversation_events
-       WHERE conversation_id=? AND type IN ('user_message', 'turn_end', 'stopped', 'resumed')
-         AND created_at <= ?`,
+      `SELECT MAX(seq) AS seq FROM conversation_events e
+       WHERE e.conversation_id=? AND e.type IN ('user_message', 'turn_end', 'stopped', 'resumed')
+         AND e.created_at <= ?
+         AND NOT EXISTS (
+           SELECT 1 FROM conversation_events r
+           WHERE r.conversation_id = e.conversation_id AND r.type = 'retracted'
+             AND json_extract(r.payload, '$.seq') = e.seq
+         )`,
     )
     .get(id, since) as { seq: number | null };
   const from = anchor.seq ?? 0;
@@ -152,6 +169,9 @@ function readRecords(sqlite: Database.Database, id: string, since: number): Stat
            WHERE json_extract(t.value, '$.counted')='alive'
              AND json_extract(t.value, '$.parent_task_id') IS NULL
          ) END AS backgroundAlive,
+         CASE WHEN type IN ('user_message', 'assistant_text') THEN json_extract(payload, '$.imported') END AS imported,
+         CASE WHEN type='retracted' THEN json_extract(payload, '$.seq') END AS retractedSeq,
+         CASE WHEN type='stopped' THEN json_extract(payload, '$.reason') END AS stoppedReason,
          CASE WHEN type='tool_use' THEN json_extract(payload, '$.input') END AS input,
          CASE WHEN type='turn_end' THEN json_extract(payload, '$.usage.input_tokens')
               WHEN type='subagent_ended' THEN json_extract(payload, '$.tokens.input_tokens')
@@ -175,6 +195,9 @@ function readRecords(sqlite: Database.Database, id: string, since: number): Stat
       input,
       background: launchedInBackground,
       backgroundAlive,
+      imported,
+      retractedSeq,
+      stoppedReason,
       inputTokens,
       outputTokens,
       cacheCreationTokens,
@@ -185,6 +208,9 @@ function readRecords(sqlite: Database.Database, id: string, since: number): Stat
       input: parseInput(input),
       background: launchedInBackground === null ? null : launchedInBackground === 1,
       backgroundAlive: backgroundAlive === null ? null : backgroundAlive === 1,
+      imported: imported === 1,
+      retractedSeq,
+      stoppedReason,
       usage:
         inputTokens === null ||
         outputTokens === null ||
@@ -272,10 +298,10 @@ export function createStatsAggregateRepository(
       const insertTask = sqlite.prepare(
         `INSERT INTO stats_tasks (
            conversation_id, task_id, category, title, seq, started_at, ended_at, duration_ms,
-           tokens, think, tool, agent, developer, background, stopped, calls
+           tokens, think, tool, agent, background, calls
          ) VALUES (
            @conversationId, @taskId, @category, @title, @seq, @startedAt, @endedAt, @durationMs,
-           @tokens, @think, @tool, @agent, @developer, @background, @stopped, @calls
+           @tokens, @think, @tool, @agent, @background, @calls
          )`,
       );
       const insertRound = sqlite.prepare(

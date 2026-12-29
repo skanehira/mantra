@@ -674,7 +674,7 @@ describe("統計の集計の結合", () => {
 });
 
 describe("会話の記録から保存する行の決まり", () => {
-  it("区間の前のバックグラウンドタスクの記録と、親の無い生きているタスクと、許可の確認を読み、タスクの時間をバックグラウンドタスク待ちと開発者待ちに分ける", async () => {
+  it("区間の前のバックグラウンドタスクの記録と、親の無い生きているタスクと、許可の確認を読み、タスクの時間をバックグラウンドタスク待ちに分け、許可の確認を待つ時間は数えない", async () => {
     const clock = new ManualClock(now);
     const t0 = now - 2 * hour;
     const add = [{ op: "add", id: "a", title: "読む", category: "read", status: "in_progress" }];
@@ -706,9 +706,7 @@ describe("会話の記録から保存する行の決まり", () => {
       think: 900 + 1000,
       tool: 100,
       agent: 0,
-      developer: 1000 + 1000,
       background: 3000,
-      stopped: 0,
     };
     const { aggregator } = useAggregator(clock);
     await aggregator.aggregateNow();
@@ -721,14 +719,12 @@ describe("会話の記録から保存する行の決まり", () => {
         seq: 5,
         started_at: t0 + 1000,
         ended_at: t0 + 8000,
-        duration_ms: 7000,
+        duration_ms: 5000,
         tokens: 0,
         think: parts.think,
         tool: parts.tool,
         agent: 0,
-        developer: parts.developer,
         background: parts.background,
-        stopped: 0,
         calls: JSON.stringify([
           {
             seq: 5,
@@ -756,7 +752,7 @@ describe("会話の記録から保存する行の決まり", () => {
         from: now - 24 * hour,
         to: now,
         aggregatedAt: now,
-        total: { count: 1, durationMs: 7000, previousDurationMs: null, tokens: 0 },
+        total: { count: 1, durationMs: 5000, previousDurationMs: null, tokens: 0 },
         unknownCount: 0,
         noRecordCount: 0,
         rows: [
@@ -764,11 +760,11 @@ describe("会話の記録から保存する行の決まり", () => {
             key: "read",
             name: "調べる",
             count: 1,
-            durationMs: 7000,
+            durationMs: 5000,
             tokens: 0,
-            percentiles: { p25: 7000, p50: 7000, p75: 7000, p90: 7000 },
+            percentiles: { p25: 5000, p50: 5000, p75: 5000, p90: 5000 },
             previous: null,
-            maxMs: 7000,
+            maxMs: 5000,
             parts,
             calls: [
               {
@@ -796,7 +792,7 @@ describe("会話の記録から保存する行の決まり", () => {
                 conversationTitle: "在庫の会話",
                 seq: 5,
                 title: "読む",
-                durationMs: 7000,
+                durationMs: 5000,
                 tokens: 0,
                 endedAt: t0 + 8000,
                 parts,
@@ -843,14 +839,12 @@ describe("会話の記録から保存する行の決まり", () => {
         seq: 4,
         started_at: t0 + 3000,
         ended_at: t0 + 6000,
-        duration_ms: 3000,
+        duration_ms: 1000,
         tokens: 0,
         think: 1000,
         tool: 0,
         agent: 0,
-        developer: 2000,
         background: 0,
-        stopped: 0,
         calls: JSON.stringify([
           {
             seq: 4,
@@ -867,6 +861,102 @@ describe("会話の記録から保存する行の決まり", () => {
             count: 1,
             durationMs: 0,
             endedAt: t0 + 6000,
+          },
+        ]),
+      },
+    ]);
+  });
+
+  it("取り消した発言の区間と CLI 履歴から引き継いだ発言と restarted の停止の時間は数えず、タスクの時間と内訳をタスクの区間の作業時間にする", async () => {
+    const clock = new ManualClock(now);
+    const t0 = now - 2 * hour;
+    const add = [{ op: "add", id: "a", title: "読む", category: "read", status: "in_progress" }];
+    const done = [{ op: "update", id: "a", status: "completed" }];
+    conversation("c1", { title: "在庫の会話" });
+    events("c1", [
+      [
+        t0 - 1000,
+        "user_message",
+        { text: "昔の指示", images: [], origin: "developer", imported: true },
+      ],
+      [t0 - 500, "assistant_text", { text: "昔の返事", parent_tool_use_id: null, imported: true }],
+      [t0, "user_message", { text: "始めて", images: [], origin: "developer" }],
+      [t0, "tool_use", planCall("plan-1", add)],
+      [t0, "tool_result", ok("plan-1")],
+      [
+        t0 + 1000,
+        "tool_use",
+        {
+          tool_use_id: "b1",
+          name: "Bash",
+          input: { command: "ls" },
+          parent_tool_use_id: null,
+        },
+      ],
+      [t0 + 2000, "tool_result", { tool_use_id: "b1", is_error: false }],
+      [t0 + 3000, "stopped", { reason: "restarted" }],
+      [t0 + 5000, "resumed", { by: "developer" }],
+      [t0 + 6000, "user_message", { text: "取り消す", images: [], origin: "developer" }],
+      [
+        t0 + 6100,
+        "tool_use",
+        {
+          tool_use_id: "b2",
+          name: "Bash",
+          input: { command: "rm" },
+          parent_tool_use_id: null,
+        },
+      ],
+      [t0 + 6200, "retracted", { seq: 10, client_id: "one" }],
+      [t0 + 7000, "user_message", { text: "続けて", images: [], origin: "developer" }],
+      [t0 + 8000, "tool_use", planCall("plan-2", done)],
+      [t0 + 8000, "tool_result", ok("plan-2")],
+    ]);
+    entries("c1", [
+      [4, t0, "plan-1", add],
+      [14, t0 + 8000, "plan-2", done],
+    ]);
+    const { aggregator } = useAggregator(clock);
+    await aggregator.aggregateNow();
+    expect(savedTasks()).toEqual([
+      {
+        conversation_id: "c1",
+        task_id: "a",
+        category: "read",
+        title: "読む",
+        seq: 4,
+        started_at: t0,
+        ended_at: t0 + 8000,
+        duration_ms: 3000,
+        tokens: 0,
+        think: 2000,
+        tool: 1000,
+        agent: 0,
+        background: 0,
+        calls: JSON.stringify([
+          {
+            seq: 6,
+            tool: "Bash",
+            text: "ls",
+            count: 1,
+            durationMs: 1000,
+            endedAt: t0 + 2000,
+          },
+          {
+            seq: 14,
+            tool: planTool,
+            text: JSON.stringify({ ops: done }).slice(0, 200),
+            count: 1,
+            durationMs: 0,
+            endedAt: t0 + 8000,
+          },
+          {
+            seq: 4,
+            tool: planTool,
+            text: JSON.stringify({ ops: add }).slice(0, 200),
+            count: 1,
+            durationMs: 0,
+            endedAt: t0,
           },
         ]),
       },
