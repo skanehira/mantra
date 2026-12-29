@@ -24,6 +24,7 @@ import {
   HighlightedText,
   moveFinderFocus,
 } from "./ConversationFinder";
+import { NfIcon } from "../NfIcon";
 
 export const searchTitle = "会話を検索";
 
@@ -120,6 +121,20 @@ type SearchCandidate = {
   row: SearchResult;
 };
 
+function scheduleMark(row: SearchResult) {
+  const count = row.scheduleTaskCount ?? 0;
+  if (row.kind !== "chat" || row.closedAt !== null || count <= 0) return null;
+  return (
+    <span
+      role="img"
+      aria-label={`定期タスク ${count} 件`}
+      className="mr-1 inline-block shrink-0 align-[-2px] text-muted"
+    >
+      <NfIcon name="clock" size={13} />
+    </span>
+  );
+}
+
 function ConversationSearch({ picker }: { picker: SearchPicker }) {
   const state = useSyncExternalStore(picker.subscribe, picker.snapshot);
   const listId = useId();
@@ -130,6 +145,7 @@ function ConversationSearch({ picker }: { picker: SearchPicker }) {
     row,
     title: (
       <>
+        {scheduleMark(row)}
         {row.kind === "thread" ? "スレッド: " : ""}
         <HighlightedText text={row.title} terms={terms} />
       </>

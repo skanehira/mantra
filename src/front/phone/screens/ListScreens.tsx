@@ -813,6 +813,21 @@ function searchUrl(result: SearchResult): string {
   return `/conversations/${encodeURIComponent(result.id)}`;
 }
 
+function searchScheduleMark(result: SearchResult) {
+  const count = result.scheduleTaskCount ?? 0;
+  if (result.kind !== "chat" || result.closedAt !== null || count <= 0) return null;
+  return (
+    <span
+      role="img"
+      aria-label={`定期タスク ${count} 件`}
+      className="nf shrink-0 text-muted"
+      style={{ fontSize: 13 }}
+    >
+      <NfIcon name="clock" size={13} />
+    </span>
+  );
+}
+
 function SearchResults({
   query,
   search,
@@ -848,6 +863,7 @@ function SearchResults({
         ),
         aside: formatElapsed(result.lastActivityAt, { now }),
       }}
+      scheduleMark={searchScheduleMark(result)}
       second={
         <>
           <RowStatus text={searchKind(result)} />

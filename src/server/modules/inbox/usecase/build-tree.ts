@@ -36,6 +36,8 @@ export function buildTree(snapshot: InboxSnapshot, deps: InboxDependencies): Pro
         lastActivityAt: card.lastActivityAt,
         sign: card.sign,
         unread: card.unread,
+        scheduleTasks: card.closedAt !== null ? [] : (card.scheduleTasks ?? []),
+        scheduleTaskCount: card.closedAt !== null ? 0 : (card.scheduleTaskCount ?? 0),
       })),
     projects: boards.map(({ project: p, cards }) => {
       const cardsByKey = new Map(cards.map((entry) => [entry.card.key, entry]));

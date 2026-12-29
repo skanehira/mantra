@@ -3,6 +3,8 @@ import {
   conversationPullRequests,
   projects,
   questions,
+  scheduledTaskInvolvements,
+  scheduledTasks,
   workspaces,
   worktrees,
 } from "../../../../shared/db/schema";
@@ -51,6 +53,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
       lastActivityAt: 100,
       worktreeName: null,
       agent: "claude",
+      scheduleTaskCount: 0,
     });
     expect(body.conversations.find(({ id }) => id === "pr-wait")).toEqual({
       id: "pr-wait",
@@ -62,6 +65,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
       lastActivityAt: 100,
       worktreeName: null,
       agent: "claude",
+      scheduleTaskCount: 0,
     });
     expect(body.projects.find(({ id }) => id === "p")?.conversationCount).toBe(4);
   });
@@ -186,6 +190,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
           lastActivityAt: 100,
           worktreeName: "try-cache",
           agent: "codex",
+          scheduleTaskCount: 0,
         },
         {
           id: "untitled",
@@ -197,8 +202,67 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
           lastActivityAt: 100,
           worktreeName: null,
           agent: "claude",
+          scheduleTaskCount: 0,
         },
       ],
     } satisfies SwitcherResponse);
+  });
+
+  it("（US-103）候補の会話に結び付いた有効な定期タスクの scheduleTaskCount を付け、一時停止と終了のタスクと結び付きの無い会話は 0 にする", async () => {
+    f.conversation("target");
+    f.conversation("delivered");
+    f.conversation("involved");
+    f.conversation("none");
+    f.conversation("closed", { closedAt: 30 });
+    f.conversation("thread", { kind: "thread", parentConversationId: "target" });
+    const seed = (id: string, values: Partial<typeof scheduledTasks.$inferInsert> = {}) =>
+      f.db
+        .insert(scheduledTasks)
+        .values({
+          id,
+          title: id,
+          prompt: "確認してください。",
+          timing: { kind: "daily", time: "09:00" },
+          targetKind: "conversation",
+          status: "active",
+          revision: 1,
+          createdAt: 100,
+          updatedAt: 100,
+          ...values,
+        })
+        .run();
+    seed("t-target", { targetConversationId: "target", nextRunAt: 1000 });
+    seed("t-delivered", {
+      targetKind: "new",
+      targetConversationId: null,
+      lastDeliveryConversationId: "delivered",
+      nextRunAt: 2000,
+    });
+    seed("t-involved", {
+      targetKind: "new",
+      targetConversationId: null,
+      nextRunAt: 3000,
+    });
+    f.db
+      .insert(scheduledTaskInvolvements)
+      .values({ taskId: "t-involved", conversationId: "involved" })
+      .run();
+    seed("t-paused", { targetConversationId: "target", status: "paused", nextRunAt: null });
+    seed("t-ended", { targetConversationId: "target", status: "ended", nextRunAt: null });
+    seed("t-closed", { targetConversationId: "closed", nextRunAt: 100 });
+    seed("t-thread", { targetConversationId: "thread", nextRunAt: 100 });
+
+    const body = await read();
+
+    expect(
+      Object.fromEntries(
+        body.conversations.map(({ id, scheduleTaskCount }) => [id, scheduleTaskCount]),
+      ),
+    ).toEqual({
+      delivered: 1,
+      involved: 1,
+      none: 0,
+      target: 1,
+    });
   });
 });

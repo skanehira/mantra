@@ -369,12 +369,14 @@ export function registerSwitcher(controller: BufferController, deps: SwitcherDep
 
 function KindIcon({ candidate }: { candidate: Candidate }) {
   const box = "inline-flex h-5 w-5 shrink-0 items-center justify-center text-muted";
-  if (candidate.kind === "conversation")
+  if (candidate.kind === "conversation") {
+    const count = candidate.scheduleTaskCount ?? 0;
     return (
-      <span role="img" aria-label="会話" className={box}>
-        <NfIcon name="comment" size={16} />
+      <span role="img" aria-label={count > 0 ? `定期タスク ${count} 件` : "会話"} className={box}>
+        <NfIcon name={count > 0 ? "clock" : "comment"} size={16} />
       </span>
     );
+  }
   if (candidate.kind === "project")
     return (
       <span role="img" aria-label="プロジェクト" className={box}>

@@ -15,7 +15,7 @@ export type ProjectConversations = {
 };
 
 export type SearchResult = { type: "conversation"; projectId: string } & ListedConversation &
-  ({ kind: "chat" } | { kind: "thread"; parentId: string });
+  ({ kind: "chat" } | { kind: "thread"; parentId: string }) & { scheduleTaskCount?: number };
 
 export type LifecycleApi = ReturnType<typeof createLifecycleApi>;
 

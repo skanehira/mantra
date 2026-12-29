@@ -43,6 +43,7 @@ export function buildSwitcher(sources: SwitcherSources, deps: InboxDependencies)
         ...cardFields(byKey.get(`conversation:${c.id}`)),
         worktreeName: detail?.worktreeName ?? null,
         agent: detail?.agent ?? "claude",
+        scheduleTaskCount: c.closedAt !== null ? 0 : (c.scheduleTaskCount ?? 0),
       };
     });
     return { project, counts: countSigns(cards), conversations };

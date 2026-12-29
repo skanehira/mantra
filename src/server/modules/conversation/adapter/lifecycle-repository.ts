@@ -301,6 +301,7 @@ type SqlSearchRow = {
   parentId: string | null;
   runState: ConversationRecord["runState"];
   closedAt: number | null;
+  scheduleTaskCount: number;
 };
 
 function search(
@@ -354,7 +355,18 @@ function search(
     .prepare(`
     SELECT 'conversation' AS type, c.id AS id, c.project_id AS projectId, COALESCE(c.title,'') AS title,
       COALESCE(c.last_activity_at,0) AS lastActivityAt, c.kind, c.parent_conversation_id AS parentId,
-      c.run_state AS runState, c.closed_at AS closedAt
+      c.run_state AS runState, c.closed_at AS closedAt,
+      CASE WHEN c.closed_at IS NOT NULL OR c.kind <> 'chat' THEN 0 ELSE (
+        SELECT COUNT(*) FROM scheduled_tasks t
+        WHERE t.status = 'active' AND (
+          t.target_conversation_id = c.id
+          OR t.last_delivery_conversation_id = c.id
+          OR EXISTS (
+            SELECT 1 FROM scheduled_task_involvements i
+            WHERE i.task_id = t.id AND i.conversation_id = c.id
+          )
+        )
+      ) END AS scheduleTaskCount
     FROM conversations c INNER JOIN projects p ON p.id=c.project_id AND p.removed_at IS NULL
     WHERE (? IS NULL OR p.workspace_id=?) AND (c.kind='chat' OR (c.kind='thread' AND EXISTS (
       SELECT 1 FROM conversations parent
@@ -373,6 +385,7 @@ function search(
       type: "conversation" as const,
       closedAt: row.closedAt,
       runState: row.runState,
+      scheduleTaskCount: row.scheduleTaskCount,
     };
     return row.kind === "thread" && row.parentId !== null
       ? { ...conversation, kind: "thread", parentId: row.parentId }

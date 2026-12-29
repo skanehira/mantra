@@ -629,6 +629,41 @@ it("（US-090）表示先と同じワークスペースの会話を切り替え�
   expect(await screen.findByRole("region", { name: "予約の会話" })).toBeVisible();
 });
 
+it("切り替えの窓を開いているあいだに配信の app の schedule_changed を受けたら候補を読み直し、結び付いた有効な定期タスクの時計の印を付ける", async () => {
+  const f = await setup();
+  const conversation = "00000000000000000000000061";
+  f.seedConversation(conversation, "p", "予約の会話", "本文");
+  await f.open("/");
+  await f.connect();
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>p"));
+  const dialog = await screen.findByRole("dialog", { name: "切り替える" });
+  await within(dialog).findAllByRole("option");
+  const rowOf = () =>
+    within(dialog)
+      .getAllByRole("option")
+      .find((row) => row.textContent?.includes("予約の会話"))!;
+  const before = within(rowOf()).queryByRole("img", { name: "定期タスク 1 件" });
+  f.sqlite
+    .prepare(
+      "INSERT INTO scheduled_tasks(id,title,prompt,timing,target_kind,target_conversation_id,status,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,100,100)",
+    )
+    .run(
+      "t1",
+      "デプロイの確認",
+      "確認してください。",
+      JSON.stringify({ kind: "daily", time: "09:00" }),
+      "conversation",
+      conversation,
+      "active",
+    );
+  await act(async () => f.hub.scheduleChanged());
+  await waitFor(() =>
+    expect(within(rowOf()).getByRole("img", { name: "定期タスク 1 件" })).toBeVisible(),
+  );
+  expect(before).toBeNull();
+});
+
 it("（US-090）「すべてのワークスペース」の表示中に切り替えの窓で会話を Ctrl+v で選ぶと、表示先を変えずに左の分割ウィンドウで開く", async () => {
   const f = await setup();
   const { conversation } = f.seedTargets();

@@ -23,6 +23,7 @@ export const projectConversationsSchema = z.object({
 const searchConversation = listedConversationSchema.extend({
   type: z.literal("conversation"),
   projectId: z.string(),
+  scheduleTaskCount: z.number().optional(),
 });
 export const lifecycleSearchResponseSchema = z.object({
   results: z

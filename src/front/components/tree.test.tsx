@@ -378,6 +378,79 @@ describe("左のツリー", () => {
     act(() => tree.stop());
   });
 
+  it("（US-103）左のツリーの要対応とプロジェクトの下の会話の行で、結び付いた有効な定期タスクがあるときだけ吹き出しの代わりに時計のアイコンと件数の読み上げ名を出す", async () => {
+    const data: ProjectsResponse = {
+      homeTerminals: [],
+      urgent: [
+        {
+          key: "conversation:c",
+          lastActivityAt: 60000,
+          id: "c",
+          project: { id: "p", name: "shop-api" },
+          title: "壁打ち",
+          sign: "instruction",
+          unread: true,
+          scheduleTaskCount: 2,
+        },
+        {
+          key: "conversation:one",
+          lastActivityAt: 50000,
+          id: "one",
+          project: { id: "p", name: "shop-api" },
+          title: "一件",
+          sign: "instruction",
+          unread: false,
+          scheduleTaskCount: 1,
+        },
+      ],
+      projects: [
+        {
+          id: "p",
+          name: "shop-api",
+          colorIndex: 0,
+          counts: { decision: 0, instruction: 2, working: 1 },
+          conversationTotal: 3,
+          conversations: [
+            { id: "c", title: "壁打ち", sign: "instruction", unread: true, scheduleTaskCount: 2 },
+            { id: "one", title: "一件", sign: "instruction", unread: false, scheduleTaskCount: 1 },
+            { id: "w", title: "調査", sign: "working", unread: false },
+          ],
+          terminals: [],
+        },
+      ],
+    };
+    const tree = urgentTree({ kind: "home" }, { load: async () => data });
+    await expandProject();
+    const iconOf = (focus: string, name: string) => {
+      const button = document.querySelector<HTMLButtonElement>(`button[data-focus="${focus}"]`)!;
+      const icon = button.querySelector<HTMLElement>(`[role="img"][aria-label="${name}"]`)!;
+      const glyph = icon.querySelector<HTMLElement>(".nf")!;
+      return { glyph: glyph.textContent, size: glyph.style.fontSize };
+    };
+    expect({
+      urgent: iconOf("urgent:conversation:c", "定期タスク 2 件"),
+      urgentOne: iconOf("urgent:conversation:one", "定期タスク 1 件"),
+      project: iconOf("project:p:conversation:c", "定期タスク 2 件"),
+      projectOne: iconOf("project:p:conversation:one", "定期タスク 1 件"),
+      plain: iconOf("project:p:conversation:w", "会話"),
+      urgentComment: document.querySelector(
+        'button[data-focus="urgent:conversation:c"] [role="img"][aria-label="会話"]',
+      ),
+      projectComment: document.querySelector(
+        'button[data-focus="project:p:conversation:c"] [role="img"][aria-label="会話"]',
+      ),
+    }).toEqual({
+      urgent: { glyph: "", size: "15px" },
+      urgentOne: { glyph: "", size: "15px" },
+      project: { glyph: "", size: "15px" },
+      projectOne: { glyph: "", size: "15px" },
+      plain: { glyph: "", size: "15px" },
+      urgentComment: null,
+      projectComment: null,
+    });
+    act(() => tree.stop());
+  });
+
   it("作業中の会話の行の記号を一覧のカードと同じ字の順で回し、見出しの件数の ✻ は回さない", async () => {
     const timers = manualTimers();
     const tree = urgentTree({ kind: "home" }, { schedule: timers.schedule });

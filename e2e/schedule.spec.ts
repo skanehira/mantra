@@ -105,7 +105,7 @@ test("（US-103）会話で AI に頼むと、AI が schedule_create で定期�
   await expect(
     conversation.getByText("定期タスクを作りました。", { exact: true }).first(),
   ).toBeVisible();
-  const clock = page.getByRole("button", { name: "定期タスク 1 件" });
+  const clock = page.getByRole("button", { name: "定期タスク 1 件", exact: true });
   await expect(clock).toBeVisible();
   await capture(page, "会話の見出しに定期タスクの時計が出た状態");
   await clock.click();

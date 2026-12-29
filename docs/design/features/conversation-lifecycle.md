@@ -219,7 +219,7 @@ Space f と `:find <語>` で開くモーダルの状態を、ブラウザのタ
 
 一覧・ツリー・プロジェクトの画面に並ぶ開いている会話の行で `dd` を押すと、その会話を開かずに閉じる。残りがあれば、閉じる前の確認のモーダルを出す。作業を終えた会話を、1 件ずつ開かずに続けて片付けられるようにするためである。
 
-- 対象は、一覧とプロジェクトのボードの開いている会話のカードと、左のツリーの吹き出しが付いた会話の項目である。どれも開発者が始めた会話 (`kind` が `chat`) だけが並ぶ (`features/inbox.md`)。閉じた会話のカードの `dd` は削除にする (`features/inbox.md`「一覧の操作」)
+- 対象は、一覧とプロジェクトのボードの開いている会話のカードと、左のツリーの会話の項目である。どれも開発者が始めた会話 (`kind` が `chat`) だけが並ぶ (`features/inbox.md`)。閉じた会話のカードの `dd` は削除にする (`features/inbox.md`「一覧の操作」)
 - モーダルとメッセージの `<題名>` には、`dd` を押した行の会話の題名を使う。一覧から閉じるときは、会話の中身を読み込んでいないためである。題名が空の会話は `(題名なし)` とする
 - 閉じたら、主のウィンドウは元の画面のままにし、閉じる API が成功したらすぐにその画面とツリーを読み直して、一覧のボードではカードを完了のカラムへ移し、ツリーでは行を外す。主のウィンドウにその会話を開いていたとき (ツリーの行から閉じたとき) は、Space z と同じく一覧を開く
 - 閉じたときとやめたときは、カーソルを `dd` を押したウィンドウ (主のウィンドウかツリー) へ戻す。続けて隣の行で `dd` を押せるようにするためである。一覧・プロジェクトのボードでは、閉じた会話のカードが完了のカラムへ移っても、カーソルは元のカラムの同じ位置 (枚数を超えるときは最後のカード) に置く。そのあいだにツリーを閉じていれば、主のウィンドウへ戻す (`features/buffer-ui.md`「左のツリーの開閉」)
@@ -378,7 +378,7 @@ Space f で「会話を検索」のモーダルを開き、`:find <語>` でも�
 - 本文は、画面に出る利用者・AI・アプリの発言・質問・回答に限る。ツールの実行と結果、差分、サブエージェントの発言、取り消した発言は探さない
 - 語は空白で分け、すべてを含むものを返す。語ごとに、題名か本文のどちらかに含まれていればよい。英字の大文字と小文字は区別しない
 - 候補は最後の更新が新しい順に 100 件まで出し、見出しに「「<語>」を含む会話   n 件」と、100 件を超えたら「(100 件まで)」を添える
-- 候補の行は題名と、その下に状況・プロジェクト・経過を並べる。スレッドの題名には「スレッド: 」を付ける
+- 候補の行は題名と、その下に状況・プロジェクト・経過を並べる。スレッドの題名には「スレッド: 」を付ける。閉じていない会話に結び付いた有効な定期タスクがあるときは、題名の前に時計のアイコン (`NfIcon` の `clock`、13px、muted、読み上げ名「定期タスク <件数> 件」) を出す。スレッドと閉じた会話と、結び付いた有効なタスクが無い会話には出さない (`features/scheduled-tasks.md`「会話の見出しの時計と印」)
 - 会話の候補で Enter を押すと会話を、スレッドの候補では元の会話とそのスレッドを開く
 - 会話の候補で Ctrl+v を押すと左右に、Ctrl+x を押すと上下に分割した新しい分割ウィンドウにその会話を開く (`features/window-manager.md`「既存の会話を新しい分割ウィンドウで開く」)。閉じた会話も同じに開く。スレッドの候補と、選んでいる候補が無いとき (検索していない・読み込み中・検索に失敗した・一致なし・プレビューが 404 で候補から外した後) は何もしない (未確定の文字があるときは先に確定してから判断する)
 - 会話の候補を Ctrl+v / Ctrl+x で開くときは、キーを受けた時点でモーダルを閉じてから開く。同じ会話の画面が既に別の分割ウィンドウに開いていれば、新しい分割は作らず、その分割ウィンドウへフォーカスを移す。操作中の分割ウィンドウに開いていれば、その画面をその会話の画面にする (同じ URL ならモーダルを閉じるだけ)。いずれも Enter で開くときと同じである
@@ -512,8 +512,8 @@ DESIGN.md「API 一覧」のうち、本機能の 5 本を持つ。エラーの�
 
 ```json
 { "results": [
-  { "type": "conversation", "id": "01J...", "projectId": "01J...", "kind": "chat", "title": "予約 API の壁打ち", "closedAt": null, "runState": "idle", "lastActivityAt": 1764090000000 },
-  { "type": "conversation", "id": "01J...", "projectId": "01J...", "kind": "thread", "parentId": "01J...", "title": "在庫が足りないときの応答は?", "closedAt": 1764090000000, "runState": "idle", "lastActivityAt": 1764090000000 }
+  { "type": "conversation", "id": "01J...", "projectId": "01J...", "kind": "chat", "title": "予約 API の壁打ち", "closedAt": null, "runState": "idle", "lastActivityAt": 1764090000000, "scheduleTaskCount": 2 },
+  { "type": "conversation", "id": "01J...", "projectId": "01J...", "kind": "thread", "parentId": "01J...", "title": "在庫が足りないときの応答は?", "closedAt": 1764090000000, "runState": "idle", "lastActivityAt": 1764090000000, "scheduleTaskCount": 0 }
 ], "truncated": false }
 ```
 
@@ -522,6 +522,7 @@ DESIGN.md「API 一覧」のうち、本機能の 5 本を持つ。エラーの�
 - 本文は、`conversation_events` のうち次の記録から探す。`user_message` は `text` を探し、`answer_text`・`resume`・`flow`・`finish_proposal`・`question_rewrite` の由来を除く。`assistant_text` は `parent_tool_use_id` が null のものの `text` を探す。`question` は `questions[].question` と `questions[].options[].label` を探す。`answer` は `answers` の各値の `text` と `choices` を探す。同じ会話の `retracted` が指す `seq` の発言は除く
 - ツールの実行と結果、差分、サブエージェントの発言は本文に含めない
 - 同じ会話に語が何度出ても結果は 1 件と数える
+- `scheduleTaskCount` は、その会話に結び付いた有効な定期タスクの件数である。閉じた会話とスレッドでは 0 にする (`features/scheduled-tasks.md`「会話の見出しの時計と印」)
 - 400 `invalid_input`: 語が空か、200 文字を超える
 
 ## 実装の配置
@@ -547,6 +548,9 @@ DESIGN.md「API 一覧」のうち、本機能の 5 本を持つ。エラーの�
 | `:resume` の会話の候補 → conversations | ユースケース | `src/server/modules/conversation/usecase/list-conversations.ts` | 足す |
 | 会話の検索 (題名と本文の語の照合、取り消した発言とサブエージェントの発言の除外) → conversations, conversation_events | ユースケース | `src/server/modules/conversation/usecase/search.ts` | 足す |
 | 会話の検索の問い合わせ (題名と本文の語の照合、取り消した発言とサブエージェントの発言の除外) → conversations, conversation_events | インフラ (Repository) | `src/server/modules/conversation/adapter/lifecycle-repository.ts` | 足す |
+| 会話の検索の結果に `scheduleTaskCount` を足す (結び付いた有効な定期タスクの件数。閉じた会話とスレッドは 0) → conversations, scheduled_tasks, scheduled_task_involvements | 共有、インフラ (Repository) | `src/shared/lifecycle.ts`、`src/front/lib/lifecycle/api.ts`、`src/server/modules/conversation/adapter/lifecycle-repository.ts` | 足す |
+| 会話を検索の候補の題名の前に時計の印を出す (結び付いた有効な定期タスクがある閉じていない会話だけ) | UI | `src/front/components/conversation/ConversationSearch.tsx` | 足す |
+| 会話を検索の候補の時計の印と `scheduleTaskCount` の単体テストと結合テスト | テスト | `src/front/components/conversation/ConversationSearch.test.tsx`、`src/server/modules/conversation/adapter/lifecycle-http.test.ts` | 足す |
 | git を実行する口 (GitPort) の実物と偽物。閉じる前の確かめは `status`、`rev-list`、`remote` を呼ぶ。`features/runtime.md`「実装の配置」の土台に足す | インフラ | `src/shared/workspace/git-cli.ts`、`src/test/fake-git.ts` | 足す |
 | API ハンドラ | API ハンドラ | `src/server/modules/conversation/adapter/lifecycle-http.ts` | 足す |
 | 閉じる前の確認の遷移 (「状態機械: 閉じる前の確認」)。状態と出来事から次の状態と、送る要求・出すメッセージ・開くモーダルを返す純粋な関数 | ドメイン | `src/front/lib/lifecycle/close-flow.ts` | 作る |
@@ -600,6 +604,12 @@ PC の `/search?q=` の URL と `src/front/lib/lifecycle/workspace.tsx` の検�
 `lifecycle-ui.spec.ts` は候補を名指しして探し、プレビューの表示を待つ。
 スマホの検索 (`src/front/phone/screens/ListScreens.tsx`) は同じ検索 API を使うので本文・質問・回答の一致も並ぶ。
 空の案内文を「会話の題名や本文から探します」に変え、`features/phone.md` の検索の行と空の表示の文も合わせる。
+会話を検索の候補に時計の印を足す。`src/shared/lifecycle.ts` と `src/front/lib/lifecycle/api.ts` の検索の結果に `scheduleTaskCount` を足す。
+`src/server/modules/conversation/adapter/lifecycle-repository.ts` の検索の問い合わせに、有効なタスクのうち `target_conversation_id`・`last_delivery_conversation_id`・`scheduled_task_involvements` のどれかがその会話を指す件数を数える副問い合わせを足す (閉じた会話とスレッドは 0)。
+`src/front/components/conversation/ConversationSearch.tsx` の候補の題名の前に `NfIcon` の `clock` (13px、muted、読み上げ名「定期タスク <件数> 件」) を、結び付いた有効な定期タスクがある閉じていない会話だけに出す。
+`src/server/modules/conversation/adapter/lifecycle-http.test.ts` の検索の応答の完全一致に `scheduleTaskCount` を足し、`src/front/components/conversation/ConversationSearch.test.tsx` に時計の印のテストを足す。
+`features/phone.md` の検索の結果の行にも同じ時計の印を足し、`src/front/phone/screens/ListScreens.tsx` と `src/front/phone/parts.tsx` の `LinkRow` に印の口を足す。
+`docs/design/UI_SKETCH.html` の `pc-search` と `phone-search--schedule` の見本に時計の印を写す。
 結果の行に「プレビュー」ボタンを置き、押すと画面下のシートで履歴を読む。行のタップはこれまでどおり会話を開く。
 検索 API の応答の形は変えない。
 `ConversationApi` に足す履歴の読み込みの口に合わせて、その偽物 (`src/front/lib/conversation/session.test.ts`、`src/front/pages/conversation/ConversationPage.test.tsx`、`src/front/phone/phone.test-support.ts`) を合わせる。

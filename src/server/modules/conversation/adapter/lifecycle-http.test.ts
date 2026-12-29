@@ -668,6 +668,7 @@ it("空白で語を分け、閉じた会話とスレッドを含める", async (
           closedAt,
           runState: "idle",
           lastActivityAt: startedAt + 2,
+          scheduleTaskCount: 0,
         },
         {
           type: "conversation",
@@ -679,6 +680,7 @@ it("空白で語を分け、閉じた会話とスレッドを含める", async (
           closedAt,
           runState: "idle",
           lastActivityAt: startedAt + 1,
+          scheduleTaskCount: 0,
         },
       ],
     },
@@ -845,6 +847,7 @@ it("スレッドの本文の語でも探し、閉じたスレッドも含める"
         closedAt: null,
         runState: "idle",
         lastActivityAt: startedAt + 3,
+        scheduleTaskCount: 0,
       },
       {
         type: "conversation",
@@ -856,9 +859,73 @@ it("スレッドの本文の語でも探し、閉じたスレッドも含める"
         closedAt,
         runState: "idle",
         lastActivityAt: startedAt + 2,
+        scheduleTaskCount: 0,
       },
     ],
   });
+});
+
+it("（US-103）検索の結果に結び付いた有効な定期タスクの scheduleTaskCount を付け、閉じた会話とスレッドは 0 にする", async () => {
+  const f = await fixture();
+  f.addConversation("target", { title: "在庫 対象", lastActivityAt: startedAt + 5 });
+  f.addConversation("delivered", { title: "在庫 配達", lastActivityAt: startedAt + 4 });
+  f.addConversation("involved", { title: "在庫 関与", lastActivityAt: startedAt + 3 });
+  f.addConversation("closed", {
+    title: "在庫 閉じた",
+    closedAt,
+    lastActivityAt: startedAt + 2,
+  });
+  f.addConversation("thread", {
+    title: "在庫 スレッド",
+    parentId: "target",
+    lastActivityAt: startedAt + 1,
+  });
+  const seed = (
+    id: string,
+    values: {
+      status?: string;
+      targetConversationId?: string;
+      lastDeliveryConversationId?: string;
+    } = {},
+  ) =>
+    f.sqlite
+      .prepare(
+        "INSERT INTO scheduled_tasks(id,title,prompt,timing,target_kind,target_conversation_id,last_delivery_conversation_id,status,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,1,100,100)",
+      )
+      .run(
+        id,
+        id,
+        "確認してください。",
+        JSON.stringify({ kind: "daily", time: "09:00" }),
+        "conversation",
+        values.targetConversationId ?? null,
+        values.lastDeliveryConversationId ?? null,
+        values.status ?? "active",
+      );
+  seed("t-target", { targetConversationId: "target" });
+  seed("t-delivered", { lastDeliveryConversationId: "delivered" });
+  seed("t-involved");
+  f.sqlite
+    .prepare("INSERT INTO scheduled_task_involvements(task_id,conversation_id) VALUES(?,?)")
+    .run("t-involved", "involved");
+  seed("t-paused", { targetConversationId: "target", status: "paused" });
+  seed("t-ended", { targetConversationId: "target", status: "ended" });
+  seed("t-closed", { targetConversationId: "closed" });
+  seed("t-thread", { targetConversationId: "thread" });
+
+  const response = await f.request("GET", "/search?" + new URLSearchParams({ q: "在庫" }));
+
+  expect(
+    lifecycleSearchResponseSchema
+      .parse(response.body)
+      .results.map(({ id, scheduleTaskCount }) => [id, scheduleTaskCount]),
+  ).toEqual([
+    ["target", 1],
+    ["delivered", 1],
+    ["involved", 1],
+    ["closed", 0],
+    ["thread", 0],
+  ]);
 });
 
 it("会話を新しい順に100件を返し、101件目だけを打ち切る", async () => {

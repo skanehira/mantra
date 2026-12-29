@@ -8,6 +8,8 @@ import {
   conversations,
   projects,
   questions,
+  scheduledTaskInvolvements,
+  scheduledTasks,
   settings,
 } from "../../../../shared/db/schema";
 import { boardOf, emptyBoard, expectedCard, inboxFixture } from "../test-support";
@@ -1235,5 +1237,102 @@ describe("会話のステータスを手動で変える API と一覧", () => {
     expect(saved("c")).toEqual({ stage: null, manual: 0, changedAt: null });
     expect(events("c")).toEqual([]);
     expect(f.changed).toEqual([]);
+  });
+
+  it("（US-103）左のツリーの要対応とプロジェクトの下の会話に、結び付いた有効な定期タスクの scheduleTasks と scheduleTaskCount を返す", async () => {
+    f.conversation("urgent");
+    f.conversation("work", { runState: "working" });
+    f.conversation("closed", { closedAt: 30 });
+    f.conversation("thread", { kind: "thread", parentConversationId: "urgent" });
+    const seed = (id: string, values: Partial<typeof scheduledTasks.$inferInsert> = {}) =>
+      f.db
+        .insert(scheduledTasks)
+        .values({
+          id,
+          title: id,
+          prompt: "確認してください。",
+          timing: { kind: "daily", time: "09:00" },
+          targetKind: "conversation",
+          status: "active",
+          revision: 1,
+          createdAt: 100,
+          updatedAt: 100,
+          ...values,
+        })
+        .run();
+    seed("t-urgent-late", { targetConversationId: "urgent", nextRunAt: 3000 });
+    seed("t-urgent-early", { targetConversationId: "urgent", nextRunAt: 2000 });
+    seed("t-urgent-delivered", {
+      targetKind: "new",
+      targetConversationId: null,
+      lastDeliveryConversationId: "urgent",
+      nextRunAt: 1000,
+    });
+    seed("t-urgent-paused", {
+      targetConversationId: "urgent",
+      status: "paused",
+      nextRunAt: null,
+    });
+    seed("t-urgent-ended", { targetConversationId: "urgent", status: "ended", nextRunAt: null });
+    seed("t-work-involved", {
+      targetKind: "new",
+      targetConversationId: null,
+      nextRunAt: 4000,
+    });
+    f.db
+      .insert(scheduledTaskInvolvements)
+      .values({ taskId: "t-work-involved", conversationId: "work" })
+      .run();
+    seed("t-work-target", { targetConversationId: "work", nextRunAt: 5000 });
+    seed("t-work-delivered", {
+      targetKind: "new",
+      targetConversationId: null,
+      lastDeliveryConversationId: "work",
+      nextRunAt: 6000,
+    });
+    seed("t-closed", { targetConversationId: "closed", nextRunAt: 100 });
+    seed("t-thread", { targetConversationId: "thread", nextRunAt: 100 });
+
+    const tree = projectsResponseSchema.parse(await (await f.request("/api/projects")).json());
+
+    const summary = (id: string, nextRunAt: number) => ({
+      id,
+      title: id,
+      frequency: "毎日 09:00",
+      nextRunAt,
+    });
+    const urgentTasks = [summary("t-urgent-delivered", 1000), summary("t-urgent-early", 2000)];
+    const workTasks = [summary("t-work-involved", 4000), summary("t-work-target", 5000)];
+    expect(tree.urgent).toEqual([
+      {
+        key: "conversation:urgent",
+        id: "urgent",
+        project: { id: "p", name: "project-p" },
+        title: "urgent",
+        sign: "instruction",
+        unread: false,
+        lastActivityAt: 100,
+        scheduleTasks: urgentTasks,
+        scheduleTaskCount: 3,
+      },
+    ]);
+    expect(tree.projects[0]!.conversations).toEqual([
+      {
+        id: "urgent",
+        title: "urgent",
+        sign: "instruction",
+        unread: false,
+        scheduleTasks: urgentTasks,
+        scheduleTaskCount: 3,
+      },
+      {
+        id: "work",
+        title: "work",
+        sign: "working",
+        unread: false,
+        scheduleTasks: workTasks,
+        scheduleTaskCount: 3,
+      },
+    ]);
   });
 });

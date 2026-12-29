@@ -310,14 +310,26 @@ const treeIcons = {
   会話: { name: "comment", size: 15 },
 } as const satisfies Record<string, { name: NfIconName; size: number }>;
 
-function Icon({ name }: { name: keyof typeof treeIcons }) {
-  const icon = treeIcons[name];
-  if (name === "会話")
+function Icon({
+  name,
+  scheduleTaskCount = 0,
+}: {
+  name: keyof typeof treeIcons;
+  scheduleTaskCount?: number;
+}) {
+  if (name === "会話") {
+    const clock = scheduleTaskCount > 0;
     return (
-      <span role="img" aria-label="会話" className="inline-block shrink-0 align-[-2px]">
-        <NfIcon name={icon.name} size={icon.size} />
+      <span
+        role="img"
+        aria-label={clock ? `定期タスク ${scheduleTaskCount} 件` : "会話"}
+        className="inline-block shrink-0 align-[-2px]"
+      >
+        <NfIcon name={clock ? "clock" : "comment"} size={15} />
       </span>
     );
+  }
+  const icon = treeIcons[name];
   return (
     <span className="inline-block shrink-0 align-[-2px]">
       <NfIcon name={icon.name} size={icon.size} />
@@ -751,7 +763,12 @@ export function Tree({
   const entry = (
     id: string,
     title: string,
-    item: { id: string; sign: TreeConversationSign; unread: boolean },
+    item: {
+      id: string;
+      sign: TreeConversationSign;
+      unread: boolean;
+      scheduleTaskCount?: number;
+    },
     urgent?: ProjectsResponse["urgent"][number],
   ) => {
     const url = "/conversations/" + encodeURIComponent(item.id);
@@ -776,7 +793,7 @@ export function Tree({
         </span>
         <span className="min-w-0 flex-1">
           <span className={"flex min-w-0 items-center gap-1" + (mark.accent ? " text-accent" : "")}>
-            <Icon name="会話" />{" "}
+            <Icon name="会話" scheduleTaskCount={item.scheduleTaskCount} />{" "}
             <span data-clip="" className={"min-w-0 truncate" + (mark.accent ? " text-accent" : "")}>
               {highlighted(title, term)}
             </span>

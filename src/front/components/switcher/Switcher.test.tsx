@@ -415,6 +415,46 @@ it("（US-002）切り替えの窓の種類のアイコンは Nerd Font のグ�
   });
 });
 
+it("（US-103）切り替えの窓の会話の候補で、結び付いた有効な定期タスクがあるときだけ吹き出しの代わりに時計のアイコンと件数の読み上げ名を出す", async () => {
+  const scheduled: SwitcherResponse = {
+    ...response,
+    conversations: [
+      {
+        ...response.conversations[0]!,
+        id: "scheduled",
+        title: "定期タスクの会話",
+        scheduleTaskCount: 2,
+      },
+      {
+        ...response.conversations[0]!,
+        id: "plain",
+        title: "ふつうの会話",
+        scheduleTaskCount: 0,
+      },
+    ],
+  };
+  const { dialog } = await openSwitcher(async () => scheduled);
+  await within(dialog).findAllByRole("option");
+  const rowOf = (title: string) =>
+    within(dialog)
+      .getAllByRole("option")
+      .find((row) => row.textContent?.includes(title))!;
+  const iconOf = (row: HTMLElement, name: string) => {
+    const icon = within(row).getByRole("img", { name });
+    const glyph = icon.querySelector<HTMLElement>(".nf")!;
+    return { glyph: glyph.textContent, size: glyph.style.fontSize };
+  };
+  expect({
+    scheduled: iconOf(rowOf("定期タスクの会話"), "定期タスク 2 件"),
+    plain: iconOf(rowOf("ふつうの会話"), "会話"),
+    scheduledComment: within(rowOf("定期タスクの会話")).queryByRole("img", { name: "会話" }),
+  }).toEqual({
+    scheduled: { glyph: "", size: "16px" },
+    plain: { glyph: "", size: "16px" },
+    scheduledComment: null,
+  });
+});
+
 it("動きを減らす設定のときは作業中の記号を ✻ で止めて予定を残さず、窓を開いたまま設定が変わると追随する", async () => {
   const timers = manualTimers();
   const motion = manualMotion(true);

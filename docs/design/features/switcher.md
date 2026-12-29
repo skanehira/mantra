@@ -120,7 +120,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (読み込みが終�
 
 | 列 | ワークスペース | プロジェクト | 会話 |
 | --- | --- | --- | --- |
-| 種類 | `NfIcon` の `layers` | プロジェクトの色の四角 | `NfIcon` の `comment` |
+| 種類 | `NfIcon` の `layers` | プロジェクトの色の四角 | `NfIcon` の `comment` (結び付いた有効な定期タスクがある会話は `clock`) |
 | 状態の記号 | なし | なし | 判断待ちは `?`、指示待ちは `›`、作業中は回る印 (`✻` で止める。下の決まり)、待ちは `○`、マージ承認待ちは PR のアイコン (`NfIcon` の `git_pull_request`) |
 | 題名 | 名前 | 名前 | 題名。空なら「(題名なし)」 |
 | 印 | 表示先なら「表示中」 | いずれかの分割ウィンドウで開いていれば「表示中」 | 未読なら太字と accent の点。開いていれば「表示中」 |
@@ -129,6 +129,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (読み込みが終�
 
 - 記号の色と件数の書き方は、左のツリーと同じにする (features/inbox.md「項目の表示」)。0 件の種類は省く
 - 種類のアイコンとマージ承認待ちの記号は Nerd Font のグリフで描く (`features/buffer-ui.md`「画面のアイコン」)。会話の種類は `comment`、マージ承認待ちは `git_pull_request`、ワークスペース (「すべてのワークスペース」の行を含む) は `layers` とし、プロジェクトは色の四角のままとする
+- 会話の行で、閉じていない会話に結び付いた有効な定期タスクがあるとき、種類のアイコンを `clock` (16px、muted) に替え、読み上げ名を「定期タスク <件数> 件」にする。結び付いた有効なタスクが無い会話は `comment` と読み上げ名「会話」のままである (`features/scheduled-tasks.md`「会話の見出しの時計と印」)
 - 会話の行の作業中の記号は、左のツリーの会話の行や一覧のカードと同じ字を同じ順と速さで回す (features/inbox.md「カードの中身」)。動きを減らす設定 (`prefers-reduced-motion`) のときは `✻` で止める。画面がサーバーとつながらないときも、左のツリーと一覧のカードと同じく回る
 - ワークスペースとプロジェクトの行の件数の記号は回さない。左のツリーのプロジェクトの見出しの件数も回さない
 - 会話の行の状態の記号には `role="img"` と `aria-label` (「判断待ち」「指示待ち」「作業中」「待ち」「マージ承認待ち」) を付け、回る印と PR のアイコンのグリフそのものは読み上げない。ワークスペース・プロジェクトの行には付けない
@@ -267,8 +268,8 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (読み込みが終�
     { "id": "01JC…", "name": "shop-api", "workspaceId": "01JA…", "colorIndex": 0, "counts": { "decision": 3, "instruction": 1, "working": 2 }, "conversationCount": 7 }
   ],
   "conversations": [
-    { "id": "01JE…", "projectId": "01JC…", "title": "予約 API の壁打ち", "sign": "decision", "unread": true, "status": "質問 2 件: 期限切れの戻し方", "lastActivityAt": 1764140000000, "worktreeName": "try-cache", "agent": "claude" },
-    { "id": "01JF…", "projectId": "01JC…", "title": "予約の空き枠を実装する", "sign": "merge_approval", "unread": false, "status": "", "lastActivityAt": 1764140000000, "worktreeName": "reserve-api", "agent": "claude" }
+    { "id": "01JE…", "projectId": "01JC…", "title": "予約 API の壁打ち", "sign": "decision", "unread": true, "status": "質問 2 件: 期限切れの戻し方", "lastActivityAt": 1764140000000, "worktreeName": "try-cache", "agent": "claude", "scheduleTaskCount": 2 },
+    { "id": "01JF…", "projectId": "01JC…", "title": "予約の空き枠を実装する", "sign": "merge_approval", "unread": false, "status": "", "lastActivityAt": 1764140000000, "worktreeName": "reserve-api", "agent": "claude", "scheduleTaskCount": 0 }
   ]
 }
 ```
@@ -279,6 +280,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (読み込みが終�
 - `unread`・`status`・`lastActivityAt` は、一覧のカードと同じ決め方にする (features/inbox.md「GET /api/inbox」)。`status` はカードの 2 行目の文で、空のカードでは空にする。マージ承認のカラムに記号が待ちで出る会話の `unread` は `false` になる。その会話の `status` は、`merge.state` が `queued` なら「マージ待ち (<位置>番目)」、`prMerge.state` が `creating` なら「PR を作っています…」、それ以外は空になる
 - `sign` は左のツリーの会話の行の記号 (`GET /api/projects` の `conversations[].sign`) と同じ値と決め方で、マージ承認のカラムに待ちの記号で置かれる会話は `merge_approval`、PR の工程で CI やレビューを待つ会話は `waiting` になる (features/inbox.md「会話の行の記号」)
 - `worktreeName` は会話の作業場所が worktree ならその名前、プロジェクトのディレクトリなら `null` である。`agent` は `conversations.agent` の値である
+- `scheduleTaskCount` は、その会話に結び付いた有効な定期タスクの件数である。閉じた会話では 0 にする (`features/scheduled-tasks.md`「会話の見出しの時計と印」)
 - 並べ替えは画面が行うので、`conversations` の順は決めない
 - 失敗は DESIGN.md「エラー応答」の共通のエラーとする
 
@@ -301,6 +303,9 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (読み込みが終�
 | 最近開いた記録の読み書き | UI | `src/front/lib/switcher/recent.ts` | 作る |
 | 窓の描画、キー、`switcher.open` の登録 | UI | `src/front/components/switcher/Switcher.tsx` | 作る |
 | 候補の行の種類のアイコンを `NfIcon` の `comment` / `layers` にする | UI | `src/front/components/switcher/Switcher.tsx` | 足す |
+| 候補の会話に `scheduleTaskCount` を足し、結び付いた有効な定期タスクがある会話の種類のアイコンを `clock` と読み上げ名「定期タスク <件数> 件」にする | 共有、ユースケース、UI | `src/shared/inbox/schema.ts`、`src/server/modules/inbox/usecase/build-switcher.ts`、`src/front/components/switcher/Switcher.tsx` | 足す |
+| 切り替えの窓を開いているあいだに `app` の `schedule_changed` を受けても候補を読み直す | UI | `src/front/desktop.tsx` | 足す |
+| 候補の会話の `scheduleTaskCount` と時計の印の単体テストと結合テスト | テスト | `src/front/components/switcher/Switcher.test.tsx`、`src/server/modules/inbox/adapter/switcher.integration.test.ts` | 足す |
 | 会話の行の作業中の記号を回す (動きの設定と時計の予定を受け取り、件数の記号は回さない) | UI | `src/front/components/switcher/Switcher.tsx` | 足す |
 | 会話の行の状態の記号と語に待ち (`○`・「待ち」) を足す | UI | `src/front/components/switcher/Switcher.tsx` | 足す |
 | 会話の行のマージ承認待ちの記号に PR のアイコン (`NfIcon` の `git_pull_request`) と、状態の語・読み上げの名前「マージ承認待ち」を出す (`signs` と `Sign` の型も `TreeConversationSign` にする) | UI | `src/front/components/switcher/Switcher.tsx` | 足す |
@@ -328,8 +333,8 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (読み込みが終�
 2. **上限・境界値**: 候補の件数は打ち切らず、窓の中をスクロールする。最近開いた記録は 200 件まで (「最近開いた記録」)。検索語の長さは制限しない
 3. **エラー時に利用者へ見えるもの**: 読み込みの失敗は状態機械の表で決めた。開くときの失敗は「候補を開く」のメッセージに従う。アイコンのフォントを読めないときは PR のアイコンだけが豆腐になるが、状態の語「マージ承認待ち」で意味が分かる (`features/buffer-ui.md`「特性と検証」)。Windows と Linux の Chrome では Shift+Ctrl+i を開発者ツールが先に受け取るため、Shift+Tab を使う
 4. **並行操作・二重実行**: 切り替えの窓: 状態機械の表で決めた。Enter と `Ctrl+v` / `Ctrl+x` を押し続けても開く操作は 1 回にする。開く操作の後は窓を閉じるので、2 つ目の候補を開けない
-5. **再表示時の整合**: 切り替えの窓: 状態機械の表で決めた。開くたびに候補を読み直し、配信の `inbox` の `changed` を受けたら読み直す
-6. **表示の寿命**: 「候補を更新できませんでした」は次の読み込みが成功すると消える。「表示中」の印は窓を開いた時点の分割ウィンドウで決め、窓を開いたまま変えない。開くときのエラーのメッセージは、メッセージの決まりで次のキーで消える (features/notices.md)。会話の行の作業中の記号は、窓を開いているあいだ回り続け、窓を閉じると回るのをやめる。マージ承認待ちの記号は候補の応答から決まり、窓を開いたまま配信で読み直すと、会話の工程が変わったときにほかの記号に替わる
+5. **再表示時の整合**: 切り替えの窓: 状態機械の表で決めた。開くたびに候補を読み直し、配信の `inbox` の `changed` と `app` の `schedule_changed` を受けたら読み直す
+6. **表示の寿命**: 「候補を更新できませんでした」は次の読み込みが成功すると消える。「表示中」の印は窓を開いた時点の分割ウィンドウで決め、窓を開いたまま変えない。開くときのエラーのメッセージは、メッセージの決まりで次のキーで消える (features/notices.md)。会話の行の作業中の記号は、窓を開いているあいだ回り続け、窓を閉じると回るのをやめる。マージ承認待ちの記号は候補の応答から決まり、窓を開いたまま配信で読み直すと、会話の工程が変わったときにほかの記号に替わる。時計の印も候補の応答の `scheduleTaskCount` から決まり、窓を開いたまま配信で読み直すと、結び付いた有効なタスクが増減したときに印が付く・消える
 7. **送る前のデータ**: 検索語と種類は窓を閉じると捨てる。窓を開いても閉じても、操作中の分割ウィンドウの書きかけの入力とストックは変えない。表示先を切り替えたときの書きかけは features/workspaces.md「画面の切り替えと復元」の 3 に従う
 8. **状態の移り変わり**: 切り替えの窓: 状態機械の表で決めた
 9. **自動で進むこと**: 切り替えの窓: 状態機械の表で決めた。読み込みに失敗した後は、時間の経過では読み直さない。配信を受けたときだけ読み直す
@@ -343,6 +348,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (読み込みが終�
     - ほかの設計書: `docs/design/features/inbox.md`「会話の行の記号」から、切り替えの窓は待ちの記号を出さないとする記述を外し、切り替えの窓も同じ決め方で PR のアイコンを出すと書く。`docs/design/features/buffer-ui.md`「画面のアイコン」の `git_pull_request` の使う場所と「特性と検証」の検証に切り替えの窓のマージ承認待ちの行を足す。`docs/design/USECASES.md` の US-090 の待ちの会話の受け入れ基準を PR の待ちに直し、マージ承認待ちの記号の受け入れ基準を足す
     - スケッチ: `docs/design/UI_SKETCH.html` の切り替えの窓 (`SwitchFinder`) の見本のマージ承認待ちの会話の行を `sign: "pr"` にし、`SW_SIGN` に `pr` を足して `git_pull_request` のグリフを出す。PR の待ちの会話の行 (`sign: "idle"`、語「待ち」) も見本に残す
     - 旧い版のタブ: 更新後に `sign: merge_approval` を含む `GET /api/switcher` を `switcherResponseSchema` で読めないので、再読み込みするまで切り替えの窓が「候補を取得できませんでした」になる。更新の通知と再読み込みで直る。データの移行は要らない
+    - 会話の候補に時計の印を足す。`src/shared/inbox/schema.ts` の `switcherResponseSchema.conversations` に `scheduleTaskCount` を足し、`src/server/modules/inbox/usecase/build-switcher.ts` で左のツリーの会話の行と同じく閉じていない会話の `scheduleTaskCount` を写す。`src/front/components/switcher/Switcher.tsx` の `KindIcon` を、`scheduleTaskCount` が 1 以上なら `clock` と読み上げ名「定期タスク <件数> 件」にする。`src/server/modules/inbox/adapter/switcher.integration.test.ts` の会話の完全一致の期待値に `scheduleTaskCount: 0` を足し、`src/front/components/switcher/Switcher.test.tsx` の `aria-label="会話"` を確かめるテストは結び付いた有効な定期タスクが無い会話で確かめる形のままにし、時計の印のテストを足す。`docs/design/UI_SKETCH.html` の切り替えの窓の見本に時計の印を写す
 
 ## テスト方針
 

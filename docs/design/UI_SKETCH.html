@@ -4306,7 +4306,7 @@ const SW_ROWS = [
   { kind: "会話", title: "空き枠の表示を速くする", space: "仕事", project: "booking-web", sign: "idle", state: "待ち", ago: "3分前", detail: ["PR #131 · CI の実行中", "worktree: faster-slots", "Claude Code"] },
   { kind: "ワークスペース", title: "個人開発", counts: "›1", detail: ["notes-cli"] },
   { kind: "プロジェクト", title: "booking-web", space: "仕事", counts: "?1 ✻4", detail: ["会話 2 件"] },
-  { kind: "会話", title: "エラー処理の調査", space: "仕事", project: "shop-api", sign: "ask", state: "指示待ち", ago: "2時間前", detail: ["原因は再試行の上限でした", "プロジェクトのディレクトリ", "Claude Code"] },
+  { kind: "会話", title: "エラー処理の調査", space: "仕事", project: "shop-api", sign: "ask", state: "指示待ち", ago: "2時間前", schedule: 2, detail: ["原因は再試行の上限でした", "プロジェクトのディレクトリ", "Claude Code"] },
   { kind: "プロジェクト", title: "rust-book-notes", space: "Rust 読書会", counts: "›1", detail: ["会話 1 件"] },
   { kind: "会話", title: "予約の空き枠の壁打ち", space: "Rust 読書会", project: "rust-book-notes", sign: "ask", state: "指示待ち", ago: "3日前", detail: ["空き枠の持ち方を 2 案出しました", "プロジェクトのディレクトリ", "Claude Code"] },
   { kind: "ワークスペース", title: "Rust 読書会", counts: "›1", detail: ["rust-book-notes"] },
@@ -4332,7 +4332,9 @@ function SwTitle({ title, marks }) {
 }
 function SwKind({ row }) {
   const box = "inline-flex h-5 w-5 shrink-0 items-center justify-center";
-  if (row.kind === "会話") return <span aria-label="会話" className={`${box} text-muted`}><span aria-hidden="true" className="nf" style={{fontSize:16}}>{""}</span></span>;
+  if (row.kind === "会話") return row.schedule
+    ? <span role="img" aria-label={`定期タスク ${row.schedule} 件`} data-sketch-change="schedule:切り替えの窓の会話の時計" className={`${box} text-muted`}><span aria-hidden="true" className="nf" style={{fontSize:16}}>{""}</span></span>
+    : <span aria-label="会話" className={`${box} text-muted`}><span aria-hidden="true" className="nf" style={{fontSize:16}}>{""}</span></span>;
   if (row.kind === "プロジェクト") return <span aria-label="プロジェクト" className={box}><span className="h-2.5 w-2.5 rounded-[2px]" style={{ background: SW_PCOLOR[row.title] }} /></span>;
   return <span aria-label="ワークスペース" className={`${box} text-muted`}><span aria-hidden="true" className="nf" style={{fontSize:16}}>{""}</span></span>;
 }
@@ -4654,6 +4656,7 @@ function SearchPicker({ state, setState, onClose, onOpen }) {
   const rows = [
     { title: "予約 API の壁打ち", meta: "判断待ち · shop-api · 5分前", go: { s: "conv", project: "shop-api", conv: 0 } },
     { title: "スレッド: 在庫が足りないときの応答は?", meta: "指示待ち · shop-api · 2分前", go: { s: "conv", project: "shop-api", conv: 0, thread: "t1" } },
+    { title: "エラー処理の調査", meta: "指示待ち · shop-api · 2時間前", schedule: 2, go: { s: "conv", project: "shop-api", conv: 1 } },
   ].filter((row) => !query || row.title.includes(query) || query === "在庫");
   const selected = rows[Math.min(picked, Math.max(rows.length - 1, 0))];
   const preview = useRef(null);
@@ -4694,7 +4697,10 @@ function SearchPicker({ state, setState, onClose, onOpen }) {
                 <div key={row.title} role="option" aria-selected={index === picked}
                   onMouseDown={(event) => event.preventDefault()} onClick={() => setState({ ...state, picked: index })}
                   className={`cursor-pointer rounded-md px-2.5 py-1.5 text-[13px] ${index === picked ? "bg-sel" : "hover:bg-raised"}`}>
-                  <p className="break-words font-medium">{row.title.split("在庫").map((part, i, arr) => <span key={i}>{part}{i < arr.length - 1 && <mark className="bg-[color-mix(in_srgb,var(--accent)_25%,transparent)] text-inherit">在庫</mark>}</span>)}</p>
+                  <p className="flex items-start gap-1.5 break-words font-medium">
+                    {row.schedule ? <span role="img" aria-label={`定期タスク ${row.schedule} 件`} data-sketch-change="schedule:会話を検索の候補の時計" className="nf shrink-0 text-muted" style={{fontSize:13}}>{""}</span> : null}
+                    <span className="min-w-0">{row.title.split("在庫").map((part, i, arr) => <span key={i}>{part}{i < arr.length - 1 && <mark className="bg-[color-mix(in_srgb,var(--accent)_25%,transparent)] text-inherit">在庫</mark>}</span>)}</span>
+                  </p>
                   <p className="text-[12px] text-muted">{row.meta}</p>
                 </div>
               ))}
@@ -5197,15 +5203,16 @@ function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf
     const key=goKey(l.go), pid=l.go.project;
     const c=urgent?urgentCards.find(c=>goKey(c.go)===key):stateOf[key];
     const tone=c?.tone||"idle", mergeApproval=!urgent&&!l.term&&c?.col==="マージ承認"&&tone==="idle";
+    const scheduled=l.go.s==="conv"&&title(l)==="エラー処理の調査";
     const sign=l.term?"$":tone==="doing"?<Spin/>:mergeApproval?<span className="nf" style={{fontSize:12}}>{""}</span>:TREE_SIGN[tone];
     const openRow=isNow(l), focusedRow=isFocused(l);
-    const spoken=[l.t.trim(),urgent?pid:"",l.term?"":mergeApproval?"マージ承認待ち":TREE_WORD[tone],c?.unread?"未読":"",inSplit&&openRow&&!focusedRow?"別の分割ウィンドウで開いています":""].filter(Boolean).join("、");
+    const spoken=[l.t.trim(),urgent?pid:"",l.term?"":mergeApproval?"マージ承認待ち":TREE_WORD[tone],scheduled?"定期タスク 2 件":"",c?.unread?"未読":"",inSplit&&openRow&&!focusedRow?"別の分割ウィンドウで開いています":""].filter(Boolean).join("、");
     const id=(urgent?"urgent-":"proj-")+key;
     const extra=[]; if (openRow) extra.push("sn-open"); if (focusedRow && inSplit) extra.push("sn-focus-text");
     const change = focusedRow && inSplit ? "window-tree-focus:操作中の分割ウィンドウの会話" : urgent ? "inbox-order:" : undefined;
     return <button key={id} data-key={id} data-line={n>=0?n:undefined} aria-current={focusedRow?"page":undefined} data-parent={urgent?"urgent":"project-"+pid} className={[(urgent?"sn-alert":"sn-entry"),...(c?.unread?["sn-unread"]:[]),...extra].join(" ")} aria-label={spoken} {...(change ? { "data-sketch-change": change } : {})} onClick={()=>{nth.current=n;act("enter")}}>
       <span className={(urgent?"sn-id":l.term?"sn-term":"sn-sign")+" tr-"+tone}>{sign}</span>
-      <span className="sn-label">{l.go.s==="conv"&&<NavGlyph name="chat" size={14}/>}<span className="sn-clip" {...(title(l) === LONG_CONV ? { "data-sketch-change": "tree-truncation:1 行に省略" } : {})}>{title(l)}</span></span>
+      <span className="sn-label">{l.go.s==="conv"&&<span role="img" aria-label={scheduled?"定期タスク 2 件":"会話"} {...(scheduled ? { "data-sketch-change": "schedule:左のツリーの会話の時計" } : {})}><NavGlyph name={scheduled?"clock":"chat"} size={15}/></span>}<span className="sn-clip" {...(title(l) === LONG_CONV ? { "data-sketch-change": "tree-truncation:1 行に省略" } : {})}>{title(l)}</span></span>
       {urgent&&<span className="sn-meta">{square(pid)}<span className="sn-clip">{pid}</span><span className="sn-time">{c?.ago}</span></span>}
     </button>;
   }
@@ -7132,11 +7139,12 @@ function Phone() {
   };
   const SearchRow = ({ x }) => {
     const unread = x.unread && !seen.has(goKey(x.go));
+    const scheduled = x.title === "エラー処理の調査";
     return (
       <button onClick={() => openRow(x)} className="w-full min-h-[48px] text-left flex items-start gap-2 pl-2 pr-4 py-1.5 border-b border-line active:bg-raised">
         <span className={`mt-2 w-2 h-2 rounded-full shrink-0 ${unread ? "bg-accent" : "bg-transparent"}`} aria-label={unread ? "未読" : undefined} />
         <span className="flex-1 min-w-0">
-          <span className="flex items-baseline gap-2"><span className={`flex-1 truncate text-[14px] ${unread ? "font-bold" : "font-medium"}`}>{x.title}</span><span className="text-[12px] text-muted shrink-0">{x.ago}</span></span>
+          <span className="flex items-baseline gap-2"><span className={`flex-1 truncate text-[14px] ${unread ? "font-bold" : "font-medium"}`}>{x.title}</span>{scheduled && <span role="img" aria-label="定期タスク 2 件" data-sketch-change="schedule:スマホの検索の結果の時計" className="nf shrink-0 text-muted" style={{fontSize:13}}>{""}</span>}<span className="text-[12px] text-muted shrink-0">{x.ago}</span></span>
           <span className="flex items-baseline gap-2 text-[13px]"><span className={`truncate ${x.sect === "判断待ち" ? "text-wait" : "text-muted"}`}>{x.why}</span><span className="text-[12px] text-muted font-mono shrink-0 ml-auto">{x.project}</span></span>
         </span>
       </button>
@@ -8055,8 +8063,8 @@ const SCREENS = [
     "phone-chat--threads-error / phone-chat--band-empty。" +
     "終了したスレッドだけのときは帯が出ないのは phone-chat--band-all-closed", "US-029, 081"],
   ["スマホ", "改善案", "下のタブの「改善案」から開く改善案の画面。一覧の上の「改善案 n 件」の帯からも開ける。改善案が 0 件でも開け、改善案ごとに題・状態・直す先・AI の説明を出し、改善案ごとに却下する・採用するを選び、変更の背景を改善案の見出しの下に出す。ファイルごとに開閉する変更の単位の差分とコメントを並べ、コメントはシートで書く。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
-  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は pc-schedule-task--run-waiting、再開できないときの状態は pc-schedule-task--resume-disabled に示す。新しい会話に届けるタスクでは、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)", "US-103, UC-019"],
-  ["スマホ", "定期タスク", "下のタブの「定期タスク」から開く一覧と、詳細 (ルールと記録)・新規の画面、会話の上の帯の時計から開くシート。削除は確認を挟まずにすぐ実行する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は phone-schedule-task--run-waiting、再開できないときの状態は phone-schedule-task--resume-disabled に示す。新しい会話に届けるタスクでは、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる (phone-schedule-new--explicit、phone-schedule-new--key-missing、phone-schedule-new--codex、phone-schedule-task--new-conversation、phone-schedule-task--new-conversation-explicit、phone-schedule-task--ai-changed)", "US-103, UC-019"],
+  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。左のツリー・切り替えの窓・会話を検索の会話の行にも時計の印を示す (pc-home--tree-expanded、pc-conv--switch、pc-search)。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は pc-schedule-task--run-waiting、再開できないときの状態は pc-schedule-task--resume-disabled に示す。新しい会話に届けるタスクでは、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)", "US-103, UC-019"],
+  ["スマホ", "定期タスク", "下のタブの「定期タスク」から開く一覧と、詳細 (ルールと記録)・新規の画面、会話の上の帯の時計から開くシート。スマホの検索の結果の行にも時計の印を示す (phone-search--schedule)。削除は確認を挟まずにすぐ実行する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は phone-schedule-task--run-waiting、再開できないときの状態は phone-schedule-task--resume-disabled に示す。新しい会話に届けるタスクでは、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる (phone-schedule-new--explicit、phone-schedule-new--key-missing、phone-schedule-new--codex、phone-schedule-task--new-conversation、phone-schedule-task--new-conversation-explicit、phone-schedule-task--ai-changed)", "US-103, UC-019"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
 const FLOWS = [
@@ -8727,6 +8735,7 @@ const SKETCH_VIEWS = {
   "phone-projects": phone([{ p: "projects" }]),
   "phone-project": phone([{ p: "projects" }, { p: "project", id: "shop-api" }]),
   "phone-search": phone([{ p: "search" }]),
+  "phone-search--schedule": phone([{ p: "search" }], { once: { "phone.q": "エラー処理" } }),
   "phone-search--preview": phone([{ p: "search" }], { once: { "phone.q": "在庫", "phone.searchPreview": "sheet" } }),
   "phone-chat": phone([{ p: "chat", x: LIST[1] }]),
   "phone-chat--question": phone([{ p: "chat", x: { ...LIST[1], questionDemo: true } }]),

@@ -610,6 +610,80 @@ it("検索の語が空なら「会話の題名や本文から探します」を�
   expect(screen.getByText("会話の題名や本文から探します")).toBeVisible();
 });
 
+it("（US-103）スマホの検索の結果の行で、閉じていない会話に結び付いた有効な定期タスクがあるときだけ題名の行の右 (経過の左) に時計を出す", async () => {
+  const navigation = createMemoryNavigation("/search?q=在庫");
+  const base = {
+    type: "conversation" as const,
+    projectId: "p",
+    kind: "chat" as const,
+    runState: "idle" as const,
+    closedAt: null,
+    lastActivityAt: 60000,
+  };
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <SearchScreen
+          query="在庫"
+          search={async () => ({
+            results: [
+              { ...base, id: "open", title: "在庫 開いた会話", scheduleTaskCount: 2 },
+              { ...base, id: "one", title: "在庫 1 件の会話", scheduleTaskCount: 1 },
+              { ...base, id: "plain", title: "在庫 印の無い会話", scheduleTaskCount: 0 },
+              {
+                ...base,
+                id: "closed",
+                title: "在庫 閉じた会話",
+                closedAt: 100,
+                scheduleTaskCount: 2,
+              },
+              {
+                ...base,
+                id: "thread",
+                kind: "thread",
+                parentId: "open",
+                title: "在庫 スレッドの会話",
+                scheduleTaskCount: 2,
+              },
+            ],
+          })}
+          preview={searchPreview("open")}
+          inbox={inboxFixture().store}
+          navigation={navigation}
+          now={() => 120000}
+        />
+      </SWRConfig>,
+    );
+  });
+  const mark = (title: string, count = 2) => {
+    const link = screen.getByRole("link", { name: new RegExp(title) });
+    const icon = within(link).queryByRole("img", { name: `定期タスク ${count} 件` });
+    if (!icon) return null;
+    const titleLine = link.firstElementChild!;
+    const glyph = icon.querySelector<HTMLElement>(".nf")!;
+    return {
+      glyph: glyph.textContent,
+      size: glyph.style.fontSize,
+      children: [...titleLine.children].map((child) =>
+        child === icon ? "mark" : child.textContent,
+      ),
+    };
+  };
+  expect({
+    open: mark("在庫 開いた会話"),
+    one: mark("在庫 1 件の会話", 1),
+    plain: mark("在庫 印の無い会話"),
+    closed: mark("在庫 閉じた会話"),
+    thread: mark("在庫 スレッドの会話"),
+  }).toEqual({
+    open: { glyph: "", size: "13px", children: ["在庫 開いた会話", "mark", "1分前"] },
+    one: { glyph: "", size: "13px", children: ["在庫 1 件の会話", "mark", "1分前"] },
+    plain: null,
+    closed: null,
+    thread: null,
+  });
+});
+
 const searchResults = [
   {
     type: "conversation" as const,

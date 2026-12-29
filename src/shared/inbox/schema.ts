@@ -106,6 +106,8 @@ export const projectsResponseSchema = z.strictObject({
       title: z.string(),
       ...treeItem,
       lastActivityAt: z.number(),
+      scheduleTasks: z.array(scheduleTaskSummarySchema).optional(),
+      scheduleTaskCount: z.number().optional(),
     }),
   ),
   projects: z.array(
@@ -171,6 +173,7 @@ export const switcherResponseSchema = z.strictObject({
       ...switcherTarget,
       worktreeName: z.string().nullable(),
       agent: agentSchema,
+      scheduleTaskCount: z.number().optional(),
     }),
   ),
 });

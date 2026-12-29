@@ -54,7 +54,7 @@ PC でキーボードを使って画面を移り、会話を読んだり設定�
 
 | 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
 | --- | --- | --- | --- | --- | --- |
-| アクセシビリティ | 未整備 (一般の手順で書く) | 画面のアイコンを読み上げず、アイコンだけで意味を伝える要素には名前を付ける | `NfIcon` は `aria-hidden="true"`、意味を伝える要素に `aria-label` | アイコンのグリフを読み上げない。色だけで意味を伝えない | `CI=1 vp test --run src/front/components/tree.test.tsx src/front/components/switcher/Switcher.test.tsx` が green。左のツリーのマージ承認待ちの行と切り替えの窓のマージ承認待ちの行が `role="img"` と `aria-label="マージ承認待ち"` を持ち、切り替えの窓の種類の行が `aria-label="会話"` などを持つことを確かめる |
+| アクセシビリティ | 未整備 (一般の手順で書く) | 画面のアイコンを読み上げず、アイコンだけで意味を伝える要素には名前を付ける | `NfIcon` は `aria-hidden="true"`、意味を伝える要素に `aria-label` | アイコンのグリフを読み上げない。色だけで意味を伝えない | `CI=1 vp test --run src/front/components/tree.test.tsx src/front/components/switcher/Switcher.test.tsx` が green。左のツリーのマージ承認待ちの行と切り替えの窓のマージ承認待ちの行が `role="img"` と `aria-label="マージ承認待ち"` を持ち、切り替えの窓の種類の行が `aria-label="会話"` などを持つことを確かめる。左のツリーと切り替えの窓の定期タスクが結び付いた会話の行が `role="img"` と `aria-label="定期タスク <件数> 件"` を持ち、アイコンのグリフが `clock` (U+EA82) で、結び付いた有効な定期タスクが無い会話の行が `aria-label="会話"` のままであることも確かめる |
 | アクセシビリティ | 未整備 (一般の手順で書く) | あなた・AI の発言の印 (「›」「•」) は読み上げと選択の対象にせず、発言を選んでコピーした文字に印と「あなた」「AI」の札を入れない。スクロールバーを隠しても、キー・ホイール・タッチでスクロールできる | 印は行の装飾の `::before` で描き、文字にしない。スマホの印は `aria-hidden="true"` と `user-select: none` で描く | 印が無くても、あなたの発言は地の色の箱、AI の発言は地の色の無い本文で見分けられる。色だけで意味を伝えない | `CI=1 vp test --run src/front/buffer/Buffer.test.tsx src/front/lib/conversation/lines.test.ts src/front/phone/screens/ConversationScreen.test.tsx` が green。あなたと AI の発言の行を選んでコピーした文字に「›」「•」「あなた」「AI」が入らず、スマホの印が `aria-hidden="true"` と `user-select: none` を持つことを確かめる。`e2e/conversation-ui.spec.ts` でスクロールバーが 0 の会話をホイールでスクロールし、表示が動くことを確かめる |
 | 性能 | performance.md「よくある手段と考慮すべきこと」「検証の手順」 | 1 万行の会話に AI の出力が届いているあいだも、キーの操作から表示が変わるまでを 0.1 秒以内に保つ (BR-072) | 仮想スクロール (CodeMirror が見えている範囲だけを描く), 最後に置ける行の見え方は 1 回のレイアウトの読み取りで決める | 仮想スクロールでは、見えていない最後に置ける行の DOM が無い。最後に置ける行の位置は行の高さの地図から求める。追記のたびの読み取りを 1 回に収め、測るたびに画面を描き直さない | 条件: 1 万行の会話を 12 個用意し、すべてに出力を流す。手順: `PORT=<ポート> vp run e2e e2e/conversation-performance.spec.ts` を実行する。合格の基準: 会話の表示でキーを 50 回押したときの、キーから表示が変わるまでの 95%tile が 100 ミリ秒以下である |
 | 外部依存・障害 | 未整備 (一般の手順で書く) | 画面のアイコンを Nerd Font で描く | Symbols Nerd Font Mono を jsDelivr から読む (`font-display: swap`) | オフラインなどで読めないときはアイコンだけが豆腐になる。画面の操作とほかの文字は変わらない | `PORT=<ポート> vp run e2e e2e/icon-font-fallback.spec.ts` を実行する。このテストは Playwright の Chromium で `cdn.jsdelivr.net` へのリクエストを遮断して画面を読み込み、アイコンの書体が読み込めない状態でもアイコンの要素が出て画面を操作できることを確かめる。`E2E_EVIDENCE_DIR=<出力先>` を付けると画面を撮るので、アイコンだけが豆腐になり、ほかの文字と画面の操作が変わらないことを確かめる |
@@ -1707,12 +1707,12 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 
 | 名前 | Nerd Font | コードポイント | 使う場所 |
 | --- | --- | --- | --- |
-| `comment` | `nf-cod-comment` | U+EA6B | 左のツリーの会話の行、切り替えの窓の会話の行 |
+| `comment` | `nf-cod-comment` | U+EA6B | 左のツリーの会話の行 (結び付いた有効な定期タスクが無い会話)、切り替えの窓の会話の行 (同じ) |
 | `git_pull_request` | `nf-cod-git_pull_request` | U+EA64 | 左のツリーと切り替えの窓のマージ承認待ちの行、スマホの一覧のマージ承認の見出し |
 | `search` | `nf-cod-search` | U+EA6D | 左のツリーの検索、キーの割り当ての検索 |
 | `lightbulb_sparkle` | `nf-cod-lightbulb_sparkle` | U+EC1F | 左のツリーの改善案 |
 | `graph` | `nf-cod-graph` | U+EB03 | 左のツリーの統計 |
-| `clock` | `nf-cod-clock` | U+EA82 | 左のツリーの定期タスク、会話の見出しの定期タスクの時計、一覧のカードとスマホの一覧の行の定期タスクの印 |
+| `clock` | `nf-cod-clock` | U+EA82 | 左のツリーの定期タスク、会話の見出しの定期タスクの時計、一覧のカード・スマホの一覧の行・左のツリーと切り替えの窓の会話の行・会話を検索とスマホの検索の結果の行の定期タスクの印 |
 | `settings_gear` | `nf-cod-settings_gear` | U+EB51 | 左のツリーの設定 |
 | `question` | `nf-cod-question` | U+EB32 | 左のツリーのヘルプ、サブエージェントとコマンドの不明 |
 | `dashboard` | `nf-cod-dashboard` | U+EACD | 左上のワークスペースの選択の「すべてのワークスペース」 |

@@ -243,6 +243,60 @@ it("Space f で会話の検索の fuzzy finder が開き、語を入れると見
   expect(app.navigate).toHaveBeenCalledWith("/conversations/c1");
 });
 
+it("（US-103）候補の行で、閉じていない会話に結び付いた有効な定期タスクがあるときだけ題名の前に時計を出す", async () => {
+  const app = mount({
+    search: vi.fn(async () => ({
+      results: [
+        result("open", { title: "在庫 開いた会話", scheduleTaskCount: 2 }),
+        result("one", { title: "在庫 1 件の会話", scheduleTaskCount: 1 }),
+        result("plain", { title: "在庫 印の無い会話", scheduleTaskCount: 0 }),
+        result("closed", { title: "在庫 閉じた会話", closedAt: 1000, scheduleTaskCount: 2 }),
+        result("thread", {
+          kind: "thread",
+          parentId: "open",
+          title: "在庫 スレッドの会話",
+          scheduleTaskCount: 2,
+        }),
+      ],
+      truncated: false,
+    })),
+  });
+  app.open();
+  app.type("会話");
+  app.advance();
+  await waitFor(() => expect(within(app.dialog()).getAllByRole("option")).toHaveLength(5));
+  const optionOf = (title: string) =>
+    within(app.dialog())
+      .getAllByRole("option")
+      .find((option) => option.textContent?.includes(title))!;
+  const mark = (title: string, count = 2) => {
+    const option = optionOf(title);
+    const icon = within(option).queryByRole("img", { name: `定期タスク ${count} 件` });
+    if (!icon) return null;
+    const highlighted = option.querySelector("mark")!;
+    const glyph = icon.querySelector<HTMLElement>(".nf")!;
+    return {
+      glyph: glyph.textContent,
+      size: glyph.style.fontSize,
+      beforeTitle:
+        (icon.compareDocumentPosition(highlighted) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    };
+  };
+  expect({
+    open: mark("在庫 開いた会話"),
+    one: mark("在庫 1 件の会話", 1),
+    plain: mark("在庫 印の無い会話"),
+    closed: mark("在庫 閉じた会話"),
+    thread: mark("在庫 スレッドの会話"),
+  }).toEqual({
+    open: { glyph: "", size: "13px", beforeTitle: true },
+    one: { glyph: "", size: "13px", beforeTitle: true },
+    plain: null,
+    closed: null,
+    thread: null,
+  });
+});
+
 it("スレッドの候補では元の会話にスレッドを付けて開く", async () => {
   const app = mount({
     search: vi.fn(async () => ({

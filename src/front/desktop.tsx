@@ -898,7 +898,16 @@ function startDesktop(
       current: shownCandidates(controller),
     }),
     open: (plan, candidate) => void openCandidate(plan, candidate),
-    subscribeUpdates: (receive) => conversations.subscribeChanges("inbox", () => receive()),
+    subscribeUpdates: (receive) => {
+      const offInbox = conversations.subscribeChanges("inbox", () => receive());
+      const offApp = conversations.subscribeChanges("app", (message) => {
+        if (message?.type === "schedule_changed") receive();
+      });
+      return () => {
+        offInbox();
+        offApp();
+      };
+    },
     watchResize: (receive) => {
       window.addEventListener("resize", receive);
       return () => window.removeEventListener("resize", receive);

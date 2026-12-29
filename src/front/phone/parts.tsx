@@ -76,6 +76,7 @@ export function LinkRow({
   first,
   second,
   unread = false,
+  scheduleMark,
   action,
 }: {
   url: string;
@@ -84,6 +85,7 @@ export function LinkRow({
   first: { title: ReactNode; aside?: string };
   second: ReactNode;
   unread?: boolean;
+  scheduleMark?: ReactNode;
   action?: ReactNode;
 }) {
   const open = (event: MouseEvent) => {
@@ -102,6 +104,7 @@ export function LinkRow({
           <span className={`${clip} flex-1 text-[15px] ${unread ? "font-bold" : ""}`}>
             {first.title}
           </span>
+          {scheduleMark ?? null}
           {first.aside ? (
             <span className="shrink-0 text-xs text-muted tabular-nums">{first.aside}</span>
           ) : null}
