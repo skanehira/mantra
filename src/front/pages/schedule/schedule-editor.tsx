@@ -1,9 +1,34 @@
-import { useId, type ReactNode } from "react";
-import type { ScheduleTaskView } from "../../../shared/schedule/api";
-import type { ScheduleConversationOption, ScheduleProject } from "../../lib/schedule/api";
+import { useId, useRef, type ReactNode } from "react";
+import useSWR from "swr";
 import {
+  apiProviderNames,
+  claudeDefaultModelLabel,
+  claudeModelList,
+  cloudDefaultModels,
+  codexDefaultModelLabel,
+  fireworksDefaultModel,
+  fireworksDefaultModelLabel,
+  ollamaDefaultModelLabel,
+  type Agent,
+  type AgentModels,
+  type ApiProvider,
+  type ModelInfo,
+} from "../../../shared/agent";
+import type { ScheduleTaskView } from "../../../shared/schedule/api";
+import { cloudAvailable, providerNotices } from "../../components/settings/project-setting-values";
+import type {
+  ScheduleApi,
+  ScheduleConversationOption,
+  ScheduleProject,
+} from "../../lib/schedule/api";
+import {
+  changeAgent,
+  changeApiProvider,
+  changeModel,
   changeTargetKind,
   changeTimingKind,
+  resolvedProjectLabel,
+  showsNewConversationHint,
   type EditorValues,
   type TimingKind,
 } from "./editor-state";
@@ -96,6 +121,172 @@ function Field({
   );
 }
 
+type ModelOption = { value: string; label: string; disabled?: boolean };
+
+function modelOption(model: ModelInfo): ModelOption {
+  return { value: model.id, label: model.displayName };
+}
+
+function appendSavedModel(
+  options: ModelOption[],
+  saved: string | null,
+  unavailable: boolean,
+): ModelOption[] {
+  if (!saved || options.some((option) => option.value === saved)) return options;
+  return [
+    ...options,
+    unavailable
+      ? { value: saved, label: `${saved} (新しい選択には使えません)`, disabled: true }
+      : { value: saved, label: saved },
+  ];
+}
+
+function withCurrentModel(
+  options: ModelOption[],
+  current: string,
+  unavailable: boolean,
+): ModelOption[] {
+  if (!current || options.some((option) => option.value === current)) return options;
+  return [
+    ...options,
+    unavailable
+      ? { value: current, label: `${current} (新しい選択には使えません)`, disabled: true }
+      : { value: current, label: current },
+  ];
+}
+
+function modelOptionsFor(input: {
+  values: EditorValues;
+  models: AgentModels | undefined;
+  modelsError: unknown;
+  savedModel: string | null;
+}): ModelOption[] {
+  const { values, models, modelsError, savedModel } = input;
+  if (values.agent === "") return [{ value: "", label: "プロジェクトの設定に従う" }];
+  if (values.agent === "claude") {
+    if (values.apiProvider === "fireworks")
+      return [{ value: fireworksDefaultModel, label: fireworksDefaultModelLabel }];
+    if (values.apiProvider === "ollama-cloud") {
+      const fallback = [
+        { value: cloudDefaultModels["ollama-cloud"], label: ollamaDefaultModelLabel },
+      ];
+      if (!models)
+        return withCurrentModel(appendSavedModel(fallback, savedModel, false), values.model, false);
+      const list = models.models.filter((model) => model.apiProvider === "ollama-cloud");
+      const options = list.length > 0 ? list.map(modelOption) : fallback;
+      return withCurrentModel(appendSavedModel(options, savedModel, true), values.model, true);
+    }
+    if (modelsError)
+      return withCurrentModel(
+        appendSavedModel([{ value: "", label: claudeDefaultModelLabel }], savedModel, false),
+        values.model,
+        false,
+      );
+    const list = models
+      ? models.models.filter((model) => model.apiProvider === "default")
+      : claudeModelList;
+    return withCurrentModel(
+      appendSavedModel(
+        [{ value: "", label: claudeDefaultModelLabel }, ...list.map(modelOption)],
+        savedModel,
+        Boolean(models),
+      ),
+      values.model,
+      Boolean(models),
+    );
+  }
+  const base = [{ value: "", label: codexDefaultModelLabel }];
+  if (!models)
+    return withCurrentModel(appendSavedModel(base, savedModel, false), values.model, false);
+  const list = models.models.filter((model) => model.apiProvider === null);
+  return withCurrentModel(
+    appendSavedModel([...base, ...list.map(modelOption)], savedModel, true),
+    values.model,
+    true,
+  );
+}
+
+function useScheduleAgentFields({
+  api,
+  values,
+  onChange,
+  project,
+}: {
+  api: ScheduleApi;
+  values: EditorValues;
+  onChange: (values: EditorValues) => void;
+  project: ScheduleProject | undefined;
+}) {
+  const needsGroup = values.targetKind !== "conversation";
+  const needsAvailability = needsGroup && values.agent === "claude";
+  const pendingAuto = useRef<ApiProvider | null>(null);
+  const {
+    data: availability,
+    error: availabilityError,
+    mutate: mutateAvailability,
+  } = useSWR(
+    needsAvailability ? ["schedule-agent-availability"] : null,
+    () => api.models("claude"),
+    {
+      shouldRetryOnError: false,
+      onSuccess: (data) => {
+        const pending = pendingAuto.current;
+        if (!pending || values.agent !== "claude") return;
+        if (values.apiProvider !== pending) {
+          pendingAuto.current = null;
+          return;
+        }
+        pendingAuto.current = null;
+        if (pending !== "default" && !cloudAvailable(data.apiProviders, pending))
+          onChange(changeApiProvider(values, "default"));
+      },
+    },
+  );
+  const providerQuery: ApiProvider | undefined =
+    values.agent === "claude" &&
+    (values.apiProvider === "ollama-cloud" || values.apiProvider === "fireworks")
+      ? values.apiProvider
+      : undefined;
+  const usesBaseModels =
+    values.agent === "claude" &&
+    values.apiProvider !== "ollama-cloud" &&
+    values.apiProvider !== "fireworks";
+  const needsProviderModels = needsGroup && values.agent !== "" && !usesBaseModels;
+  const { data: providerModels, error: providerModelsError } = useSWR(
+    needsProviderModels ? ["schedule-models", values.agent, providerQuery ?? ""] : null,
+    () => api.models(values.agent as Agent, providerQuery),
+    { shouldRetryOnError: false },
+  );
+  const models = usesBaseModels ? availability : providerModels;
+  const modelsError = usesBaseModels ? availabilityError : providerModelsError;
+  const selectAgent = (agent: EditorValues["agent"]) => {
+    const next = changeAgent(values, agent, project);
+    if (agent !== values.agent) {
+      if (agent === "claude") {
+        if (availability !== undefined || availabilityError !== undefined)
+          void mutateAvailability();
+        pendingAuto.current = next.apiProvider === "" ? "default" : next.apiProvider;
+      } else {
+        pendingAuto.current = null;
+      }
+    }
+    onChange(next);
+  };
+  const selectApiProvider = (provider: ApiProvider) => {
+    pendingAuto.current = null;
+    onChange(changeApiProvider(values, provider));
+  };
+  return {
+    availability,
+    availabilityError,
+    models,
+    modelsError,
+    retryAvailability: () => void mutateAvailability(),
+    selectAgent,
+    selectApiProvider,
+  };
+}
+
 function LoadErrorNotice({
   message,
   onRetry,
@@ -124,6 +315,7 @@ function LoadErrorNotice({
 }
 
 export function ScheduleEditor({
+  api,
   values,
   onChange,
   validation,
@@ -140,6 +332,7 @@ export function ScheduleEditor({
   onRetryProjects,
   onRetryConversations,
 }: {
+  api: ScheduleApi;
   values: EditorValues;
   onChange: (values: EditorValues) => void;
   validation: string | null;
@@ -161,6 +354,33 @@ export function ScheduleEditor({
   const ids = useId();
   const hasProjects = projects.length > 0;
   const project = projects.find((entry) => entry.id === values.projectId);
+  const agentFields = useScheduleAgentFields({ api, values, onChange, project });
+  const resolvedLabel = resolvedProjectLabel(project);
+  const modelOptions = modelOptionsFor({
+    values,
+    models: agentFields.models,
+    modelsError: agentFields.modelsError,
+    savedModel: savedTask?.model ?? null,
+  });
+  const modelHints: ReactNode[] = [];
+  if (values.agent === "codex" && agentFields.modelsError) {
+    const reason =
+      agentFields.modelsError instanceof Error
+        ? agentFields.modelsError.message
+        : "取得できませんでした";
+    modelHints.push(
+      <span key="codex-models" className="mt-1 block text-[12px] text-wait">
+        Codex のモデルの一覧を読めませんでした: {reason}
+      </span>,
+    );
+  }
+  if (showsNewConversationHint(savedTask, values)) {
+    modelHints.push(
+      <span key="new-once-hint" className="mt-1 block text-[12px] text-muted">
+        エージェントか API プロバイダーかモデルを変えると、次の配達で新しい会話を作ります。
+      </span>,
+    );
+  }
   const targetStatus = (() => {
     if (values.targetKind === "conversation") {
       const savedMatches =
@@ -334,6 +554,116 @@ export function ScheduleEditor({
             />
           ) : null}
         </Field>
+      ) : null}
+      {values.targetKind !== "conversation" ? (
+        <>
+          <Field
+            label="エージェント"
+            hint={
+              values.agent === "" && resolvedLabel ? (
+                <span className="block text-[12px] text-muted">{resolvedLabel}</span>
+              ) : null
+            }
+          >
+            <SelectBox>
+              <select
+                className={selectClassFor(phone)}
+                aria-label="エージェント"
+                value={values.agent}
+                disabled={locked}
+                onChange={(event) =>
+                  agentFields.selectAgent(event.target.value as EditorValues["agent"])
+                }
+              >
+                <option value="">プロジェクトの設定に従う</option>
+                <option value="claude">Claude Code</option>
+                <option value="codex">Codex</option>
+              </select>
+            </SelectBox>
+          </Field>
+          <Field label="API プロバイダー">
+            <SelectBox>
+              <select
+                className={selectClassFor(phone)}
+                aria-label="API プロバイダー"
+                value={values.agent === "claude" ? values.apiProvider : ""}
+                disabled={locked || values.agent !== "claude"}
+                onChange={(event) =>
+                  agentFields.selectApiProvider(event.target.value as ApiProvider)
+                }
+              >
+                {values.agent === "claude" ? (
+                  <>
+                    <option value="default">{apiProviderNames.default}</option>
+                    <option
+                      value="ollama-cloud"
+                      disabled={
+                        !cloudAvailable(agentFields.availability?.apiProviders, "ollama-cloud")
+                      }
+                    >
+                      {apiProviderNames["ollama-cloud"]}
+                    </option>
+                    <option
+                      value="fireworks"
+                      disabled={
+                        !cloudAvailable(agentFields.availability?.apiProviders, "fireworks")
+                      }
+                    >
+                      {apiProviderNames.fireworks}
+                    </option>
+                  </>
+                ) : values.agent === "codex" ? (
+                  <option value="">OpenAI</option>
+                ) : (
+                  <option value="">プロジェクトの設定に従う</option>
+                )}
+              </select>
+            </SelectBox>
+            {values.agent === "claude" ? (
+              agentFields.availabilityError ? (
+                <span className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-wait">
+                  <span role="alert">接続先の利用可否を確認できませんでした。</span>
+                  <button
+                    type="button"
+                    className={`rounded border border-line bg-surface px-2 text-ink ${
+                      phone ? "h-11 text-[14px]" : "h-7"
+                    }`}
+                    onClick={agentFields.retryAvailability}
+                  >
+                    再読み込み
+                  </button>
+                </span>
+              ) : agentFields.availability === undefined ? (
+                <span role="status" className="mt-1 block text-[12px] text-muted">
+                  接続先の利用可否を確認しています…
+                </span>
+              ) : (
+                providerNotices(agentFields.availability.apiProviders, false).map((notice) => (
+                  <span key={notice} role="status" className="mt-1 block text-[12px] text-wait">
+                    {notice}
+                  </span>
+                ))
+              )
+            ) : null}
+          </Field>
+          <Field label="モデル" hint={modelHints.length ? <>{modelHints}</> : undefined}>
+            <SelectBox>
+              <select
+                className={selectClassFor(phone)}
+                aria-label="モデル"
+                value={values.model}
+                disabled={locked || values.agent === ""}
+                onChange={(event) => onChange(changeModel(values, event.target.value))}
+              >
+                {modelOptions.map((option) => (
+                  <option key={option.value} value={option.value} disabled={option.disabled}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </SelectBox>
+          </Field>
+        </>
       ) : null}
       <Field label="実行時刻" hint={`時刻は Mac のタイムゾーン (${timeZone}) で解釈します。`}>
         <div className="flex flex-wrap items-end gap-2">

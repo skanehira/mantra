@@ -1,7 +1,18 @@
 import { err, ok, type Result } from "neverthrow";
+import {
+  apiProviderKeyMissingMessage,
+  isCloudApiProvider,
+  type ResolvedAgent,
+} from "../../../../shared/agent";
 import type { Clock } from "../../conversation/domain/clock";
+import type { AgentPort } from "../../conversation/domain/agent-port";
 import type { ConversationRuntime } from "../../conversation/usecase/runtime";
-import { deliveryMessage, type StoredTask } from "../../../../shared/schedule/task";
+import {
+  deliveryAgentProvider,
+  deliveryMessage,
+  newConversationAgentGroup,
+  type StoredTask,
+} from "../../../../shared/schedule/task";
 import { formatLocalDateTime } from "../../../../shared/schedule/timing";
 type TargetConversation = {
   id: string;
@@ -21,6 +32,7 @@ type TargetProject = {
 export type DeliveryRepository = {
   conversation: (id: string | null) => TargetConversation | undefined;
   project: (id: string | null) => TargetProject | undefined;
+  projectResolved: (id: string) => ResolvedAgent | null;
 };
 
 export const conversationClosedReason = "配達先の会話が閉じています";
@@ -63,6 +75,7 @@ export function checkDeliveryTarget(
 export type DeliverDependencies = {
   runtime: ConversationRuntime;
   repo: DeliveryRepository;
+  models: AgentPort["models"];
   clock: Clock;
   id: () => string;
   timeZone: string;
@@ -120,6 +133,18 @@ export async function deliverTaskInstruction(
       queued: sent.value.result === "queued",
     });
   }
+  const project = deps.repo.projectResolved(target.projectId);
+  if (!project) return err({ reason: projectRemovedReason });
+  const effective = deliveryAgentProvider(task, project);
+  if (effective.agent === "claude" && isCloudApiProvider(effective.apiProvider)) {
+    const provider = effective.apiProvider;
+    const availability = await deps.models("claude");
+    const available =
+      availability.isOk() &&
+      availability.value.apiProviders.find((entry) => entry.id === provider)?.available === true;
+    if (!available) return err({ reason: apiProviderKeyMissingMessage[provider] });
+  }
+  const group = newConversationAgentGroup(task, project);
   const title =
     task.targetKind === "new_once"
       ? task.title
@@ -133,6 +158,9 @@ export async function deliverTaskInstruction(
         cwd: target.projectPath,
         title,
         worktreeId: null,
+        agent: group.agent,
+        apiProvider: group.apiProvider,
+        modelOverride: group.modelOverride,
       },
       {
         message: {

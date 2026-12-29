@@ -1,18 +1,28 @@
 import { err, ok, type Result } from "neverthrow";
 import {
+  apiProviderKeyMissingMessage,
+  defaultModelFor,
+  isCloudApiProvider,
+  type Agent,
+  type ApiProvider,
+} from "../../../../shared/agent";
+import {
   scheduleMessages,
   type ScheduleApiError,
   type ScheduleErrorDetails,
   type ScheduleTaskView,
 } from "../../../../shared/schedule/api";
 import {
+  checkTaskAgentGroup,
   deliveryIntervalMs,
+  emptyAgentGroup,
   sortTasksForList,
   validatePrompt,
   validateTitle,
   type ScheduleTargetInput,
   type ScheduleToolTarget,
   type StoredTask,
+  type TaskAgentGroup,
 } from "../../../../shared/schedule/task";
 import {
   latestDueOccurrence,
@@ -60,6 +70,9 @@ export type CreateTaskInput = {
   prompt: unknown;
   timing: unknown;
   target: ScheduleTargetInput;
+  agent?: Agent | null;
+  apiProvider?: ApiProvider | null;
+  model?: string | null;
   actorConversationId?: string;
 };
 
@@ -69,6 +82,9 @@ export type EditTaskInput = {
   prompt?: unknown;
   timing?: unknown;
   target?: ScheduleTargetInput;
+  agent?: Agent | null;
+  apiProvider?: ApiProvider | null;
+  model?: string | null;
   active?: boolean;
   actorConversationId?: string;
 };
@@ -114,6 +130,7 @@ const targetReasons = new Set([
   conversationThreadReason,
   projectRemovedReason,
 ]);
+const keyMissingReasons = new Set<string>(Object.values(apiProviderKeyMissingMessage));
 
 export function createScheduleService(deps: ScheduleServiceDependencies) {
   const { repo, clock, timeZone } = deps;
@@ -182,6 +199,51 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
     if (target.kind !== task.targetKind) return false;
     if (target.kind === "conversation") return target.conversationId === task.targetConversationId;
     return target.projectId === task.targetProjectId;
+  }
+
+  async function validateAgentGroup(input: {
+    targetKind: StoredTask["targetKind"];
+    agent?: Agent | null;
+    apiProvider?: ApiProvider | null;
+    model?: string | null;
+    savedModel: string | null;
+  }): Promise<Result<TaskAgentGroup, ScheduleServiceError>> {
+    const checked = checkTaskAgentGroup(input.targetKind, {
+      agent: input.agent,
+      apiProvider: input.apiProvider,
+      model: input.model,
+    });
+    if (!checked.ok) return err(fail(400, "invalid_input", checked.message));
+    const group = checked.group;
+    if (group.agent === null) return ok(group);
+    if (group.agent === "claude" && isCloudApiProvider(group.apiProvider)) {
+      const provider = group.apiProvider;
+      const availability = await deps.models("claude");
+      const available =
+        availability.isOk() &&
+        availability.value.apiProviders.find((entry) => entry.id === provider)?.available === true;
+      if (!available)
+        return err(fail(400, "invalid_input", apiProviderKeyMissingMessage[provider]));
+    }
+    if (group.model !== null && (group.agent === "codex" || group.apiProvider === "ollama-cloud")) {
+      const provider = group.agent === "claude" ? (group.apiProvider ?? undefined) : undefined;
+      const listed = await deps.models(group.agent, provider);
+      const candidateMessage =
+        group.agent === "codex"
+          ? "Codex の候補に無いモデルです。モデルを選び直してください。"
+          : "Ollama Cloud の候補に無いモデルです。モデルを選び直してください。";
+      if (listed.isOk()) {
+        if (!listed.value.models.some((entry) => entry.id === group.model))
+          return err(fail(400, "invalid_input", candidateMessage));
+      } else {
+        const accepted = new Set<string>();
+        const defaultModel = defaultModelFor(group.agent, group.apiProvider);
+        if (defaultModel !== null) accepted.add(defaultModel);
+        if (input.savedModel !== null) accepted.add(input.savedModel);
+        if (!accepted.has(group.model)) return err(fail(400, "invalid_input", candidateMessage));
+      }
+    }
+    return ok(group);
   }
 
   function recordFailure(task: StoredTask, reason: string, now: number): StoredTask {
@@ -323,7 +385,7 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
   async function createTask(
     input: CreateTaskInput,
   ): Promise<Result<StoredTask, ScheduleServiceError>> {
-    return enqueue(() => {
+    return enqueue(async () => {
       const now = clock.now();
       const title = validateTitle(input.title);
       if (!title.ok) return err(fail(400, "invalid_input", title.message));
@@ -342,6 +404,14 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
         );
       const target = resolveNewTarget(input.target);
       if (target.isErr()) return err(target.error);
+      const group = await validateAgentGroup({
+        targetKind: target.value.targetKind,
+        agent: input.agent,
+        apiProvider: input.apiProvider,
+        model: input.model,
+        savedModel: null,
+      });
+      if (group.isErr()) return err(group.error);
       const id = deps.id();
       const task: StoredTask = {
         id,
@@ -351,6 +421,9 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
         targetKind: target.value.targetKind,
         targetConversationId: target.value.targetConversationId,
         targetProjectId: target.value.targetProjectId,
+        agent: group.value.agent,
+        apiProvider: group.value.apiProvider,
+        model: group.value.model,
         status: "active",
         nextRunAt: next,
         revision: 1,
@@ -361,7 +434,7 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
         historyPruned: false,
         createdAt: now,
         updatedAt: now,
-      } as StoredTask;
+      };
       repo.transaction(() => {
         repo.insert(task);
         if (input.actorConversationId) repo.addInvolvement(task.id, input.actorConversationId);
@@ -372,16 +445,34 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
     });
   }
 
-  function applyEdit(
+  async function applyEdit(
     task: StoredTask,
     input: EditTaskInput,
     now: number,
-  ): Result<StoredTask, ScheduleServiceError> {
+  ): Promise<Result<StoredTask, ScheduleServiceError>> {
     const hasTitle = input.title !== undefined;
     const hasPrompt = input.prompt !== undefined;
     const hasTiming = input.timing !== undefined;
     const hasTarget = input.target !== undefined;
-    if (!hasTitle && !hasPrompt && !hasTiming && !hasTarget && input.active === undefined)
+    const hasGroup =
+      input.agent !== undefined || input.apiProvider !== undefined || input.model !== undefined;
+    const groupAllNull =
+      (input.agent ?? null) === null &&
+      (input.apiProvider ?? null) === null &&
+      (input.model ?? null) === null;
+    const groupIgnored =
+      hasGroup &&
+      groupAllNull &&
+      task.targetKind === "conversation" &&
+      (input.target === undefined || input.target.kind === "conversation");
+    if (
+      !hasTitle &&
+      !hasPrompt &&
+      !hasTiming &&
+      !hasTarget &&
+      (!hasGroup || groupIgnored) &&
+      input.active === undefined
+    )
       return err(fail(400, "invalid_input", "変える項目を 1 つ以上指定してください。"));
     let newTitle = task.title;
     if (hasTitle) {
@@ -427,6 +518,32 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
       newTarget = resolved.value;
       targetChanged = true;
     }
+    const resultingTargetKind = targetChanged ? newTarget.targetKind : task.targetKind;
+    let newGroup: TaskAgentGroup = {
+      agent: task.agent,
+      apiProvider: task.apiProvider,
+      model: task.model,
+    };
+    if (hasGroup && !(groupIgnored || (groupAllNull && resultingTargetKind === "conversation"))) {
+      const checked = await validateAgentGroup({
+        targetKind: resultingTargetKind,
+        agent: input.agent,
+        apiProvider: input.apiProvider,
+        model: input.model,
+        savedModel: task.model,
+      });
+      if (checked.isErr()) return err(checked.error);
+      newGroup = checked.value;
+    } else if (
+      targetChanged &&
+      (resultingTargetKind === "conversation" || task.targetKind === "conversation")
+    ) {
+      newGroup = { ...emptyAgentGroup };
+    }
+    const groupChanged =
+      newGroup.agent !== task.agent ||
+      newGroup.apiProvider !== task.apiProvider ||
+      newGroup.model !== task.model;
     let status: StoredTask["status"] = task.status;
     let nextRunAt = task.nextRunAt;
     if (hasTiming) {
@@ -481,16 +598,21 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
         nextRunAt = task.lastError !== null ? now : resumeNext;
       }
     }
+    const nextTargetConversationId = targetChanged
+      ? newTarget.targetConversationId
+      : task.targetConversationId;
     return ok({
       ...task,
       title: newTitle,
       prompt: newPrompt,
       timing: newTiming,
-      targetKind: targetChanged ? newTarget.targetKind : task.targetKind,
-      targetConversationId: targetChanged
-        ? newTarget.targetConversationId
-        : task.targetConversationId,
+      targetKind: resultingTargetKind,
+      targetConversationId:
+        resultingTargetKind === "new_once" && groupChanged ? null : nextTargetConversationId,
       targetProjectId: targetChanged ? newTarget.targetProjectId : task.targetProjectId,
+      agent: newGroup.agent,
+      apiProvider: newGroup.apiProvider,
+      model: newGroup.model,
       status,
       nextRunAt,
       revision: task.revision + 1,
@@ -502,7 +624,7 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
     id: string,
     input: EditTaskInput,
   ): Promise<Result<StoredTask, ScheduleServiceError>> {
-    return enqueue(() => {
+    return enqueue(async () => {
       const now = clock.now();
       const task = repo.get(id);
       if (!task) return err(fail(404, "not_found", scheduleMessages.notFound));
@@ -512,7 +634,7 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
             reason: "revision_mismatch",
           }),
         );
-      const updated = applyEdit(task, input, now);
+      const updated = await applyEdit(task, input, now);
       if (updated.isErr()) return err(updated.error);
       repo.transaction(() => {
         repo.update(updated.value);
@@ -614,6 +736,8 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
               reason: "target_unavailable",
             }),
           );
+        if (keyMissingReasons.has(result.error.reason))
+          return err(fail(409, "conflict", result.error.reason, { reason: "target_unavailable" }));
         return err(fail(500, "internal", "配達できませんでした。もう一度お試しください。"));
       }
       notify();

@@ -1,11 +1,18 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { eq } from "drizzle-orm";
+import { err, ok } from "neverthrow";
+import {
+  apiProviderKeyMissingMessage,
+  claudeModelList,
+  type AgentModels,
+} from "../../../../shared/agent";
 import {
   createTempHome,
   openMigratedDatabase,
   removeTempHome,
 } from "../../../../shared/db/test-helpers";
 import { conversations, projects, workspaces } from "../../../../shared/db/schema";
+import type { AgentPort } from "../../conversation/domain/agent-port";
 import type { ConversationRuntime } from "../../conversation/usecase/runtime";
 import { AppToolRegistry } from "../../conversation/usecase/app-tool-registry";
 import { ManualClock } from "../../../../test/manual-clock";
@@ -21,7 +28,53 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
 });
 
-function fixture() {
+const availableProviders: AgentModels["apiProviders"] = [
+  { id: "default", available: true },
+  { id: "ollama-cloud", available: true },
+  { id: "fireworks", available: true },
+];
+
+const defaultModels: AgentPort["models"] = async (agent, apiProvider) => {
+  if (agent === "claude") {
+    if (apiProvider === "ollama-cloud")
+      return ok({
+        models: [
+          {
+            id: "deepseek-v4.1-flash:1214",
+            displayName: "deepseek-v4.1-flash:1214 (既定)",
+            isDefault: true,
+            apiProvider: "ollama-cloud",
+          },
+          {
+            id: "qwen3:235b",
+            displayName: "qwen3:235b",
+            isDefault: false,
+            apiProvider: "ollama-cloud",
+          },
+        ],
+        apiProviders: availableProviders,
+      });
+    if (apiProvider === "fireworks")
+      return ok({
+        models: [
+          {
+            id: "deepseek-v4p1-flash-1214-ultrafast",
+            displayName: "deepseek-v4p1-flash-1214-ultrafast (既定)",
+            isDefault: true,
+            apiProvider: "fireworks",
+          },
+        ],
+        apiProviders: availableProviders,
+      });
+    return ok({ models: [...claudeModelList], apiProviders: availableProviders });
+  }
+  return ok({
+    models: [{ id: "gpt-5-codex", displayName: "gpt-5-codex", isDefault: true, apiProvider: null }],
+    apiProviders: [],
+  });
+};
+
+function fixture(options: { models?: AgentPort["models"] } = {}) {
   const home = createTempHome();
   const opened = openMigratedDatabase(home);
   const clock = new ManualClock(T0);
@@ -69,6 +122,7 @@ function fixture() {
     return createScheduleService({
       repo: createScheduleRepository(opened.sqlite),
       runtime: {} as ConversationRuntime,
+      models: options.models ?? defaultModels,
       clock,
       id: (() => {
         let next = 0;
@@ -188,6 +242,9 @@ describe("定期タスクの AI のツール", () => {
       prompt: "状態を確認してください。",
       timing: { kind: "daily", time: "09:00" },
       target: { kind: "conversation", conversation_id: "c1" },
+      agent: null,
+      api_provider: null,
+      model: null,
       status: "active",
       next_run_at: "2026-12-27T09:00:00+09:00",
       next_run_local: "2026-12-27 09:00",
@@ -401,6 +458,329 @@ describe("定期タスクの AI のツール", () => {
     expect(range).toEqual({
       isError: true,
       text: "limit は 1〜500、offset は 0 以上の整数で指定してください。",
+      json: null,
+    });
+  });
+
+  it("新しい会話に届けるタスクでエージェントと API プロバイダーとモデルを選べて、省略や null でプロジェクトの設定に従うに戻る", async () => {
+    const f = fixture();
+    const fireworks = await f.call("schedule_create", {
+      title: "Fireworks",
+      prompt: "確認",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new_once" },
+      agent: "claude",
+      api_provider: "fireworks",
+      model: "deepseek-v4p1-flash-1214-ultrafast",
+    });
+    expect(fireworks.json).toMatchObject({
+      agent: "claude",
+      api_provider: "fireworks",
+      model: "deepseek-v4p1-flash-1214-ultrafast",
+    });
+    expect(
+      f.sqlite
+        .prepare("SELECT agent, api_provider, model FROM scheduled_tasks WHERE id = ?")
+        .get("task-1"),
+    ).toEqual({
+      agent: "claude",
+      api_provider: "fireworks",
+      model: "deepseek-v4p1-flash-1214-ultrafast",
+    });
+    const codex = await f.call("schedule_create", {
+      title: "Codex",
+      prompt: "確認",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new" },
+      agent: "codex",
+      api_provider: null,
+      model: "gpt-5-codex",
+    });
+    expect(codex.json).toMatchObject({
+      agent: "codex",
+      api_provider: null,
+      model: "gpt-5-codex",
+    });
+    const omitted = await f.call("schedule_create", {
+      title: "省略",
+      prompt: "確認",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new" },
+    });
+    expect(omitted.json).toMatchObject({ agent: null, api_provider: null, model: null });
+    const allNull = await f.call("schedule_create", {
+      title: "すべて null",
+      prompt: "確認",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new" },
+      agent: null,
+      api_provider: null,
+      model: null,
+    });
+    expect(allNull.json).toMatchObject({ agent: null, api_provider: null, model: null });
+    const reset = await f.call("schedule_edit", {
+      id: "task-1",
+      action: "update",
+      agent: null,
+      api_provider: null,
+      model: null,
+    });
+    expect(reset.json).toMatchObject({ agent: null, api_provider: null, model: null });
+    const changed = await f.call("schedule_edit", {
+      id: "task-1",
+      action: "update",
+      agent: "claude",
+      api_provider: "default",
+      model: "sonnet",
+    });
+    expect(changed.json).toMatchObject({
+      agent: "claude",
+      api_provider: "default",
+      model: "sonnet",
+    });
+    expect((await f.call("schedule_view", { id: "task-1" })).json).toEqual(changed.json);
+  });
+
+  it("既存の会話に届けるタスクでは組を指定できず、組の合わない指定も断る", async () => {
+    const f = fixture();
+    const cases: { input: Record<string, unknown>; text: string }[] = [
+      {
+        input: {
+          target: { kind: "this_conversation" },
+          agent: "claude",
+          api_provider: "default",
+          model: null,
+        },
+        text: "既存の会話に届けるタスクでは、エージェントと API プロバイダーとモデルを指定できません。",
+      },
+      {
+        input: { target: { kind: "new_once" }, agent: "claude", api_provider: null, model: null },
+        text: "Claude Code を選んだときは、API プロバイダーを指定してください。",
+      },
+      {
+        input: {
+          target: { kind: "new_once" },
+          agent: "codex",
+          api_provider: "default",
+          model: null,
+        },
+        text: "Codex を選んだときは、API プロバイダーを指定できません。",
+      },
+      {
+        input: { target: { kind: "new_once" }, agent: null, api_provider: "default", model: null },
+        text: "プロジェクトの設定に従うときは、API プロバイダーとモデルを指定できません。",
+      },
+      {
+        input: { target: { kind: "new_once" }, agent: "claude", api_provider: "default" },
+        text: "エージェントと API プロバイダーとモデルは 3 つとも指定するか、3 つとも省略してください。",
+      },
+      {
+        input: { target: { kind: "new_once" }, model: "opus" },
+        text: "エージェントと API プロバイダーとモデルは 3 つとも指定するか、3 つとも省略してください。",
+      },
+      {
+        input: {
+          target: { kind: "new_once" },
+          agent: "claude",
+          api_provider: "default",
+          model: "gpt-5",
+        },
+        text: "Claude Code のデフォルトでは、モデルは opus・sonnet・haiku から選んでください。",
+      },
+      {
+        input: {
+          target: { kind: "new_once" },
+          agent: "claude",
+          api_provider: "fireworks",
+          model: "other",
+        },
+        text: "Fireworks で使えるモデルは deepseek-v4p1-flash-1214-ultrafast だけです。",
+      },
+    ];
+    for (const entry of cases) {
+      const result = await f.call("schedule_create", {
+        title: "確認",
+        prompt: "状態を見て",
+        timing: { kind: "daily", time: "09:00" },
+        ...entry.input,
+      });
+      expect({ input: entry.input, result }).toEqual({
+        input: entry.input,
+        result: { isError: true, text: entry.text, json: null },
+      });
+    }
+    expect((await f.call("schedule_list", {})).json.total).toBe(0);
+    const conversation = await f.call("schedule_create", {
+      title: "既存",
+      prompt: "確認",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "this_conversation" },
+    });
+    const specified = await f.call("schedule_edit", {
+      id: conversation.json.id,
+      action: "update",
+      agent: "claude",
+      api_provider: "default",
+      model: null,
+    });
+    expect(specified).toEqual({
+      isError: true,
+      text: "既存の会話に届けるタスクでは、エージェントと API プロバイダーとモデルを指定できません。",
+      json: null,
+    });
+    const nullsOnly = await f.call("schedule_edit", {
+      id: conversation.json.id,
+      action: "update",
+      agent: null,
+      api_provider: null,
+      model: null,
+    });
+    expect(nullsOnly).toEqual({
+      isError: true,
+      text: "変える項目を 1 つ以上指定してください。",
+      json: null,
+    });
+    const newTask = await f.call("schedule_create", {
+      title: "新しい",
+      prompt: "確認",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new_once" },
+    });
+    const partial = await f.call("schedule_edit", {
+      id: newTask.json.id,
+      action: "update",
+      agent: "claude",
+    });
+    expect(partial).toEqual({
+      isError: true,
+      text: "エージェントと API プロバイダーとモデルは 3 つとも指定するか、3 つとも省略してください。",
+      json: null,
+    });
+  });
+
+  it("キーの無い接続先と候補に無いモデルは保存せず、候補の取得に失敗したときは既定と保存済みのモデルだけを受け付ける", async () => {
+    const unavailable = fixture({
+      models: async () =>
+        ok({
+          models: [],
+          apiProviders: [
+            { id: "default", available: true },
+            { id: "ollama-cloud", available: false },
+            { id: "fireworks", available: false },
+          ],
+        }),
+    });
+    for (const provider of ["ollama-cloud", "fireworks"] as const) {
+      const result = await unavailable.call("schedule_create", {
+        title: "確認",
+        prompt: "状態を見て",
+        timing: { kind: "daily", time: "09:00" },
+        target: { kind: "new_once" },
+        agent: "claude",
+        api_provider: provider,
+        model: null,
+      });
+      expect(result).toEqual({
+        isError: true,
+        text: apiProviderKeyMissingMessage[provider],
+        json: null,
+      });
+    }
+    expect((await unavailable.call("schedule_list", {})).json.total).toBe(0);
+
+    const f = fixture();
+    const badOllama = await f.call("schedule_create", {
+      title: "確認",
+      prompt: "状態を見て",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new_once" },
+      agent: "claude",
+      api_provider: "ollama-cloud",
+      model: "unknown:1",
+    });
+    expect(badOllama).toEqual({
+      isError: true,
+      text: "Ollama Cloud の候補に無いモデルです。モデルを選び直してください。",
+      json: null,
+    });
+    const badCodex = await f.call("schedule_create", {
+      title: "確認",
+      prompt: "状態を見て",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new_once" },
+      agent: "codex",
+      api_provider: null,
+      model: "unknown-model",
+    });
+    expect(badCodex).toEqual({
+      isError: true,
+      text: "Codex の候補に無いモデルです。モデルを選び直してください。",
+      json: null,
+    });
+
+    let fail = false;
+    const toggled = fixture({
+      models: async (agent, apiProvider) => {
+        if (fail && (apiProvider === "ollama-cloud" || agent === "codex"))
+          return err({ message: "モデルの一覧を取得できませんでした。" });
+        return defaultModels(agent, apiProvider);
+      },
+    });
+    const savedCodex = await toggled.call("schedule_create", {
+      title: "Codex",
+      prompt: "確認",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new_once" },
+      agent: "codex",
+      api_provider: null,
+      model: "gpt-5-codex",
+    });
+    expect(savedCodex.isError).toBe(false);
+    fail = true;
+    const defaultOllama = await toggled.call("schedule_create", {
+      title: "既定",
+      prompt: "確認",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new_once" },
+      agent: "claude",
+      api_provider: "ollama-cloud",
+      model: "deepseek-v4.1-flash:1214",
+    });
+    expect(defaultOllama.isError).toBe(false);
+    const unsavedOllama = await toggled.call("schedule_create", {
+      title: "候補",
+      prompt: "確認",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new_once" },
+      agent: "claude",
+      api_provider: "ollama-cloud",
+      model: "qwen3:235b",
+    });
+    expect(unsavedOllama).toEqual({
+      isError: true,
+      text: "Ollama Cloud の候補に無いモデルです。モデルを選び直してください。",
+      json: null,
+    });
+    const savedModel = await toggled.call("schedule_edit", {
+      id: savedCodex.json.id,
+      action: "update",
+      agent: "codex",
+      api_provider: null,
+      model: "gpt-5-codex",
+    });
+    expect(savedModel.isError).toBe(false);
+    const newCodex = await toggled.call("schedule_create", {
+      title: "新しい Codex",
+      prompt: "確認",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new_once" },
+      agent: "codex",
+      api_provider: null,
+      model: "gpt-5-codex",
+    });
+    expect(newCodex).toEqual({
+      isError: true,
+      text: "Codex の候補に無いモデルです。モデルを選び直してください。",
       json: null,
     });
   });

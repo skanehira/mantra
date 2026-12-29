@@ -1,6 +1,14 @@
 import type Database from "better-sqlite3";
 import {
+  resolveProjectAgent,
+  type Agent,
+  type ApiProvider,
+  type ResolvedAgent,
+} from "../../../../shared/agent";
+import { defaultAgentRead } from "../../../../shared/settings/default-agent";
+import {
   scheduleDeliveriesResponseSchema,
+  type ScheduleProjectView,
   type ScheduleTaskView,
 } from "../../../../shared/schedule/api";
 import type { z } from "zod";
@@ -21,6 +29,9 @@ type TaskRow = {
   target_kind: TargetKind;
   target_conversation_id: string | null;
   target_project_id: string | null;
+  agent: Agent | null;
+  api_provider: ApiProvider | null;
+  model: string | null;
   status: TaskStatus;
   next_run_at: number | null;
   revision: number;
@@ -52,6 +63,9 @@ function toTask(row: TaskRow): StoredTask {
     targetKind: row.target_kind,
     targetConversationId: row.target_conversation_id,
     targetProjectId: row.target_project_id,
+    agent: row.agent,
+    apiProvider: row.api_provider,
+    model: row.model,
     status: row.status,
     nextRunAt: row.next_run_at,
     revision: row.revision,
@@ -102,6 +116,9 @@ export function createScheduleReadRepository(sqlite: Database.Database) {
         conversationClosed: targetConversation?.closedAt != null,
         projectRemoved: !targetProject || targetProject.removedAt !== null,
       },
+      agent: task.agent,
+      apiProvider: task.apiProvider,
+      model: task.model,
       status: task.status,
       revision: task.revision,
       nextRunAt: task.status === "active" ? task.nextRunAt : null,
@@ -136,7 +153,55 @@ export function createScheduleReadRepository(sqlite: Database.Database) {
       | undefined;
     return row ? toTask(row) : null;
   };
+  const projectResolved = (id: string): ResolvedAgent | null => {
+    const row = sqlite
+      .prepare(
+        "SELECT agent, api_provider AS apiProvider, model, model_api_provider AS modelApiProvider FROM projects WHERE id = ? AND removed_at IS NULL",
+      )
+      .get(id) as
+      | {
+          agent: Agent | null;
+          apiProvider: ApiProvider | null;
+          model: string | null;
+          modelApiProvider: ApiProvider | null;
+        }
+      | undefined;
+    if (!row) return null;
+    const values = new Map(
+      (
+        sqlite
+          .prepare(
+            "SELECT key, value FROM settings WHERE key IN ('default_agent','default_api_provider','default_model')",
+          )
+          .all() as { key: string; value: string }[]
+      ).map((entry) => [entry.key, JSON.parse(entry.value) as unknown]),
+    );
+    const storedAgents = (
+      sqlite.prepare("SELECT agent FROM projects WHERE removed_at IS NULL").all() as {
+        agent: Agent | null;
+      }[]
+    ).map((entry) => entry.agent);
+    return resolveProjectAgent(row, defaultAgentRead(values, storedAgents));
+  };
+  const listProjects = (): ScheduleProjectView[] => {
+    const rows = sqlite
+      .prepare(
+        "SELECT id, name FROM projects WHERE removed_at IS NULL ORDER BY COALESCE(sort_order, rowid), rowid",
+      )
+      .all() as { id: string; name: string }[];
+    return rows.map(({ id, name }) => {
+      const resolved = projectResolved(id);
+      return {
+        id,
+        name,
+        resolvedAgent: resolved?.agent ?? "claude",
+        resolvedApiProvider: resolved?.apiProvider ?? null,
+        resolvedModel: resolved?.model ?? null,
+      };
+    });
+  };
   return {
+    listProjects,
     listTasks: (): ScheduleTaskView[] => sortTasksForList(allTasks()).map(taskView),
     getTask: (id: string): ScheduleTaskView | null => {
       const task = getStored(id);

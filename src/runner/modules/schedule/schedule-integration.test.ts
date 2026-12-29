@@ -17,6 +17,12 @@ import {
   scheduledTasks,
   workspaces,
 } from "../../../shared/db/schema";
+import {
+  apiProviderKeyMissingMessage,
+  fireworksDefaultModel,
+  ollamaDefaultModel,
+} from "../../../shared/agent";
+import { agentGroupMessages } from "../../../shared/schedule/task";
 import type { AgentScript } from "../../../shared/agent-script";
 import type { RunnerNotice } from "../../../shared/ipc";
 import { ScriptedAgent } from "../conversation/adapter/scripted-agent";
@@ -48,6 +54,7 @@ async function scheduleFixture(
   let runner: Awaited<ReturnType<typeof startRunnerApp>>;
   let agent: ScriptedAgent;
   let link: RunnerLink;
+  let currentScript = script;
   const clock = new ManualClock(T0);
   const notices: RunnerNotice[] = [];
   const logs: string[] = [];
@@ -71,7 +78,7 @@ async function scheduleFixture(
   const start = async () => {
     runnerDatabase = openMigratedDatabase(home);
     agent = new ScriptedAgent(
-      script,
+      currentScript,
       randomUUID,
       registeredCommands({
         wait: async () => {
@@ -166,12 +173,18 @@ async function scheduleFixture(
     prompt?: string;
     timing?: unknown;
     target?: unknown;
+    agent?: unknown;
+    apiProvider?: unknown;
+    model?: unknown;
   }) => {
     const response = await call("POST", "/schedule/tasks", {
       title: input.title ?? "デプロイの確認",
       prompt: input.prompt ?? "状態を確認してください。",
       timing: input.timing ?? { kind: "daily", time: "09:00" },
       target: input.target ?? { kind: "conversation", conversationId: "c1" },
+      ...(input.agent === undefined ? {} : { agent: input.agent }),
+      ...(input.apiProvider === undefined ? {} : { apiProvider: input.apiProvider }),
+      ...(input.model === undefined ? {} : { model: input.model }),
     });
     if (response.status !== 201) throw new Error(JSON.stringify(response.body));
     return response.body.task;
@@ -242,7 +255,8 @@ async function scheduleFixture(
     taskRow,
     deliveryRows,
     release,
-    async restart() {
+    async restart(nextScript?: AgentScript) {
+      if (nextScript !== undefined) currentScript = nextScript;
       await runner.shutdown();
       runnerDatabase.close();
       await start();
@@ -1070,7 +1084,9 @@ describe("同時の操作と二重の配達", () => {
     async (operation) => {
       const f = await scheduleFixture();
       f.seedConversation("c1", { title: "デプロイの確認" });
-      const task = await f.createTask({});
+      const task = await f.createTask(
+        operation === "編集" ? { target: { kind: "new", projectId: "p" } } : {},
+      );
       if (operation === "再開")
         await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
           expected_revision: 1,
@@ -1086,6 +1102,9 @@ describe("同時の操作と二重の配達", () => {
               ? f.runner.schedule.editTask(task.id, {
                   expectedRevision,
                   timing: { kind: "daily", time: "10:00" },
+                  agent: "claude",
+                  apiProvider: "default",
+                  model: "opus",
                 })
               : f.runner.schedule.editTask(task.id, { expectedRevision, active: true });
       const advancing = f.clock.advance(60 * 60 * 1000);
@@ -1112,6 +1131,9 @@ describe("同時の操作と二重の配達", () => {
         expect(f.taskRow(task.id)).toMatchObject({
           status: "active",
           nextRunAt: Date.parse("2026-12-27T10:00:00+09:00"),
+          agent: "claude",
+          apiProvider: "default",
+          model: "opus",
         });
         expect(deliveries).toHaveLength(0);
         expect(delivered).toBe(0);
@@ -1138,5 +1160,426 @@ describe("同時の操作と二重の配達", () => {
     const rows = f.deliveryRows(task.id);
     expect(rows).toHaveLength(1);
     expect(new Set(rows.map((row) => row.seq)).size).toBe(1);
+  });
+});
+
+function withModels(overrides: Partial<AgentScript> = {}): AgentScript {
+  const script: AgentScript = {
+    models: [
+      {
+        id: ollamaDefaultModel,
+        displayName: `${ollamaDefaultModel} (既定)`,
+        isDefault: true,
+        apiProvider: "ollama-cloud",
+      },
+      {
+        id: "qwen3:235b",
+        displayName: "qwen3:235b",
+        isDefault: false,
+        apiProvider: "ollama-cloud",
+      },
+      { id: "gpt-5-codex", displayName: "gpt-5-codex", isDefault: true, apiProvider: null },
+    ],
+    rules: [],
+    fallback: [{ hold: true }],
+  };
+  return { ...script, ...overrides } as AgentScript;
+}
+
+describe("タスクのエージェント・API プロバイダー・モデル", () => {
+  const runNow = async (
+    f: Awaited<ReturnType<typeof scheduleFixture>>,
+    id: string,
+    expectedRevision?: number,
+  ) =>
+    f.call("POST", `/schedule/tasks/${id}/run`, {
+      expected_revision: expectedRevision ?? f.taskRow(id).revision,
+    });
+  const conversationRow = (f: Awaited<ReturnType<typeof scheduleFixture>>, id: string) =>
+    f.db.select().from(conversations).where(eq(conversations.id, id)).get()!;
+
+  it("タスクで選んだエージェントと API プロバイダーとモデルで新しい会話が作られる", async () => {
+    const f = await scheduleFixture(withModels());
+    const task = await f.createTask({
+      target: { kind: "new", projectId: "p" },
+      agent: "claude",
+      apiProvider: "fireworks",
+      model: fireworksDefaultModel,
+    });
+    expect(task).toMatchObject({
+      agent: "claude",
+      apiProvider: "fireworks",
+      model: fireworksDefaultModel,
+    });
+    const ran = await runNow(f, task.id);
+    expect(ran.status).toBe(200);
+    const conversation = conversationRow(f, ran.body.conversationId);
+    expect(conversation).toMatchObject({
+      agent: "claude",
+      apiProvider: "fireworks",
+      modelOverride: fireworksDefaultModel,
+    });
+    expect(f.agent.opened.at(-1)).toMatchObject({
+      agent: "claude",
+      apiProvider: "fireworks",
+      model: fireworksDefaultModel,
+    });
+  });
+
+  it("モデルを選ばないときはタスクの組がプロジェクトの実効値と同じならプロジェクトのモデル、違うなら接続先の既定を使う", async () => {
+    const f = await scheduleFixture(withModels());
+    f.db
+      .update(projects)
+      .set({
+        agent: "claude",
+        apiProvider: "ollama-cloud",
+        model: "qwen3:235b",
+        modelApiProvider: "ollama-cloud",
+      })
+      .where(eq(projects.id, "p"))
+      .run();
+    const cases = [
+      {
+        group: { agent: "claude", apiProvider: "ollama-cloud", model: null },
+        expected: { agent: "claude", apiProvider: "ollama-cloud", model: "qwen3:235b" },
+      },
+      {
+        group: { agent: "claude", apiProvider: "default", model: null },
+        expected: { agent: "claude", apiProvider: "default", model: null },
+      },
+      {
+        group: { agent: "claude", apiProvider: "fireworks", model: null },
+        expected: { agent: "claude", apiProvider: "fireworks", model: fireworksDefaultModel },
+      },
+      {
+        group: { agent: "codex", apiProvider: null, model: null },
+        expected: { agent: "codex", apiProvider: null, model: null },
+      },
+      {
+        group: { agent: "claude", apiProvider: "default", model: "sonnet" },
+        expected: { agent: "claude", apiProvider: "default", model: "sonnet" },
+      },
+      {
+        group: { agent: null, apiProvider: null, model: null },
+        expected: { agent: "claude", apiProvider: "ollama-cloud", model: "qwen3:235b" },
+      },
+    ];
+    for (const entry of cases) {
+      const task = await f.createTask({
+        target: { kind: "new", projectId: "p" },
+        ...entry.group,
+      });
+      const ran = await runNow(f, task.id);
+      expect(ran.status).toBe(200);
+      const conversation = conversationRow(f, ran.body.conversationId);
+      expect(conversation).toMatchObject({
+        agent: entry.expected.agent,
+        apiProvider: entry.expected.apiProvider,
+        modelOverride: entry.group.model,
+      });
+      expect(f.agent.opened.at(-1)).toMatchObject({
+        agent: entry.expected.agent,
+        apiProvider: entry.expected.apiProvider,
+        model: entry.expected.model,
+      });
+    }
+  });
+
+  it("プロジェクトの設定を変えても、選んだタスクの組は変わらず、従うタスクは次に新しい会話を作るときに変わる。最初の実行で作った会話と既存の会話はその組のまま", async () => {
+    const f = await scheduleFixture(withModels());
+    const follow = await f.createTask({
+      target: { kind: "new", projectId: "p" },
+      timing: { kind: "daily", time: "09:00" },
+    });
+    const once = await f.createTask({
+      target: { kind: "new_once", projectId: "p" },
+      timing: { kind: "daily", time: "09:00" },
+    });
+    const picked = await f.createTask({
+      target: { kind: "new", projectId: "p" },
+      timing: { kind: "daily", time: "09:00" },
+      agent: "claude",
+      apiProvider: "default",
+      model: "opus",
+    });
+    const followFirst = await runNow(f, follow.id);
+    const onceFirst = await runNow(f, once.id);
+    const pickedFirst = await runNow(f, picked.id);
+    const onceConversation = onceFirst.body.conversationId;
+    expect(conversationRow(f, onceConversation)).toMatchObject({
+      agent: "claude",
+      apiProvider: "default",
+      modelOverride: null,
+    });
+    expect(conversationRow(f, pickedFirst.body.conversationId)).toMatchObject({
+      agent: "claude",
+      apiProvider: "default",
+      modelOverride: "opus",
+    });
+    f.db
+      .update(projects)
+      .set({
+        agent: "claude",
+        apiProvider: "ollama-cloud",
+        model: "qwen3:235b",
+        modelApiProvider: "ollama-cloud",
+      })
+      .where(eq(projects.id, "p"))
+      .run();
+    await f.clock.advance(61_000);
+    await f.settle();
+    const followSecond = await runNow(f, follow.id);
+    expect(followSecond.body.conversationId).not.toBe(followFirst.body.conversationId);
+    expect(conversationRow(f, followSecond.body.conversationId)).toMatchObject({
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      modelOverride: null,
+    });
+    expect(f.agent.opened.at(-1)).toMatchObject({
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "qwen3:235b",
+    });
+    const onceSecond = await runNow(f, once.id);
+    expect(onceSecond.body.conversationId).toBe(onceConversation);
+    expect(conversationRow(f, onceConversation)).toMatchObject({
+      agent: "claude",
+      apiProvider: "default",
+      modelOverride: null,
+    });
+    const pickedSecond = await runNow(f, picked.id);
+    expect(pickedSecond.body.conversationId).not.toBe(pickedFirst.body.conversationId);
+    expect(conversationRow(f, pickedSecond.body.conversationId)).toMatchObject({
+      agent: "claude",
+      apiProvider: "default",
+      modelOverride: "opus",
+    });
+    expect(f.agent.opened.at(-1)).toMatchObject({
+      agent: "claude",
+      apiProvider: "default",
+      model: "opus",
+    });
+    f.seedConversation("c2", { agent: "codex", apiProvider: null, title: "Codex の会話" });
+    const existing = await f.createTask({
+      target: { kind: "conversation", conversationId: "c2" },
+    });
+    const existingRun = await runNow(f, existing.id);
+    expect(existingRun.status).toBe(200);
+    expect(f.agent.opened.at(-1)).toMatchObject({ agent: "codex", apiProvider: null });
+  });
+
+  it("新しい会話を作る配達で使う API プロバイダーのキーが無いと会話を作らず理由を残し、タイマーがすぐに何度も起きず、キーが戻ると配達される", async () => {
+    const f = await scheduleFixture(withModels());
+    f.db
+      .update(projects)
+      .set({ agent: "claude", apiProvider: "fireworks" })
+      .where(eq(projects.id, "p"))
+      .run();
+    const picked = await f.createTask({
+      target: { kind: "new", projectId: "p" },
+      timing: { kind: "daily", time: "12:00" },
+      agent: "claude",
+      apiProvider: "fireworks",
+      model: null,
+    });
+    const follow = await f.createTask({
+      target: { kind: "new", projectId: "p" },
+      timing: { kind: "daily", time: "12:00" },
+    });
+    const runNowTask = await f.createTask({
+      target: { kind: "new", projectId: "p" },
+      timing: { kind: "daily", time: "23:00" },
+      agent: "claude",
+      apiProvider: "fireworks",
+      model: null,
+    });
+    await f.restart(withModels({ fireworks_available: false }));
+    for (const task of [picked, follow, runNowTask]) {
+      const before = f.taskRow(task.id);
+      const failed = await runNow(f, task.id);
+      expect(failed.status).toBe(409);
+      expect(failed.body.error).toEqual({
+        code: "conflict",
+        message: apiProviderKeyMissingMessage.fireworks,
+        details: { reason: "target_unavailable" },
+      });
+      const after = f.taskRow(task.id);
+      expect(after).toMatchObject({
+        status: "active",
+        nextRunAt: before.nextRunAt,
+        lastError: apiProviderKeyMissingMessage.fireworks,
+        revision: before.revision + 1,
+      });
+      expect(f.deliveryRows(task.id)).toHaveLength(0);
+    }
+    expect(f.db.select().from(conversations).all()).toHaveLength(0);
+    await f.clock.advance(5 * 60 * 60 * 1000);
+    await f.settle();
+    for (const task of [picked, follow, runNowTask]) {
+      expect(f.taskRow(task.id).revision).toBe(2);
+      expect(f.deliveryRows(task.id)).toHaveLength(0);
+    }
+    expect(f.db.select().from(conversations).all()).toHaveLength(0);
+    await f.restart(withModels({ fireworks_available: true }));
+    for (const task of [picked, follow]) {
+      const delivered = f.deliveryRows(task.id);
+      expect(delivered).toHaveLength(1);
+      expect(conversationRow(f, delivered[0]!.conversationId)).toMatchObject({
+        agent: "claude",
+        apiProvider: "fireworks",
+        modelOverride: null,
+      });
+      expect(f.taskRow(task.id).lastError).toBeNull();
+    }
+    expect(f.deliveryRows(runNowTask.id)).toHaveLength(0);
+    const deliveredNow = await runNow(f, runNowTask.id);
+    expect(deliveredNow.status).toBe(200);
+    expect(conversationRow(f, deliveredNow.body.conversationId)).toMatchObject({
+      agent: "claude",
+      apiProvider: "fireworks",
+      modelOverride: null,
+    });
+    expect(f.taskRow(runNowTask.id).lastError).toBeNull();
+  });
+
+  it("最初の実行で作った会話への配達では API プロバイダーのキーを確かめず、キーが無くなっても同じ会話に届く", async () => {
+    const f = await scheduleFixture(withModels());
+    f.db
+      .update(projects)
+      .set({ agent: "claude", apiProvider: "fireworks" })
+      .where(eq(projects.id, "p"))
+      .run();
+    const task = await f.createTask({
+      target: { kind: "new_once", projectId: "p" },
+      timing: { kind: "daily", time: "09:00" },
+    });
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    const first = f.deliveryRows(task.id);
+    expect(first).toHaveLength(1);
+    const conversationId = first[0]!.conversationId;
+    expect(conversationRow(f, conversationId)).toMatchObject({
+      agent: "claude",
+      apiProvider: "fireworks",
+      modelOverride: null,
+    });
+    await f.restart(withModels({ fireworks_available: false }));
+    await f.clock.advance(24 * 60 * 60 * 1000);
+    await f.settle();
+    const second = f.deliveryRows(task.id);
+    expect(second).toHaveLength(2);
+    expect(second[1]!.conversationId).toBe(conversationId);
+    expect(f.taskRow(task.id)).toMatchObject({
+      targetConversationId: conversationId,
+      lastDeliveryConversationId: conversationId,
+      lastError: null,
+    });
+    expect(f.db.select().from(conversations).all()).toHaveLength(1);
+  });
+
+  it("最初の実行で会話を作って使い回すタスクで組を変えると、次の配達で新しい会話を作り、前の会話は残る", async () => {
+    const f = await scheduleFixture(withModels());
+    const task = await f.createTask({
+      target: { kind: "new_once", projectId: "p" },
+      agent: "claude",
+      apiProvider: "default",
+      model: "opus",
+    });
+    const first = await runNow(f, task.id);
+    const firstConversation = first.body.conversationId;
+    const titleOnly = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
+      expected_revision: f.taskRow(task.id).revision,
+      title: "題名だけ",
+    });
+    expect(titleOnly.status).toBe(200);
+    expect(f.taskRow(task.id).targetConversationId).toBe(firstConversation);
+    const changed = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
+      expected_revision: f.taskRow(task.id).revision,
+      agent: "claude",
+      apiProvider: "default",
+      model: "sonnet",
+    });
+    expect(changed.status).toBe(200);
+    expect(changed.body.task.target.conversationId).toBeNull();
+    expect(f.taskRow(task.id).targetConversationId).toBeNull();
+    await f.clock.advance(61_000);
+    await f.settle();
+    const second = await runNow(f, task.id);
+    expect(second.status).toBe(200);
+    expect(second.body.conversationId).not.toBe(firstConversation);
+    expect(conversationRow(f, second.body.conversationId)).toMatchObject({
+      agent: "claude",
+      apiProvider: "default",
+      modelOverride: "sonnet",
+    });
+    expect(conversationRow(f, firstConversation)).toMatchObject({
+      agent: "claude",
+      apiProvider: "default",
+      modelOverride: "opus",
+    });
+  });
+
+  it("既存の会話に届けるタスクでは API で組を指定できず、候補に無いモデルも断る", async () => {
+    const f = await scheduleFixture(withModels());
+    f.seedConversation("c1", { title: "デプロイの確認" });
+    const conversationWithGroup = await f.call("POST", "/schedule/tasks", {
+      title: "既存",
+      prompt: "確認してください。",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "conversation", conversationId: "c1" },
+      agent: "claude",
+      apiProvider: "default",
+      model: null,
+    });
+    expect(conversationWithGroup.status).toBe(400);
+    expect(conversationWithGroup.body.error).toEqual({
+      code: "invalid_input",
+      message: agentGroupMessages.conversationSpecified,
+    });
+    const badModel = await f.call("POST", "/schedule/tasks", {
+      title: "新しい",
+      prompt: "確認してください。",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new_once", projectId: "p" },
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "unknown:1",
+    });
+    expect(badModel.status).toBe(400);
+    expect(badModel.body.error).toEqual({
+      code: "invalid_input",
+      message: "Ollama Cloud の候補に無いモデルです。モデルを選び直してください。",
+    });
+    const created = await f.call("POST", "/schedule/tasks", {
+      title: "新しい",
+      prompt: "確認してください。",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new_once", projectId: "p" },
+      agent: "codex",
+      apiProvider: null,
+      model: "gpt-5-codex",
+    });
+    expect(created.status).toBe(201);
+    const partial = await f.call("POST", `/schedule/tasks/${created.body.task.id}/edit`, {
+      expected_revision: 1,
+      agent: "claude",
+    });
+    expect(partial.status).toBe(400);
+    expect(partial.body.error).toEqual({
+      code: "invalid_input",
+      message: agentGroupMessages.incomplete,
+    });
+    const conversation = await f.createTask({});
+    const specified = await f.call("POST", `/schedule/tasks/${conversation.id}/edit`, {
+      expected_revision: 1,
+      agent: "claude",
+      apiProvider: "default",
+      model: null,
+    });
+    expect(specified.status).toBe(400);
+    expect(specified.body.error).toEqual({
+      code: "invalid_input",
+      message: agentGroupMessages.conversationSpecified,
+    });
   });
 });

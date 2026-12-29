@@ -35,6 +35,9 @@ function taskView(overrides: Partial<ScheduleTaskView> = {}): ScheduleTaskView {
       conversationClosed: false,
       projectRemoved: false,
     },
+    agent: null,
+    apiProvider: null,
+    model: null,
     status: "active",
     revision: 3,
     nextRunAt: Date.parse("2026-12-28T09:00:00+09:00"),
@@ -81,6 +84,14 @@ function apiMock(overrides: Partial<ScheduleApi> = {}): ScheduleApi {
     clearEnded: vi.fn(async () => ({ deleted: 0 })),
     timeZone: vi.fn(async () => TZ),
     projects: vi.fn(async () => [{ id: "p", name: "shop-api" }]),
+    models: vi.fn(async () => ({
+      models: [],
+      apiProviders: [
+        { id: "default" as const, available: true },
+        { id: "ollama-cloud" as const, available: true },
+        { id: "fireworks" as const, available: true },
+      ],
+    })),
     conversations: vi.fn(async () => [{ id: "c1", title: "デプロイの確認" }]),
     ...overrides,
   };
@@ -313,8 +324,11 @@ describe("スマホの定期タスク", () => {
       />,
     );
     expect(await screen.findByText("プロジェクトを読み込めません")).toBeInTheDocument();
+    expect(screen.queryByLabelText("定期タスクの名前")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "作成する" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
     expect(await screen.findByLabelText("定期タスクの名前")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "作成する" })).toBeInTheDocument();
   });
 
   it("新規の画面で会話の一覧の読み込みに失敗したら理由と再読み込みを出し、再読み込みで選択肢が戻る", async () => {
@@ -555,11 +569,28 @@ describe("スマホの定期タスク", () => {
     expect(await screen.findByLabelText("定期タスクの名前")).toBeInTheDocument();
   });
 
-  it("詳細でプロジェクトや会話の一覧の読み込みに失敗したら、欄の近くに理由と再読み込みを出す", async () => {
+  it("詳細でプロジェクトの選択肢の読み込みに失敗したら欄とボタンの代わりに理由と再読み込みを出し、押すと読み直す", async () => {
     const projects = vi
       .fn<ScheduleApi["projects"]>()
       .mockRejectedValueOnce(new Error("プロジェクトを読み込めません"))
       .mockResolvedValueOnce([{ id: "p", name: "shop-api" }]);
+    renderSwr(
+      <ScheduleDetailScreen
+        id="t1"
+        tab="rules"
+        services={services({ api: apiMock({ projects }) })}
+        navigation={createMemoryNavigation("/schedule/t1")}
+      />,
+    );
+    expect(await screen.findByText("プロジェクトを読み込めません")).toBeInTheDocument();
+    expect(screen.queryByLabelText("定期タスクの名前")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "今すぐ実行" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
+    await waitFor(() => expect(projects).toHaveBeenCalledTimes(2));
+    expect(await screen.findByLabelText("定期タスクの名前")).toBeInTheDocument();
+  });
+
+  it("詳細で会話の一覧の読み込みに失敗したら、欄の近くに理由と再読み込みを出す", async () => {
     const conversations = vi
       .fn<ScheduleApi["conversations"]>()
       .mockRejectedValueOnce(new Error("会話を読み込めません"))
@@ -568,21 +599,13 @@ describe("スマホの定期タスク", () => {
       <ScheduleDetailScreen
         id="t1"
         tab="rules"
-        services={services({ api: apiMock({ projects, conversations }) })}
+        services={services({ api: apiMock({ conversations }) })}
         navigation={createMemoryNavigation("/schedule/t1")}
       />,
     );
-    expect(await screen.findByText("プロジェクトを読み込めません")).toBeInTheDocument();
     expect(await screen.findByText("会話を読み込めません")).toBeInTheDocument();
-    const retry = screen.getAllByRole("button", { name: "再読み込み" });
-    expect(retry).toHaveLength(2);
-    fireEvent.click(retry[0]!);
-    fireEvent.click(retry[1]!);
-    await waitFor(() => expect(projects).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
     await waitFor(() => expect(conversations).toHaveBeenCalledTimes(2));
-    await waitFor(() =>
-      expect(screen.queryByText("プロジェクトを読み込めません")).not.toBeInTheDocument(),
-    );
     await waitFor(() => expect(screen.queryByText("会話を読み込めません")).not.toBeInTheDocument());
   });
 
@@ -725,4 +748,81 @@ describe("スマホの定期タスク", () => {
       await screen.findByText("保存できませんでした。もう一度お試しください。"),
     ).toBeInTheDocument();
   });
+});
+
+it("作成・詳細画面でエージェントと API プロバイダーとモデルの欄が新しい会話のときだけ出て、実効値と Codex の OpenAI を出し、選択欄が 44px 以上ある", async () => {
+  const projects = vi.fn(async () => [
+    {
+      id: "p",
+      name: "shop-api",
+      resolvedAgent: "codex" as const,
+      resolvedApiProvider: null,
+      resolvedModel: null,
+    },
+  ]);
+  renderSwr(
+    <ScheduleNewScreen
+      services={services({ api: apiMock({ projects }) })}
+      navigation={createMemoryNavigation("/schedule/new")}
+    />,
+  );
+  expect(
+    await screen.findByText("プロジェクトの設定: Codex / OpenAI / Codex の既定"),
+  ).toBeInTheDocument();
+  const agent = screen.getByLabelText("エージェント");
+  const provider = screen.getByLabelText("API プロバイダー");
+  const model = screen.getByLabelText("モデル");
+  expect(agent.className).toContain("h-11");
+  expect(provider.className).toContain("h-11");
+  expect(model.className).toContain("h-11");
+  expect(provider).toBeDisabled();
+  fireEvent.change(agent, { target: { value: "codex" } });
+  expect(provider).toBeDisabled();
+  expect(provider).toHaveDisplayValue("OpenAI");
+  fireEvent.change(screen.getByLabelText("配達先"), { target: { value: "conversation" } });
+  expect(screen.queryByLabelText("エージェント")).not.toBeInTheDocument();
+  cleanup();
+  const newOnce = {
+    kind: "new_once" as const,
+    conversationId: null,
+    projectId: "p",
+    projectName: "shop-api",
+    conversationTitle: null,
+    conversationExists: false,
+    conversationClosed: false,
+    projectRemoved: false,
+  };
+  renderSwr(
+    <ScheduleDetailScreen
+      id="t1"
+      tab="rules"
+      services={services({
+        api: apiMock({
+          get: vi.fn(async () =>
+            taskView({
+              target: newOnce,
+              agent: "claude",
+              apiProvider: "default",
+              model: "opus",
+            }),
+          ),
+        }),
+      })}
+      navigation={createMemoryNavigation("/schedule/t1")}
+    />,
+  );
+  expect(await screen.findByLabelText("エージェント")).toHaveValue("claude");
+  expect(screen.getByLabelText("API プロバイダー")).toHaveValue("default");
+  expect(screen.getByLabelText("モデル")).toHaveValue("opus");
+  cleanup();
+  renderSwr(
+    <ScheduleDetailScreen
+      id="t1"
+      tab="rules"
+      services={services({ api: apiMock({ get: vi.fn(async () => taskView()) }) })}
+      navigation={createMemoryNavigation("/schedule/t1")}
+    />,
+  );
+  expect(await screen.findByLabelText("定期タスクの名前")).toBeInTheDocument();
+  expect(screen.queryByLabelText("エージェント")).not.toBeInTheDocument();
 });

@@ -1,8 +1,22 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { fc, test } from "@fast-check/vitest";
+import {
+  apiProviderKeyMissingMessage,
+  claudeDefaultModelLabel,
+  claudeModelList,
+  codexDefaultModelLabel,
+  fireworksDefaultModel,
+  fireworksDefaultModelLabel,
+  ollamaDefaultModel,
+  ollamaDefaultModelLabel,
+  type Agent,
+  type AgentModels,
+  type ApiProvider,
+} from "../../../shared/agent";
 import type { ScheduleDeliveryView, ScheduleTaskView } from "../../../shared/schedule/api";
 import type { ServerMessage } from "../../../shared/ws";
 import { ScheduleApiError, type ScheduleApi } from "../../lib/schedule/api";
@@ -15,6 +29,7 @@ import {
   scheduleTabFromQuery,
 } from "./schedule-detail-page";
 import {
+  buildCreateSend,
   buildUpdateSend,
   conflictMessage,
   defaultNewValues,
@@ -50,6 +65,9 @@ function taskView(overrides: Partial<ScheduleTaskView> = {}): ScheduleTaskView {
       conversationClosed: false,
       projectRemoved: false,
     },
+    agent: null,
+    apiProvider: null,
+    model: null,
     status: "active",
     revision: 3,
     nextRunAt: Date.parse("2026-12-27T19:30:00+09:00"),
@@ -86,6 +104,18 @@ function delivery(
   };
 }
 
+function modelsResponse(overrides: Partial<AgentModels> = {}): AgentModels {
+  return {
+    models: [],
+    apiProviders: [
+      { id: "default", available: true },
+      { id: "ollama-cloud", available: true },
+      { id: "fireworks", available: true },
+    ],
+    ...overrides,
+  };
+}
+
 function apiMock(overrides: Partial<ScheduleApi> = {}): ScheduleApi {
   return {
     list: vi.fn(async () => []),
@@ -102,6 +132,7 @@ function apiMock(overrides: Partial<ScheduleApi> = {}): ScheduleApi {
     clearEnded: vi.fn(async () => ({ deleted: 0 })),
     timeZone: vi.fn(async () => TZ),
     projects: vi.fn(async () => [{ id: "p", name: "shop-api" }]),
+    models: vi.fn(async () => modelsResponse()),
     conversations: vi.fn(async () => [{ id: "c1", title: "デプロイの確認" }]),
     ...overrides,
   };
@@ -841,30 +872,34 @@ describe("PC の定期タスクの詳細", () => {
     );
   });
 
-  it("プロジェクトや会話の一覧の読み込みに失敗したら、欄の近くに理由と再読み込みを出し、プロジェクトがありませんとは出さない", async () => {
+  it("プロジェクトの選択肢の読み込みに失敗したら欄とボタンの代わりに理由と再読み込みを出し、押すと読み直す", async () => {
     const projects = vi
       .fn<ScheduleApi["projects"]>()
       .mockRejectedValueOnce(new Error("プロジェクトを読み込めません"))
       .mockResolvedValueOnce([{ id: "p", name: "shop-api" }]);
+    renderDetail({ api: apiMock({ projects }) });
+    expect(await screen.findByText("プロジェクトを読み込めません")).toBeInTheDocument();
+    expect(
+      screen.queryByText("プロジェクトがありません。先にプロジェクトを登録してください。"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("定期タスクの名前")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "今すぐ実行" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "削除する" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
+    await waitFor(() => expect(projects).toHaveBeenCalledTimes(2));
+    expect(await screen.findByLabelText("定期タスクの名前")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "今すぐ実行" })).toBeInTheDocument();
+  });
+
+  it("会話の一覧の読み込みに失敗したら、欄の近くに理由と再読み込みを出す", async () => {
     const conversations = vi
       .fn<ScheduleApi["conversations"]>()
       .mockRejectedValueOnce(new Error("会話を読み込めません"))
       .mockResolvedValueOnce([{ id: "c1", title: "デプロイの確認" }]);
-    renderDetail({ api: apiMock({ projects, conversations }) });
-    expect(await screen.findByText("プロジェクトを読み込めません")).toBeInTheDocument();
+    renderDetail({ api: apiMock({ conversations }) });
     expect(await screen.findByText("会話を読み込めません")).toBeInTheDocument();
-    expect(
-      screen.queryByText("プロジェクトがありません。先にプロジェクトを登録してください。"),
-    ).not.toBeInTheDocument();
-    const retry = screen.getAllByRole("button", { name: "再読み込み" });
-    expect(retry).toHaveLength(2);
-    fireEvent.click(retry[0]!);
-    fireEvent.click(retry[1]!);
-    await waitFor(() => expect(projects).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
     await waitFor(() => expect(conversations).toHaveBeenCalledTimes(2));
-    await waitFor(() =>
-      expect(screen.queryByText("プロジェクトを読み込めません")).not.toBeInTheDocument(),
-    );
     await waitFor(() => expect(screen.queryByText("会話を読み込めません")).not.toBeInTheDocument());
   });
 
@@ -1009,9 +1044,12 @@ describe("新しい定期タスク", () => {
       <ScheduleNewPage controller={controller()} api={apiMock({ projects })} now={() => NOW} />,
     );
     expect(await screen.findByText("プロジェクトを読み込めません")).toBeInTheDocument();
+    expect(screen.queryByLabelText("定期タスクの名前")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "作成する" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
     await waitFor(() => expect(projects).toHaveBeenCalledTimes(2));
     expect(await screen.findByLabelText("定期タスクの名前")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "作成する" })).toBeInTheDocument();
   });
 
   it("実行時刻の種類を変えると種類ごとの初めの値になり、間隔の切り替えでは数値を保つ", async () => {
@@ -1453,5 +1491,564 @@ describe("編集の欄の状態機械", () => {
     expect(scheduleTabFromQuery("tab=records")).toBe("records");
     expect(scheduleNewInitialProject("project=p1")).toBe("p1");
     expect(scheduleNewInitialProject(undefined)).toBeUndefined();
+  });
+});
+
+describe("エージェント・API プロバイダー・モデルの欄", () => {
+  const project = (overrides: Record<string, unknown> = {}) => ({
+    id: "p",
+    name: "shop-api",
+    resolvedAgent: "claude" as const,
+    resolvedApiProvider: "default" as const,
+    resolvedModel: null,
+    ...overrides,
+  });
+  const newOnceTarget = {
+    kind: "new_once" as const,
+    conversationId: null,
+    projectId: "p",
+    projectName: "shop-api",
+    conversationTitle: null,
+    conversationExists: false,
+    conversationClosed: false,
+    projectRemoved: false,
+  };
+  const modelCandidates = async (agent: Agent, apiProvider?: ApiProvider): Promise<AgentModels> => {
+    if (agent === "codex")
+      return modelsResponse({
+        models: [
+          { id: "gpt-5-codex", displayName: "gpt-5-codex", isDefault: true, apiProvider: null },
+        ],
+        apiProviders: [],
+      });
+    if (apiProvider === "ollama-cloud")
+      return modelsResponse({
+        models: [
+          {
+            id: ollamaDefaultModel,
+            displayName: ollamaDefaultModelLabel,
+            isDefault: true,
+            apiProvider: "ollama-cloud",
+          },
+          {
+            id: "qwen3:235b",
+            displayName: "qwen3:235b",
+            isDefault: false,
+            apiProvider: "ollama-cloud",
+          },
+        ],
+      });
+    if (apiProvider === "fireworks")
+      return modelsResponse({
+        models: [
+          {
+            id: fireworksDefaultModel,
+            displayName: fireworksDefaultModelLabel,
+            isDefault: true,
+            apiProvider: "fireworks",
+          },
+        ],
+      });
+    return modelsResponse({ models: [...claudeModelList] });
+  };
+  const renderNew = (apiOverrides: Partial<ScheduleApi> = {}) => {
+    const api = apiMock({ projects: vi.fn(async () => [project()]), ...apiOverrides });
+    renderSwrNew(api);
+    return api;
+  };
+  const renderSwrNew = (api: ScheduleApi) =>
+    renderSwr(<ScheduleNewPage controller={controller()} api={api} now={() => NOW} />);
+  const renderDetailWith = (task: ScheduleTaskView, apiOverrides: Partial<ScheduleApi> = {}) => {
+    const api = apiMock({ get: vi.fn(async () => task), ...apiOverrides });
+    renderSwr(
+      <ScheduleDetailPage
+        controller={controller()}
+        api={api}
+        taskId={task.id}
+        tab="rules"
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+    );
+    return api;
+  };
+
+  it("新しい会話の配達先ではエージェントと API プロバイダーとモデルの欄を Tab で移り、選択肢を選べる", async () => {
+    const user = userEvent.setup();
+    renderNew({ models: vi.fn(modelCandidates) });
+    const title = await screen.findByLabelText("定期タスクの名前");
+    title.focus();
+    await user.tab();
+    expect(screen.getByLabelText("指示")).toHaveFocus();
+    await user.tab();
+    expect(screen.getByLabelText("配達先")).toHaveFocus();
+    await user.tab();
+    expect(screen.getByLabelText("プロジェクト")).toHaveFocus();
+    await user.tab();
+    expect(screen.getByLabelText("エージェント")).toHaveFocus();
+    expect(screen.getByLabelText("エージェント").tagName).toBe("SELECT");
+    await user.selectOptions(screen.getByLabelText("エージェント"), "claude");
+    await waitFor(() => expect(screen.getByRole("option", { name: "sonnet" })).toBeInTheDocument());
+    await user.tab();
+    expect(screen.getByLabelText("API プロバイダー")).toHaveFocus();
+    expect(screen.getByLabelText("API プロバイダー").tagName).toBe("SELECT");
+    await user.selectOptions(screen.getByLabelText("API プロバイダー"), "default");
+    await user.tab();
+    expect(screen.getByLabelText("モデル")).toHaveFocus();
+    expect(screen.getByLabelText("モデル").tagName).toBe("SELECT");
+    await user.selectOptions(screen.getByLabelText("モデル"), "sonnet");
+    expect(screen.getByLabelText("モデル")).toHaveValue("sonnet");
+  });
+
+  it("既存の会話に届けるタスクの作成・詳細画面にはエージェントと API プロバイダーとモデルの欄が出ない", async () => {
+    renderDetailWith(taskView());
+    await screen.findByLabelText("定期タスクの名前");
+    expect(screen.queryByLabelText("エージェント")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("API プロバイダー")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("モデル")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("配達先"), { target: { value: "new_once" } });
+    expect(screen.getByLabelText("エージェント")).toBeInTheDocument();
+    expect(screen.getByLabelText("API プロバイダー")).toBeInTheDocument();
+    expect(screen.getByLabelText("モデル")).toBeInTheDocument();
+    cleanup();
+    renderNew();
+    expect(await screen.findByLabelText("エージェント")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("配達先"), { target: { value: "conversation" } });
+    expect(screen.queryByLabelText("エージェント")).not.toBeInTheDocument();
+  });
+
+  it("プロジェクトの設定に従うでプロジェクトの実効値を出し、Codex では API プロバイダーが OpenAI で選べない", async () => {
+    renderNew({
+      projects: vi.fn(async () => [
+        project({ resolvedAgent: "codex", resolvedApiProvider: null, resolvedModel: null }),
+      ]),
+    });
+    expect(
+      await screen.findByText("プロジェクトの設定: Codex / OpenAI / Codex の既定"),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("API プロバイダー")).toBeDisabled();
+    expect(screen.getByLabelText("モデル")).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("エージェント"), { target: { value: "codex" } });
+    expect(screen.getByLabelText("API プロバイダー")).toBeDisabled();
+    expect(screen.getByLabelText("API プロバイダー")).toHaveDisplayValue("OpenAI");
+    expect(screen.getByLabelText("モデル")).toBeEnabled();
+    cleanup();
+    renderNew({
+      projects: vi.fn(async () => [
+        project({ resolvedApiProvider: "ollama-cloud", resolvedModel: "qwen3:235b" }),
+      ]),
+    });
+    expect(
+      await screen.findByText("プロジェクトの設定: Claude Code / Ollama Cloud / qwen3:235b"),
+    ).toBeInTheDocument();
+  });
+
+  it("エージェントを Claude Code に変えるとプロジェクトの実効値の接続先を選び、使えなければデフォルトに選び直す", async () => {
+    const models = vi.fn(async () =>
+      modelsResponse({
+        apiProviders: [
+          { id: "default", available: true },
+          { id: "ollama-cloud", available: false },
+          { id: "fireworks", available: true },
+        ],
+        models: [
+          {
+            id: ollamaDefaultModel,
+            displayName: ollamaDefaultModelLabel,
+            isDefault: true,
+            apiProvider: "ollama-cloud",
+          },
+        ],
+      }),
+    );
+    renderNew({
+      models,
+      projects: vi.fn(async () => [
+        project({ resolvedApiProvider: "ollama-cloud", resolvedModel: ollamaDefaultModel }),
+      ]),
+    });
+    await screen.findByText(
+      "プロジェクトの設定: Claude Code / Ollama Cloud / deepseek-v4.1-flash:1214",
+    );
+    fireEvent.change(screen.getByLabelText("エージェント"), { target: { value: "claude" } });
+    await waitFor(() => expect(screen.getByLabelText("API プロバイダー")).toHaveValue("default"));
+    expect(screen.getByLabelText("モデル")).toHaveValue("");
+    cleanup();
+    renderNew({
+      models: vi.fn(async () => modelsResponse({ models: [...claudeModelList] })),
+      projects: vi.fn(async () => [
+        project({ resolvedApiProvider: "ollama-cloud", resolvedModel: ollamaDefaultModel }),
+      ]),
+    });
+    await screen.findByText(
+      "プロジェクトの設定: Claude Code / Ollama Cloud / deepseek-v4.1-flash:1214",
+    );
+    fireEvent.change(screen.getByLabelText("エージェント"), { target: { value: "claude" } });
+    await waitFor(() =>
+      expect(screen.getByLabelText("API プロバイダー")).toHaveValue("ollama-cloud"),
+    );
+    expect(screen.getByLabelText("モデル")).toHaveValue(ollamaDefaultModel);
+    cleanup();
+    renderNew({
+      projects: vi.fn(async () => [
+        project({ resolvedAgent: "codex", resolvedApiProvider: null, resolvedModel: null }),
+      ]),
+    });
+    await screen.findByText("プロジェクトの設定: Codex / OpenAI / Codex の既定");
+    fireEvent.change(screen.getByLabelText("エージェント"), { target: { value: "claude" } });
+    await waitFor(() => expect(screen.getByLabelText("API プロバイダー")).toHaveValue("default"));
+  });
+
+  it("接続先の利用可否を確認しているあいだと確認に失敗したあいだは Ollama Cloud と Fireworks を選べない", async () => {
+    let resolveModels: (value: AgentModels) => void = () => {};
+    const pending = new Promise<AgentModels>((resolve) => {
+      resolveModels = resolve;
+    });
+    renderNew({
+      models: vi.fn(() => pending),
+      projects: vi.fn(async () => [project({ resolvedApiProvider: "ollama-cloud" })]),
+    });
+    await screen.findByText(
+      "プロジェクトの設定: Claude Code / Ollama Cloud / deepseek-v4.1-flash:1214 (既定)",
+    );
+    fireEvent.change(screen.getByLabelText("エージェント"), { target: { value: "claude" } });
+    expect(screen.getByLabelText("API プロバイダー")).toHaveValue("ollama-cloud");
+    expect(await screen.findByText("接続先の利用可否を確認しています…")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Ollama Cloud" })).toBeDisabled();
+    expect(screen.getByRole("option", { name: "Fireworks" })).toBeDisabled();
+    resolveModels(modelsResponse({ models: [...claudeModelList] }));
+    await waitFor(() => expect(screen.getByRole("option", { name: "Ollama Cloud" })).toBeEnabled());
+    cleanup();
+    const models = vi
+      .fn<ScheduleApi["models"]>()
+      .mockRejectedValueOnce(new Error("確認に失敗"))
+      .mockResolvedValue(modelsResponse({ models: [...claudeModelList] }));
+    renderNew({ models });
+    await screen.findByText("プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定");
+    fireEvent.change(screen.getByLabelText("エージェント"), { target: { value: "claude" } });
+    expect(await screen.findByText("接続先の利用可否を確認できませんでした。")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Ollama Cloud" })).toBeDisabled();
+    expect(screen.getByRole("option", { name: "Fireworks" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
+    await waitFor(() => expect(screen.getByRole("option", { name: "Ollama Cloud" })).toBeEnabled());
+    expect(models).toHaveBeenCalledTimes(2);
+  });
+
+  it("キーの無い Ollama Cloud や Fireworks は選べず、欄の下に案内を出す", async () => {
+    renderNew({
+      models: vi.fn(async () =>
+        modelsResponse({
+          apiProviders: [
+            { id: "default", available: true },
+            { id: "ollama-cloud", available: false },
+            { id: "fireworks", available: false },
+          ],
+        }),
+      ),
+    });
+    await screen.findByLabelText("エージェント");
+    fireEvent.change(screen.getByLabelText("エージェント"), { target: { value: "claude" } });
+    expect(await screen.findByText(apiProviderKeyMissingMessage["ollama-cloud"])).toHaveAttribute(
+      "role",
+      "status",
+    );
+    expect(screen.getByText(apiProviderKeyMissingMessage.fireworks)).toHaveAttribute(
+      "role",
+      "status",
+    );
+    expect(screen.getByRole("option", { name: "Ollama Cloud" })).toBeDisabled();
+    expect(screen.getByRole("option", { name: "Fireworks" })).toBeDisabled();
+  });
+
+  it("モデルの欄は接続先ごとの候補から選べ、選ばなければ接続先の既定になる", async () => {
+    renderNew({ models: vi.fn(modelCandidates) });
+    await screen.findByLabelText("エージェント");
+    fireEvent.change(screen.getByLabelText("エージェント"), { target: { value: "claude" } });
+    await waitFor(() => expect(screen.getByRole("option", { name: "opus" })).toBeInTheDocument());
+    expect(screen.getByLabelText("モデル")).toHaveValue("");
+    expect(screen.getByRole("option", { name: claudeDefaultModelLabel })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("API プロバイダー"), {
+      target: { value: "ollama-cloud" },
+    });
+    expect(screen.getByLabelText("モデル")).toHaveValue(ollamaDefaultModel);
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: ollamaDefaultModelLabel })).toBeInTheDocument(),
+    );
+    expect(screen.getByRole("option", { name: "qwen3:235b" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("API プロバイダー"), {
+      target: { value: "fireworks" },
+    });
+    expect(screen.getByLabelText("モデル")).toHaveValue(fireworksDefaultModel);
+    expect(screen.getByRole("option", { name: fireworksDefaultModelLabel })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("エージェント"), { target: { value: "codex" } });
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: "gpt-5-codex" })).toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText("モデル")).toHaveValue("");
+    expect(screen.getByRole("option", { name: codexDefaultModelLabel })).toBeInTheDocument();
+  });
+
+  it("エージェントか API プロバイダーを変えるとモデルはその組の既定に戻る", async () => {
+    renderNew({ models: vi.fn(modelCandidates) });
+    await screen.findByLabelText("エージェント");
+    fireEvent.change(screen.getByLabelText("エージェント"), { target: { value: "claude" } });
+    await waitFor(() => expect(screen.getByRole("option", { name: "sonnet" })).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText("モデル"), { target: { value: "sonnet" } });
+    expect(screen.getByLabelText("モデル")).toHaveValue("sonnet");
+    fireEvent.change(screen.getByLabelText("API プロバイダー"), {
+      target: { value: "ollama-cloud" },
+    });
+    expect(screen.getByLabelText("モデル")).toHaveValue(ollamaDefaultModel);
+    fireEvent.change(screen.getByLabelText("API プロバイダー"), { target: { value: "default" } });
+    expect(screen.getByLabelText("モデル")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("モデル"), { target: { value: "haiku" } });
+    fireEvent.change(screen.getByLabelText("エージェント"), { target: { value: "codex" } });
+    expect(screen.getByLabelText("モデル")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("エージェント"), { target: { value: "claude" } });
+    expect(screen.getByLabelText("モデル")).toHaveValue("");
+  });
+
+  it("プロジェクトを変えると従う設定の実効値の表示をそのプロジェクトの値に変え、選んだ組は変えない", async () => {
+    renderNew({
+      models: vi.fn(modelCandidates),
+      projects: vi.fn(async () => [
+        project(),
+        project({
+          id: "q",
+          name: "notes-cli",
+          resolvedAgent: "codex",
+          resolvedApiProvider: null,
+          resolvedModel: null,
+        }),
+      ]),
+    });
+    expect(
+      await screen.findByText("プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定"),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("プロジェクト"), { target: { value: "q" } });
+    expect(
+      await screen.findByText("プロジェクトの設定: Codex / OpenAI / Codex の既定"),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("エージェント"), { target: { value: "claude" } });
+    await waitFor(() => expect(screen.getByRole("option", { name: "sonnet" })).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText("モデル"), { target: { value: "sonnet" } });
+    fireEvent.change(screen.getByLabelText("プロジェクト"), { target: { value: "p" } });
+    expect(screen.getByLabelText("エージェント")).toHaveValue("claude");
+    expect(screen.getByLabelText("API プロバイダー")).toHaveValue("default");
+    expect(screen.getByLabelText("モデル")).toHaveValue("sonnet");
+  });
+
+  it("配達先を既存の会話に変えると書きかけの組を空にして保存し、既存の会話から新しい会話に変えると組は空から始まる", async () => {
+    const patch = vi.fn(async () => taskView({ revision: 4 }));
+    renderDetailWith(
+      taskView({
+        target: newOnceTarget,
+        agent: "claude",
+        apiProvider: "default",
+        model: "opus",
+      }),
+      { patch, models: vi.fn(modelCandidates) },
+    );
+    await screen.findByLabelText("モデル");
+    expect(screen.getByLabelText("エージェント")).toHaveValue("claude");
+    fireEvent.change(screen.getByLabelText("配達先"), { target: { value: "conversation" } });
+    expect(screen.queryByLabelText("エージェント")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: "デプロイの確認" })).toBeInTheDocument(),
+    );
+    fireEvent.change(screen.getByLabelText("会話"), { target: { value: "c1" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存する" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect(patch).toHaveBeenCalledWith("t1", {
+      expected_revision: 3,
+      target: { kind: "conversation", conversationId: "c1" },
+      agent: null,
+      apiProvider: null,
+      model: null,
+    });
+    cleanup();
+    renderDetailWith(taskView());
+    await screen.findByLabelText("定期タスクの名前");
+    fireEvent.change(screen.getByLabelText("配達先"), { target: { value: "new_once" } });
+    expect(screen.getByLabelText("エージェント")).toHaveValue("");
+    expect(screen.getByLabelText("API プロバイダー")).toHaveValue("");
+    expect(screen.getByLabelText("モデル")).toHaveValue("");
+  });
+
+  it("最初の実行で会話を作って使い回すタスクで組を変えると次の配達で新しい会話を作る案内を出す", async () => {
+    const task = taskView({
+      target: {
+        ...newOnceTarget,
+        conversationId: "c1",
+        conversationTitle: "デプロイの確認",
+        conversationExists: true,
+      },
+      agent: "claude",
+      apiProvider: "default",
+      model: "opus",
+    });
+    renderDetailWith(task, { models: vi.fn(modelCandidates) });
+    await screen.findByLabelText("モデル");
+    await waitFor(() => expect(screen.getByRole("option", { name: "sonnet" })).toBeInTheDocument());
+    const hint =
+      "エージェントか API プロバイダーかモデルを変えると、次の配達で新しい会話を作ります。";
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("モデル"), { target: { value: "sonnet" } });
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("モデル"), { target: { value: "opus" } });
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+  });
+
+  it("モデルの一覧を読めないときは接続先の既定と保存済みのモデルだけを選べ、Codex は理由を出す", async () => {
+    const codexTask = taskView({
+      target: newOnceTarget,
+      agent: "codex",
+      apiProvider: null,
+      model: "gpt-5-codex",
+    });
+    const failing = vi.fn(async () => {
+      throw new Error("モデルの一覧を取得できませんでした。");
+    });
+    renderDetailWith(codexTask, { models: failing });
+    await screen.findByLabelText("モデル");
+    expect(
+      await screen.findByText(
+        "Codex のモデルの一覧を読めませんでした: モデルの一覧を取得できませんでした。",
+      ),
+    ).toBeInTheDocument();
+    const codexOptions = Array.from(screen.getByLabelText("モデル").querySelectorAll("option")).map(
+      (option) => option.textContent,
+    );
+    expect(codexOptions).toEqual([codexDefaultModelLabel, "gpt-5-codex"]);
+    expect(screen.getByLabelText("モデル")).toHaveValue("gpt-5-codex");
+    cleanup();
+    const ollamaTask = taskView({
+      target: newOnceTarget,
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: "qwen3:235b",
+    });
+    const models = vi.fn(async (agent: Agent, apiProvider?: ApiProvider) => {
+      if (apiProvider === "ollama-cloud") throw new Error("失敗");
+      return modelCandidates(agent, apiProvider);
+    });
+    renderDetailWith(ollamaTask, { models });
+    await screen.findByLabelText("モデル");
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: ollamaDefaultModelLabel })).toBeInTheDocument(),
+    );
+    const ollamaOptions = Array.from(
+      screen.getByLabelText("モデル").querySelectorAll("option"),
+    ).map((option) => option.textContent);
+    expect(ollamaOptions).toEqual([ollamaDefaultModelLabel, "qwen3:235b"]);
+    expect(screen.getByLabelText("モデル")).toHaveValue("qwen3:235b");
+  });
+});
+
+describe("編集の欄の組の値と送る内容", () => {
+  const newOnceTarget = {
+    kind: "new_once" as const,
+    conversationId: null,
+    projectId: "p",
+    projectName: "shop-api",
+    conversationTitle: null,
+    conversationExists: false,
+    conversationClosed: false,
+    projectRemoved: false,
+  };
+
+  it("タスクの組を欄の値に読み込み、モデルが空のクラウド接続先は既定のモデルを入れる", () => {
+    const ollamaTask = taskView({
+      target: newOnceTarget,
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: null,
+    });
+    expect(valuesFromTask(ollamaTask, TZ)).toMatchObject({
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      model: ollamaDefaultModel,
+    });
+    const defaultTask = taskView({
+      target: newOnceTarget,
+      agent: "claude",
+      apiProvider: "default",
+      model: null,
+    });
+    expect(valuesFromTask(defaultTask, TZ)).toMatchObject({
+      agent: "claude",
+      apiProvider: "default",
+      model: "",
+    });
+  });
+
+  it("新しい会話のタスクで組を選ぶと 3 つとも送り、プロジェクトの設定に従うと送らない", () => {
+    const base = {
+      ...defaultNewValues({ projectId: "p", now: NOW, timeZone: TZ }),
+      title: "題名",
+      prompt: "指示",
+      targetKind: "new_once" as const,
+      projectId: "p",
+    };
+    const send = buildCreateSend(
+      { ...base, agent: "claude", apiProvider: "fireworks", model: fireworksDefaultModel },
+      TZ,
+      NOW,
+    );
+    expect(send?.kind).toBe("create");
+    expect(send?.body).toMatchObject({
+      target: { kind: "new_once", projectId: "p" },
+      agent: "claude",
+      apiProvider: "fireworks",
+      model: fireworksDefaultModel,
+    });
+    const follow = buildCreateSend(base, TZ, NOW);
+    expect(follow?.kind).toBe("create");
+    expect(follow?.body).not.toHaveProperty("agent");
+    expect(follow?.body).not.toHaveProperty("apiProvider");
+    expect(follow?.body).not.toHaveProperty("model");
+  });
+
+  it("組を変えると 3 つとも版付きで送り、既存の会話に変えるときは空の組を送る", () => {
+    const task = taskView({
+      target: newOnceTarget,
+      agent: "claude",
+      apiProvider: "default",
+      model: "opus",
+    });
+    const saved = valuesFromTask(task, TZ);
+    expect(buildUpdateSend({ ...saved, model: "sonnet" }, saved, task, TZ, NOW)).toEqual({
+      kind: "update",
+      body: { expected_revision: 3, agent: "claude", apiProvider: "default", model: "sonnet" },
+    });
+    expect(buildUpdateSend({ ...saved, title: "題名" }, saved, task, TZ, NOW)).toEqual({
+      kind: "update",
+      body: { expected_revision: 3, title: "題名" },
+    });
+    expect(
+      buildUpdateSend(
+        {
+          ...saved,
+          targetKind: "conversation",
+          conversationId: "c1",
+          agent: "",
+          apiProvider: "",
+          model: "",
+        },
+        saved,
+        task,
+        TZ,
+        NOW,
+      ),
+    ).toEqual({
+      kind: "update",
+      body: {
+        expected_revision: 3,
+        target: { kind: "conversation", conversationId: "c1" },
+        agent: null,
+        apiProvider: null,
+        model: null,
+      },
+    });
   });
 });

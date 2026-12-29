@@ -1,4 +1,11 @@
 import type Database from "better-sqlite3";
+import {
+  resolveProjectAgent,
+  type Agent,
+  type ApiProvider,
+  type ResolvedAgent,
+} from "../../../../shared/agent";
+import { defaultAgentRead } from "../../../../shared/settings/default-agent";
 import type { ScheduleTaskView } from "../../../../shared/schedule/api";
 import {
   deliveryIntervalMs,
@@ -22,6 +29,9 @@ type TaskRow = {
   target_kind: TargetKind;
   target_conversation_id: string | null;
   target_project_id: string | null;
+  agent: Agent | null;
+  api_provider: ApiProvider | null;
+  model: string | null;
   status: TaskStatus;
   next_run_at: number | null;
   revision: number;
@@ -58,6 +68,9 @@ function toTask(row: TaskRow): StoredTask {
     targetKind: row.target_kind,
     targetConversationId: row.target_conversation_id,
     targetProjectId: row.target_project_id,
+    agent: row.agent,
+    apiProvider: row.api_provider,
+    model: row.model,
     status: row.status,
     nextRunAt: row.next_run_at,
     revision: row.revision,
@@ -89,6 +102,36 @@ export function createScheduleRepository(
       .prepare("SELECT id, name, path, removed_at AS removedAt FROM projects WHERE id = ?")
       .get(id) as ProjectRow | undefined;
   };
+  const projectResolved = (id: string): ResolvedAgent | null => {
+    const row = sqlite
+      .prepare(
+        "SELECT agent, api_provider AS apiProvider, model, model_api_provider AS modelApiProvider FROM projects WHERE id = ? AND removed_at IS NULL",
+      )
+      .get(id) as
+      | {
+          agent: Agent | null;
+          apiProvider: ApiProvider | null;
+          model: string | null;
+          modelApiProvider: ApiProvider | null;
+        }
+      | undefined;
+    if (!row) return null;
+    const values = new Map(
+      (
+        sqlite
+          .prepare(
+            "SELECT key, value FROM settings WHERE key IN ('default_agent','default_api_provider','default_model')",
+          )
+          .all() as { key: string; value: string }[]
+      ).map((entry) => [entry.key, JSON.parse(entry.value) as unknown]),
+    );
+    const storedAgents = (
+      sqlite.prepare("SELECT agent FROM projects WHERE removed_at IS NULL").all() as {
+        agent: Agent | null;
+      }[]
+    ).map((entry) => entry.agent);
+    return resolveProjectAgent(row, defaultAgentRead(values, storedAgents));
+  };
   const get = (id: string): StoredTask | null => {
     const row = sqlite.prepare("SELECT * FROM scheduled_tasks WHERE id = ?").get(id) as
       | TaskRow
@@ -102,8 +145,8 @@ export function createScheduleRepository(
     sqlite
       .prepare(
         `INSERT INTO scheduled_tasks
-          (id, title, prompt, timing, target_kind, target_conversation_id, target_project_id, status, next_run_at, revision, last_delivered_at, last_occurrence_at, last_delivery_conversation_id, last_error, history_pruned, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, title, prompt, timing, target_kind, target_conversation_id, target_project_id, agent, api_provider, model, status, next_run_at, revision, last_delivered_at, last_occurrence_at, last_delivery_conversation_id, last_error, history_pruned, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         task.id,
@@ -113,6 +156,9 @@ export function createScheduleRepository(
         task.targetKind,
         task.targetConversationId,
         task.targetProjectId,
+        task.agent,
+        task.apiProvider,
+        task.model,
         task.status,
         task.nextRunAt,
         task.revision,
@@ -131,7 +177,8 @@ export function createScheduleRepository(
       .prepare(
         `UPDATE scheduled_tasks SET
           title = ?, prompt = ?, timing = ?, target_kind = ?, target_conversation_id = ?,
-          target_project_id = ?, status = ?, next_run_at = ?, revision = ?,
+          target_project_id = ?, agent = ?, api_provider = ?, model = ?, status = ?,
+          next_run_at = ?, revision = ?,
           last_delivered_at = ?, last_occurrence_at = ?, last_delivery_conversation_id = ?,
           last_error = ?, history_pruned = ?, updated_at = ?
          WHERE id = ?`,
@@ -143,6 +190,9 @@ export function createScheduleRepository(
         task.targetKind,
         task.targetConversationId,
         task.targetProjectId,
+        task.agent,
+        task.apiProvider,
+        task.model,
         task.status,
         task.nextRunAt,
         task.revision,
@@ -224,6 +274,9 @@ export function createScheduleRepository(
         conversationClosed: targetConversation?.closedAt != null,
         projectRemoved: !targetProject || targetProject.removedAt !== null,
       },
+      agent: task.agent,
+      apiProvider: task.apiProvider,
+      model: task.model,
       status: task.status,
       revision: task.revision,
       nextRunAt: task.status === "active" ? task.nextRunAt : null,
@@ -293,6 +346,7 @@ export function createScheduleRepository(
       ).map(toTask),
     conversation: conversationRow,
     project: projectRow,
+    projectResolved,
     transaction<T>(operation: () => T): T {
       return sqlite.transaction(operation)();
     },

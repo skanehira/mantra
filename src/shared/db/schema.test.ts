@@ -33,6 +33,9 @@ const expectedColumns: Record<string, string[]> = {
     "history_pruned",
     "created_at",
     "updated_at",
+    "agent",
+    "api_provider",
+    "model",
   ],
   scheduled_task_deliveries: [
     "seq",

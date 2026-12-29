@@ -853,3 +853,27 @@ it("全体のエージェントが未設定の移行では、登録中のプロ�
     removeTempHome(home);
   }
 });
+
+it("scheduled_tasks に agent・api_provider・model を足す移行は、既存のタスクを空にしてプロジェクトの設定に従うままにする", () => {
+  const home = createTempHome();
+  const opened = openDatabase(directoriesIn(home));
+  const { sqlite } = opened;
+  try {
+    const before = migrations.findIndex(({ tag }) => tag.startsWith("0062_"));
+    expect(before).toBeGreaterThan(0);
+    applyMigrations(sqlite, migrations.slice(0, before))._unsafeUnwrap();
+    sqlite.exec(`
+      INSERT INTO scheduled_tasks
+        (id, title, prompt, timing, target_kind, target_project_id, status, next_run_at, revision, history_pruned, created_at, updated_at)
+      VALUES
+        ('t', '題名', '指示', '{"kind":"daily","time":"09:00"}', 'new', 'p', 'active', 1000, 1, 0, 10, 10)
+    `);
+    applyMigrations(sqlite, migrations)._unsafeUnwrap();
+    expect(
+      sqlite.prepare("SELECT id, agent, api_provider, model FROM scheduled_tasks").all(),
+    ).toEqual([{ id: "t", agent: null, api_provider: null, model: null }]);
+  } finally {
+    opened.close();
+    removeTempHome(home);
+  }
+});

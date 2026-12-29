@@ -264,6 +264,77 @@ it("入力の検査に落ちたときは 400 invalid_input を返し、ランナ
   expect(forward).not.toHaveBeenCalled();
 });
 
+it("作成と変更の本文にエージェントと API プロバイダーとモデルを渡す", async () => {
+  const createBody = {
+    title: "新しい会話",
+    prompt: "確認してください。",
+    timing: { kind: "daily", time: "09:00" },
+    target: { kind: "new_once", projectId: "p" },
+    agent: "claude",
+    apiProvider: "fireworks",
+    model: "deepseek-v4p1-flash-1214-ultrafast",
+  };
+  const created = await request("/schedule/tasks", json("POST", createBody));
+  expect(created.status).toBe(201);
+  expect(forward).toHaveBeenLastCalledWith("POST", "/schedule/tasks", createBody);
+  const editedBody = { expected_revision: 1, agent: null, apiProvider: null, model: null };
+  const edited = await request("/schedule/tasks/t1", json("PATCH", editedBody));
+  expect(edited.status).toBe(201);
+  expect(forward).toHaveBeenLastCalledWith("POST", "/schedule/tasks/t1/edit", editedBody);
+});
+
+it("GET /api/schedule/projects は登録中のプロジェクトを並び順に、実効のエージェントと接続先とモデルとともに返す", async () => {
+  database.db
+    .update(projects)
+    .set({ agent: "claude", apiProvider: "fireworks" })
+    .where(eq(projects.id, "p"))
+    .run();
+  database.db
+    .insert(projects)
+    .values({
+      workspaceId: "w",
+      id: "p3",
+      name: "notes-cli",
+      path: home + "/p3",
+      defaultBranch: "main",
+      agent: "codex",
+      model: "gpt-5-codex",
+      sortOrder: 0,
+    })
+    .run();
+  database.db
+    .insert(projects)
+    .values({
+      workspaceId: "w",
+      id: "p2",
+      name: "old-api",
+      path: home + "/p2",
+      defaultBranch: "main",
+      removedAt: 10,
+    })
+    .run();
+  const response = await request("/schedule/projects");
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual({
+    projects: [
+      {
+        id: "p3",
+        name: "notes-cli",
+        resolvedAgent: "codex",
+        resolvedApiProvider: null,
+        resolvedModel: "gpt-5-codex",
+      },
+      {
+        id: "p",
+        name: "shop-api",
+        resolvedAgent: "claude",
+        resolvedApiProvider: "fireworks",
+        resolvedModel: "deepseek-v4p1-flash-1214-ultrafast",
+      },
+    ],
+  });
+});
+
 it("ランナーにつながらないときは 503 runner_unavailable を返す", async () => {
   forward.mockResolvedValueOnce(
     Response.json(
@@ -345,6 +416,9 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
       conversationClosed: true,
       projectRemoved: false,
     },
+    agent: null,
+    apiProvider: null,
+    model: null,
     status: "active",
     revision: 1,
     nextRunAt: 2000,
@@ -371,6 +445,9 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
       conversationClosed: false,
       projectRemoved: true,
     },
+    agent: null,
+    apiProvider: null,
+    model: null,
     status: "active",
     revision: 1,
     nextRunAt: 2500,
@@ -397,6 +474,9 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
       conversationClosed: false,
       projectRemoved: false,
     },
+    agent: null,
+    apiProvider: null,
+    model: null,
     status: "active",
     revision: 1,
     nextRunAt: 3000,
@@ -423,6 +503,9 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
       conversationClosed: false,
       projectRemoved: false,
     },
+    agent: null,
+    apiProvider: null,
+    model: null,
     status: "active",
     revision: 1,
     nextRunAt: 4000,
@@ -455,6 +538,9 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
       conversationClosed: false,
       projectRemoved: false,
     },
+    agent: null,
+    apiProvider: null,
+    model: null,
     status,
     revision: 1,
     nextRunAt: null,

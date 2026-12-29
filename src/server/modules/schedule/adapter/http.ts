@@ -32,6 +32,7 @@ export function createScheduleRoutes(deps: ScheduleServerDependencies) {
       500,
     ),
   );
+  app.get("/schedule/projects", (c) => c.json({ projects: deps.repository.listProjects() }));
   app.get("/schedule/tasks", (c) => c.json({ tasks: deps.repository.listTasks() }));
   app.get("/schedule/tasks/:id", (c) => {
     const task = deps.repository.getTask(c.req.param("id"));

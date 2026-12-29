@@ -1,3 +1,12 @@
+import {
+  agentNames,
+  cloudDefaultModels,
+  defaultModelLabel,
+  isCloudApiProvider,
+  providerName,
+  type Agent,
+  type ApiProvider,
+} from "../../../shared/agent";
 import type {
   CreateScheduleTaskBody,
   PatchScheduleTaskBody,
@@ -28,12 +37,27 @@ export type TimingKind =
   | "monthly"
   | "cron";
 
+export type AgentResolvedProject = {
+  resolvedAgent?: Agent;
+  resolvedApiProvider?: ApiProvider | null;
+  resolvedModel?: string | null;
+};
+
+export type TaskAgentGroupValues = {
+  agent: Agent | null;
+  apiProvider: ApiProvider | null;
+  model: string | null;
+};
+
 export type EditorValues = {
   title: string;
   prompt: string;
   targetKind: "conversation" | "new_once" | "new";
   projectId: string;
   conversationId: string;
+  agent: "" | Agent;
+  apiProvider: "" | ApiProvider;
+  model: string;
   timingKind: TimingKind;
   onceDate: string;
   onceTime: string;
@@ -103,6 +127,9 @@ export function defaultNewValues(options: {
     targetKind: "new_once",
     projectId: options.projectId,
     conversationId: "",
+    agent: "",
+    apiProvider: "",
+    model: "",
     timingKind: "once",
     onceDate: date,
     onceTime: time,
@@ -116,6 +143,17 @@ export function defaultNewValues(options: {
 
 export function valuesFromTask(task: ScheduleTaskView, timeZone: string): EditorValues {
   const base = defaultNewValues({ projectId: task.target.projectId ?? "", now: 0, timeZone });
+  const agent: EditorValues["agent"] =
+    task.target.kind === "conversation" ? "" : (task.agent ?? "");
+  let apiProvider: EditorValues["apiProvider"] = "";
+  let model = "";
+  if (agent === "claude") {
+    const provider: ApiProvider = task.apiProvider ?? "default";
+    apiProvider = provider;
+    model = task.model ?? (isCloudApiProvider(provider) ? cloudDefaultModels[provider] : "");
+  } else if (agent === "codex") {
+    model = task.model ?? "";
+  }
   const values: EditorValues = {
     ...base,
     title: task.title,
@@ -123,6 +161,9 @@ export function valuesFromTask(task: ScheduleTaskView, timeZone: string): Editor
     targetKind: task.target.kind,
     projectId: task.target.projectId ?? "",
     conversationId: task.target.kind === "conversation" ? (task.target.conversationId ?? "") : "",
+    agent,
+    apiProvider,
+    model,
   };
   const timing = task.timing;
   switch (timing.kind) {
@@ -233,6 +274,80 @@ export function targetFromValues(values: EditorValues): ScheduleTargetInput | nu
   return values.projectId ? { kind: values.targetKind, projectId: values.projectId } : null;
 }
 
+function defaultModelValue(provider: ApiProvider): string {
+  return isCloudApiProvider(provider) ? cloudDefaultModels[provider] : "";
+}
+
+export function changeAgent(
+  values: EditorValues,
+  agent: EditorValues["agent"],
+  project?: AgentResolvedProject,
+): EditorValues {
+  if (agent === values.agent) return values;
+  if (agent === "") return { ...values, agent: "", apiProvider: "", model: "" };
+  if (agent === "codex") return { ...values, agent: "codex", apiProvider: "", model: "" };
+  const provider: ApiProvider =
+    project?.resolvedAgent === "claude" ? (project.resolvedApiProvider ?? "default") : "default";
+  return { ...values, agent: "claude", apiProvider: provider, model: defaultModelValue(provider) };
+}
+
+export function changeApiProvider(values: EditorValues, provider: ApiProvider): EditorValues {
+  if (provider === values.apiProvider) return values;
+  return { ...values, apiProvider: provider, model: defaultModelValue(provider) };
+}
+
+export function changeModel(values: EditorValues, model: string): EditorValues {
+  return { ...values, model };
+}
+
+export function resolvedProjectLabel(project: AgentResolvedProject | undefined): string | null {
+  if (!project?.resolvedAgent) return null;
+  const agent = project.resolvedAgent;
+  const provider = agent === "codex" ? null : (project.resolvedApiProvider ?? "default");
+  const model = project.resolvedModel ?? defaultModelLabel(agent, provider);
+  return `プロジェクトの設定: ${agentNames[agent]} / ${providerName(agent, provider)} / ${model}`;
+}
+
+export function sendAgentGroup(values: EditorValues): TaskAgentGroupValues {
+  if (values.agent === "") return { agent: null, apiProvider: null, model: null };
+  if (values.agent === "codex")
+    return { agent: "codex", apiProvider: null, model: values.model === "" ? null : values.model };
+  return {
+    agent: "claude",
+    apiProvider: values.apiProvider === "" ? "default" : values.apiProvider,
+    model: values.model === "" ? null : values.model,
+  };
+}
+
+export function taskAgentGroup(task: ScheduleTaskView): TaskAgentGroupValues {
+  if (task.target.kind === "conversation" || task.agent === null)
+    return { agent: null, apiProvider: null, model: null };
+  if (task.agent === "codex") return { agent: "codex", apiProvider: null, model: task.model };
+  const apiProvider = task.apiProvider ?? "default";
+  return {
+    agent: "claude",
+    apiProvider,
+    model: task.model ?? (isCloudApiProvider(apiProvider) ? cloudDefaultModels[apiProvider] : null),
+  };
+}
+
+export function showsNewConversationHint(
+  savedTask: ScheduleTaskView | null,
+  values: EditorValues,
+): boolean {
+  if (!savedTask) return false;
+  if (savedTask.target.kind !== "new_once" || savedTask.target.conversationId === null)
+    return false;
+  if (values.targetKind !== "new_once") return false;
+  const saved = taskAgentGroup(savedTask);
+  const current = sendAgentGroup(values);
+  return (
+    saved.agent !== current.agent ||
+    saved.apiProvider !== current.apiProvider ||
+    saved.model !== current.model
+  );
+}
+
 export function validateEditorValues(
   values: EditorValues,
   timeZone: string,
@@ -252,6 +367,21 @@ export function validateEditorValues(
       return { ok: false, message: "配達先の会話を選んでください。" };
     return { ok: false, message: "プロジェクトを選んでください。" };
   }
+  if (values.targetKind !== "conversation") {
+    if (values.agent === "") {
+      if (values.apiProvider !== "" || values.model !== "")
+        return { ok: false, message: "エージェントを選んでください。" };
+    } else if (values.agent === "claude") {
+      if (
+        values.apiProvider !== "default" &&
+        values.apiProvider !== "ollama-cloud" &&
+        values.apiProvider !== "fireworks"
+      )
+        return { ok: false, message: "API プロバイダーを選んでください。" };
+    } else if (values.apiProvider !== "") {
+      return { ok: false, message: "API プロバイダーは Codex では選べません。" };
+    }
+  }
   return { ok: true, timing: publicTiming(validatedTiming.timing), target };
 }
 
@@ -262,15 +392,19 @@ export function buildCreateSend(
 ): { kind: "create"; body: CreateScheduleTaskBody } | null {
   const validated = validateEditorValues(values, timeZone, now);
   if (!validated.ok) return null;
-  return {
-    kind: "create",
-    body: {
-      title: values.title.trim(),
-      prompt: values.prompt.trim(),
-      timing: validated.timing,
-      target: validated.target,
-    },
+  const body: CreateScheduleTaskBody = {
+    title: values.title.trim(),
+    prompt: values.prompt.trim(),
+    timing: validated.timing,
+    target: validated.target,
   };
+  if (validated.target.kind !== "conversation" && values.agent !== "") {
+    const group = sendAgentGroup(values);
+    body.agent = group.agent;
+    body.apiProvider = group.apiProvider;
+    body.model = group.model;
+  }
+  return { kind: "create", body };
 }
 
 export function buildUpdateSend(
@@ -303,6 +437,20 @@ export function buildUpdateSend(
   const savedTarget = targetFromValues(saved);
   if (!savedTarget || JSON.stringify(validated.target) !== JSON.stringify(savedTarget)) {
     patch.target = validated.target;
+    changed = true;
+  }
+  const savedGroup = taskAgentGroup(savedTask);
+  const currentGroup = sendAgentGroup(values);
+  const groupNeedsSend =
+    values.targetKind === "conversation"
+      ? savedGroup.agent !== null
+      : currentGroup.agent !== savedGroup.agent ||
+        currentGroup.apiProvider !== savedGroup.apiProvider ||
+        currentGroup.model !== savedGroup.model;
+  if (groupNeedsSend) {
+    patch.agent = currentGroup.agent;
+    patch.apiProvider = currentGroup.apiProvider;
+    patch.model = currentGroup.model;
     changed = true;
   }
   if (!changed) return null;
@@ -516,7 +664,14 @@ export function changeTargetKind(
   if (kind === values.targetKind) return values;
   if (kind === "conversation") {
     const exists = conversations.some((conversation) => conversation.id === values.conversationId);
-    return { ...values, targetKind: kind, conversationId: exists ? values.conversationId : "" };
+    return {
+      ...values,
+      targetKind: kind,
+      conversationId: exists ? values.conversationId : "",
+      agent: "",
+      apiProvider: "",
+      model: "",
+    };
   }
   return { ...values, targetKind: kind };
 }

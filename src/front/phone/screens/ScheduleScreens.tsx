@@ -502,6 +502,24 @@ export function ScheduleDetailScreen({
         </div>
       </>
     );
+  if (projectsError)
+    return (
+      <>
+        <TopBar title="定期タスク" onBack={navigation.back} />
+        <div className="flex flex-col items-start gap-3 px-4 py-6">
+          <p role="alert" className="text-[15px] text-wait">
+            {errorMessage(projectsError, "定期タスクを読み込めませんでした。")}
+          </p>
+          <button
+            type="button"
+            className="h-11 rounded-lg border border-line bg-surface px-4 text-[15px] text-accent"
+            onClick={() => void mutateProjects()}
+          >
+            再読み込み
+          </button>
+        </div>
+      </>
+    );
   if (taskData === undefined || !effectiveEditor)
     return (
       <>
@@ -618,6 +636,7 @@ export function ScheduleDetailScreen({
               </p>
             ) : null}
             <ScheduleEditor
+              api={services.api}
               values={editor.values}
               onChange={changeValues}
               validation={editor.validation}
@@ -870,6 +889,7 @@ export function ScheduleNewScreen({
           </p>
         ) : null}
         <ScheduleEditor
+          api={services.api}
           values={editor.values}
           onChange={(values) => {
             const current = editorRef.current;

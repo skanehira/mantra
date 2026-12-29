@@ -1,3 +1,4 @@
+import type { Agent, ApiProvider } from "../../../../shared/agent";
 import type { TimelineEntry } from "../../../../shared/progress/schema";
 import { ConversationWorkspaceChanged, ProjectRunBlocked } from "../domain/conversation-store";
 import { WorktreeActivityBusy } from "../../../../shared/workspace/worktree-activity";
@@ -48,20 +49,7 @@ export function withConversationAdmission<T>(
 }
 
 export function createConversation(store: ConversationStore, conversation: Conversation): void {
-  const parent = conversation.parentConversationId
-    ? store.get(conversation.parentConversationId)
-    : null;
-  const source =
-    conversation.kind === "thread" && parent
-      ? parent
-      : store.projectOptions(conversation.projectId);
-  const { agent, apiProvider } = source;
-  store.create({
-    ...conversation,
-    agent,
-    apiProvider,
-    modelOverride: conversation.kind === "thread" && parent ? (parent.modelOverride ?? null) : null,
-  });
+  store.create(conversation);
 }
 
 export async function start(
@@ -80,6 +68,9 @@ export async function start(
     inheritedTimeline?: TimelineEntry[];
     callerCancelled?: () => boolean;
     worktreePreparing?: boolean;
+    agent?: Agent;
+    apiProvider?: ApiProvider | null;
+    modelOverride?: string | null;
   },
   firstInput?: { message: SendInput; acceptance(id: string): InputAcceptance },
 ): Promise<Result<{ conversationId: string }, DeliveryError>> {
@@ -93,15 +84,24 @@ export async function start(
         ? this.store.get(input.parentConversationId)
         : null;
     const source = parent ?? this.store.projectOptions(input.projectId);
+    const agent = input.agent ?? source.agent;
+    const apiProvider =
+      input.agent !== undefined ? (input.apiProvider ?? null) : source.apiProvider;
+    const modelOverride =
+      input.agent !== undefined
+        ? (input.modelOverride ?? null)
+        : parent
+          ? (parent.modelOverride ?? null)
+          : null;
     const conversation: Conversation = {
       id,
       projectId: input.projectId,
       kind: input.kind,
       parentConversationId: input.parentConversationId ?? null,
       title: input.title,
-      agent: source.agent,
-      apiProvider: source.apiProvider,
-      modelOverride: parent ? (parent.modelOverride ?? null) : null,
+      agent,
+      apiProvider,
+      modelOverride,
       sessionId: input.sessionId ?? null,
       ...(input.codexImportTools && { codexImportTools: true }),
       cwd: input.cwd,

@@ -24,6 +24,9 @@ export function createScheduleIpcRoutes(deps: { service: ScheduleService }): Hon
       prompt: parsed.data.prompt,
       timing: parsed.data.timing,
       target: parsed.data.target,
+      agent: parsed.data.agent,
+      apiProvider: parsed.data.apiProvider,
+      model: parsed.data.model,
       ...(parsed.data.actor_conversation_id === undefined
         ? {}
         : { actorConversationId: parsed.data.actor_conversation_id }),
@@ -59,6 +62,9 @@ export function createScheduleIpcRoutes(deps: { service: ScheduleService }): Hon
       prompt: parsed.data.prompt,
       timing: parsed.data.timing,
       target: parsed.data.target,
+      agent: parsed.data.agent,
+      apiProvider: parsed.data.apiProvider,
+      model: parsed.data.model,
       active: parsed.data.active,
       ...(parsed.data.actor_conversation_id === undefined
         ? {}

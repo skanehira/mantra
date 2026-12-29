@@ -435,6 +435,13 @@
       "when": 1798142000000,
       "tag": "0061_improvement_apply_run_closed_at",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "6",
+      "when": 1798143000000,
+      "tag": "0062_scheduled_task_agent_model",
+      "breakpoints": true
     }
   ]
 }

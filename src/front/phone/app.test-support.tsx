@@ -105,6 +105,14 @@ export function appServices(
     clearEnded: vi.fn(async () => ({ deleted: 0 })),
     timeZone: vi.fn(async () => "Asia/Tokyo"),
     projects: vi.fn(async () => []),
+    models: vi.fn(async () => ({
+      models: [],
+      apiProviders: [
+        { id: "default" as const, available: true },
+        { id: "ollama-cloud" as const, available: true },
+        { id: "fireworks" as const, available: true },
+      ],
+    })),
     conversations: vi.fn(async () => []),
   } satisfies ScheduleApi;
   const schedule: PhoneScheduleServices = {

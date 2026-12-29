@@ -25,12 +25,14 @@
 - 配達は前の配達から 60 秒空け、記録はタスクごとに最新 200 件・30 日分を残す (BR-176)
 - 閉じた会話や削除された会話、登録を解除したプロジェクトには届けない (BR-177)
 - 会話の AI は、開発者が頼んだときだけ定期タスクを作り、変える (BR-178)
+- 新しい会話に届けるタスクでは、エージェント・API プロバイダー・モデルをプロジェクトの設定に従わせるかタスクで選べる。既存の会話に届けるタスクでは選べない (BR-184)
 
 ## 部品と設計手法
 
 | 部品 | 選んだ手法 | 選ばなかった手法と理由 |
 | --- | --- | --- |
 | タスクの状態と操作の結果 | デシジョンテーブル | 状態機械: 状態は 3 つだが、操作ごとの結果は状態と操作の組み合わせで決まり、画面の出来事で移り変わらない |
+| タスクのエージェント・API プロバイダー・モデルの選択 | デシジョンテーブル | 状態機械: 保存する値と新しい会話で使う組は、配達先の種類と選んだ組だけで決まり、移り変わる状態を持たない |
 | 時刻の規則から次の回を求める | なし | デシジョンテーブル: 規則の種類ごとに計算の仕方が 1 つに決まり、条件の組み合わせの表を作るほど分かれない。property テストで確かめる |
 | 配達と管理の操作の順 | シーケンス, 不変条件 | 状態機械: 操作は 1 つの FIFO で順に処理され、部品の状態を持たない。順序と途中の失敗の扱いだけを決める |
 | 新しい会話の作成と最初の指示の配達 | シーケンス | 状態機械: 配達の 1 回ごとに会話を作り、指示を届け、記録を残す順を決める。独立した進捗の状態を持たない |
@@ -79,13 +81,11 @@
 
 | 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
 | --- | --- | --- | --- | --- | --- |
-| 同時実行・二重実行 | `concurrency.md`「いつ選ぶか」「よくある手段と考慮すべきこと」「検証の手順」 | 時刻の配達と開発者の操作 (編集・一時停止・再開・今すぐ実行・削除) が重なっても、二重に配達せず、削除したタスクを配達せず、変更を取りこぼさない。同じタスクの配達は前の配達から 60 秒空ける | 状態を 1 か所で決める (タスクの行)、すべての管理の操作と配達をランナーの 1 つの FIFO で直列にする、版 (`revision`) を条件にした更新、冪等な操作 (削除と終了したタスクの一括削除は同じ要求を繰り返しても行が重複して消えない)、単一飛行 (同じタスクの配達は 1 つだけ) | 確認と書き込みのあいだに別の操作が割り込まないこと。配達の途中でタスクが一時停止・削除・編集されたときの扱い。再起動のあとに遅れた回を 1 回だけ配達すること。60 秒の間隔のあいだの今すぐ実行と時刻の配達 | 条件: 時計を差し替えたランナーと本物の SQLite、Agent SDK の偽物で、1 つのタスクと 2 つのタスクを用意する。手順: `CI=1 vp test --run src/runner/modules/schedule/schedule-integration.test.ts src/runner/modules/schedule/domain/timing.test.ts src/runner/modules/schedule/domain/timing.prop.test.ts` を流す。合格の基準: (1) 時刻が来るのと同時に編集・一時停止・削除・再開をしても、配達は 1 回だけで、削除・一時停止したタスクは配達されない。(2) 今すぐ実行のあと、応答で返った新しい `revision` を付けて 60 秒以内にもう一度送ると、`delivery_interval` の 409 で断られ、配達は 1 回だけ。(3) 時刻の配達と今すぐ実行が重なっても、同じ回を二重に配達せず、記録の `seq` が重複しない。(4) ランナーの起動時に過ぎた回が 3 回あっても、配達は最新の 1 回だけ。(5) 削除を 2 回送ると 2 回目は 404、終了したタスクの一括削除を 2 回送ると 2 回目は 0 件で、行は重複して消えない |
+| アクセシビリティ | 未整備 (一般の手順で書く) | 管理画面と会話の時計を、キーボードと読み上げで確かめられる。スマホでは指で押せる大きさを確保する | 通常の部品のページ (ボタン・欄・タブ)、会話の見出しの時計のボタンとポップオーバー、スマホの 44px 以上のボタンとシート。読み上げ名に件数と状態を含める。エージェントと API プロバイダーとモデルの選択欄も同じ欄と大きさを使う | 色だけで状態を伝えない。フォーカスを奪わない。保存中もフォーカスを保つ。欄に表示名と役割を付ける。時計の印は読み上げ名にタスクの件数を含める。スマホの下のタブの「定期タスク」の名前・高さ・現在のタブの示し方は `features/phone.md`「特性と検証」に従う | 条件: 定期タスクの一覧・詳細・記録の画面と、会話の時計のポップオーバーを PC とスマホで描く。手順: `CI=1 vp test --run src/front/pages/schedule/schedule-page.test.tsx src/front/phone/screens/ScheduleScreens.test.tsx src/front/components/conversation/ScheduleClock.test.tsx` を流す。合格の基準: Tab と Enter で一覧から詳細を開き、欄を編集して保存し、一時停止・再開・今すぐ実行・削除までキーだけで操作でき、エージェントと API プロバイダーとモデルの欄も Tab で移って Enter で選べ、時計のボタンの読み上げ名に件数が入り、Esc でポップオーバーとシートを閉じられ、スマホのボタンと選択欄が 44px 以上ある |
 | データ量・境界 | 未整備 (一般の手順で書く) | 配達の記録が増え続けても保存する量を抑え、画面が読む件数を抑える。指示と題名の長さの上限で保存する量を決める | 配達の記録は、タスクごとに最新 200 件・30 日分だけ残し、追記のたびに消す (最新の 1 件は必ず残す)。画面は新しい順に 20 件ずつ読む。題名は 120 文字、指示は 8,000 文字まで | 古い記録を消したことを画面に出す。消した記録は戻せない。保持の日数や件数を超えても最新の 1 件は残る。タスクを削除すると記録も消える | 条件: タスク 1 件に配達を 201 回と、`delivered_at` を 31 日前にした配達を 1 回、用意する。手順: `CI=1 vp test --run src/runner/modules/schedule/schedule-integration.test.ts src/server/modules/schedule/adapter/schedule-routes.test.ts` を流す。合格の基準: 201 回の配達のあと記録は 200 件で、最も古い 1 件が消え、最新の 1 件は残り、`historyPruned` が真になる。31 日前の配達は、ほかの記録が 30 日以内でも消え、最新の 1 件は残る。配達の記録の API は 20 件ずつ新しい順に返し、`hasMore` と `before` で続きを読める |
-| 外部依存・障害 | 未整備 (一般の手順で書く) | ランナーの再起動、閉じた会話や消えた会話、登録を解除したプロジェクト、遠い未来の時刻でも、タスクを失わず、理由を画面で確かめられる | タスクの状態と次の回を SQLite に保存する。起動時に過ぎた回を 1 回だけ配達する。配達できないときは回を進めず理由を残し、タイマーの対象から外して、管理の操作・会話を開き直したとき・起動・別のタスクの時刻の配達のときに試す。2^31-1 ms を超える待ちは分けて仕掛け直す | 失敗の理由を利用者に見せる。配達できないあいだもタスクを残す。再起動のあとに同じ回を二重に配達しない。閉じた会話を勝手に開き直さない。配達できないタスクでタイマーがすぐに起き続けない。配達の途中で落ちたときに同じ回を配達し直さない (会話の作成・指示・記録・タスクの更新を 1 つの取引で行う) | 条件: 偽物の時計と本物の SQLite、Agent SDK の偽物で、(1) ランナーを起動し直す、(2) 配達先の会話を閉じる、(3) 配達先の会話を削除する、(4) プロジェクトの登録を解除する、(5) 次の回を 30 日後にする。手順: `CI=1 vp test --run src/runner/modules/schedule/schedule-integration.test.ts` を流す。合格の基準: (1) 再起動で過ぎた回が 1 回だけ配達され、次の回は規則から求め直される。(2)(3)(4) は配達せず、タスクは有効のまま理由が残り、タイマーがすぐに何度も起きない。会話を開き直すか、タスクを編集して保存するか、一時停止のタスクを再開するか、配達先が使えるようになったあとに今すぐ実行するか、起動し直すと配達される。(5) 30 日後の時刻でもタイマーがすぐに起きず、時刻になると配達される |
-| アクセシビリティ | 未整備 (一般の手順で書く) | 管理画面と会話の時計を、キーボードと読み上げで確かめられる。スマホでは指で押せる大きさを確保する | 通常の部品のページ (ボタン・欄・タブ)、会話の見出しの時計のボタンとポップオーバー、スマホの 44px 以上のボタンとシート。読み上げ名に件数と状態を含める | 色だけで状態を伝えない。フォーカスを奪わない。保存中もフォーカスを保つ。欄に表示名と役割を付ける。時計の印は読み上げ名にタスクの件数を含める。スマホの下のタブの「定期タスク」の名前・高さ・現在のタブの示し方は `features/phone.md`「特性と検証」に従う | 条件: 定期タスクの一覧・詳細・記録の画面と、会話の時計のポップオーバーを PC とスマホで描く。手順: `CI=1 vp test --run src/front/pages/schedule/schedule-page.test.tsx src/front/phone/screens/ScheduleScreens.test.tsx src/front/components/conversation/ScheduleClock.test.tsx` を流す。合格の基準: Tab と Enter で一覧から詳細を開き、欄を編集して保存し、一時停止・再開・今すぐ実行・削除までキーだけで操作でき、時計のボタンの読み上げ名に件数が入り、Esc でポップオーバーとシートを閉じられ、スマホのボタンが 44px 以上ある |
-
+| 同時実行・二重実行 | `concurrency.md`「いつ選ぶか」「よくある手段と考慮すべきこと」「検証の手順」 | 時刻の配達と開発者の操作 (編集・一時停止・再開・今すぐ実行・削除) が重なっても、二重に配達せず、削除したタスクを配達せず、変更を取りこぼさない。同じタスクの配達は前の配達から 60 秒空ける | 状態を 1 か所で決める (タスクの行)、すべての管理の操作と配達をランナーの 1 つの FIFO で直列にする、版 (`revision`) を条件にした更新、冪等な操作 (削除と終了したタスクの一括削除は同じ要求を繰り返しても行が重複して消えない)、単一飛行 (同じタスクの配達は 1 つだけ) | 確認と書き込みのあいだに別の操作が割り込まないこと。配達の途中でタスクが一時停止・削除・編集されたときの扱い。再起動のあとに遅れた回を 1 回だけ配達すること。60 秒の間隔のあいだの今すぐ実行と時刻の配達 | 条件: 時計を差し替えたランナーと本物の SQLite、Agent SDK の偽物で、1 つのタスクと 2 つのタスクを用意する。手順: `CI=1 vp test --run src/runner/modules/schedule/schedule-integration.test.ts src/runner/modules/schedule/domain/timing.test.ts src/runner/modules/schedule/domain/timing.prop.test.ts` を流す。合格の基準: (1) 時刻が来るのと同時に編集 (エージェントと API プロバイダーとモデルの変更を含む)・一時停止・削除・再開をしても、配達は 1 回だけで、削除・一時停止したタスクは配達されない。(2) 今すぐ実行のあと、応答で返った新しい `revision` を付けて 60 秒以内にもう一度送ると、`delivery_interval` の 409 で断られ、配達は 1 回だけ。(3) 時刻の配達と今すぐ実行が重なっても、同じ回を二重に配達せず、記録の `seq` が重複しない。(4) ランナーの起動時に過ぎた回が 3 回あっても、配達は最新の 1 回だけ。(5) 削除を 2 回送ると 2 回目は 404、終了したタスクの一括削除を 2 回送ると 2 回目は 0 件で、行は重複して消えない |
+| 外部依存・障害 | 未整備 (一般の手順で書く) | ランナーの再起動、閉じた会話や消えた会話、登録を解除したプロジェクト、使えなくなった API プロバイダー、遠い未来の時刻でも、タスクを失わず、理由を画面で確かめられる | タスクの状態と次の回を SQLite に保存する。起動時に過ぎた回を 1 回だけ配達する。配達できないときは回を進めず理由を残し、タイマーの対象から外して、管理の操作・会話を開き直したとき・起動・別のタスクの時刻の配達のときに試す。新しい会話に届けるタスクでは、配達の前に使う組のクラウド接続先のキーの有無を確かめ、無ければ配達しない。2^31-1 ms を超える待ちは分けて仕掛け直す | 失敗の理由を利用者に見せる。配達できないあいだもタスクを残す。再起動のあとに同じ回を二重に配達しない。閉じた会話を勝手に開き直さない。配達できないタスクでタイマーがすぐに起き続けない。キーが無いあいだもタスクを残し、キーが戻れば今すぐ実行や管理の操作で配達される。配達の途中で落ちたときに同じ回を配達し直さない (会話の作成・指示・記録・タスクの更新を 1 つの取引で行う) | 条件: 偽物の時計と本物の SQLite、Agent SDK の偽物で、(1) ランナーを起動し直す、(2) 配達先の会話を閉じる、(3) 配達先の会話を削除する、(4) プロジェクトの登録を解除する、(5) 次の回を 30 日後にする、(6) タスクで選んだ Fireworks のキーを外す。あわせて、プロジェクトの設定に従うタスクでプロジェクトの実効値が Fireworks のときにキーを外す。手順: `CI=1 vp test --run src/runner/modules/schedule/schedule-integration.test.ts` を流す。合格の基準: (1) 再起動で過ぎた回が 1 回だけ配達され、次の回は規則から求め直される。(2)(3)(4) は配達せず、タスクは有効のまま理由が残り、タイマーがすぐに何度も起きない。会話を開き直すか、タスクを編集して保存するか、一時停止のタスクを再開するか、配達先が使えるようになったあとに今すぐ実行するか、起動し直すと配達される。(5) 30 日後の時刻でもタイマーがすぐに起きず、時刻になると配達される。(6) どちらも会話を作らず、タスクは有効のままキーの案内が理由として残り、タイマーがすぐに何度も起きない。キーを戻して今すぐ実行すると配達される |
 当てはまらないと確認した特性:
-- 性能: 定期タスクは 1 人の開発者が使う少数のタスクを扱い、一覧と記録の読み出しはインデックスで絞る。応答時間の目標値を設ける必要は無い。時刻の探索は cron でも 400 年を上限にして終わる
 - セキュリティ: 外部からの入力や認証・権限を扱わない。定期タスクは開発者 1 人が自分の会話に届けるものだけで、AI のツールは既存の会話の種類の制限に従う
 
 ## 入出力と振る舞い
@@ -93,13 +93,14 @@
 ### この機能の前提
 
 - AI に渡すツールの共通の決まり (入力の検査、`alwaysLoad`、会話 ID の取得、会話の種類ごとの制限) は `features/conversation.md`「AI に渡すツール」に従う
+- タスクで選ぶエージェントと API プロバイダーとモデルの値と選び方は `features/agent.md`「エージェントの値」「API プロバイダー」「エージェントとモデルの選び方」「モデルの一覧」に従う。接続先の利用可否とキーの案内は `features/agent.md`「Claude Code から Ollama Cloud に接続する」「Claude Code から Fireworks に接続する」、保存時の検査の文は `features/project-settings.md`「設定の保存」に従う
 - 会話への指示の届け方 (届く前の指示、割り込み、`origin`、記録の形) は `features/conversation.md`「指示を届ける規則」と `features/runtime.md`「会話の記録の種類」に従う
 - 新しい会話の作成と最初の指示の配達、照合、失敗のときの片付けは、`features/conversation-creation.md`「作成と配達の順」の規則を、worktree を作らない点で変えて使う。会話はプロジェクトのディレクトリで始め、`worktree_id` は空、`kind` は `chat`、最初の指示の `origin` は `schedule` とする
 - 会話の記録の `origin` の分類と表示は `features/conversation.md`「会話に並べる行」、`features/agent.md`「切り替え先へ渡す発言」、`features/lessons.md` に従い、`schedule` を足す
 - 完了かペンディングかマージ承認の会話への入力の扱いは `features/conversation-stage.md`「完了かペンディングかマージ承認の会話への開発者の入力」に従う。定期タスクの指示 (`origin` が `schedule`) を記録したときは、開発者の入力とは別に同じ工程の戻しを行う。ただし、PR の自動マージの記録があり開いている PR があるときは工程を戻さず、自動マージの記録も変えない
 - 画面の URL、通常の部品のページ、見た目の決まりは `features/buffer-ui.md` に従う。一覧のカードと左のツリーの記号は `features/inbox.md`、スマホの画面は `features/phone.md` に従う
 - 時刻は、ランナーが動く Mac のタイムゾーンで解釈し、画面にも Mac のタイムゾーンで出す。端末のタイムゾーンは使わない
-- スケッチは `pc-schedule`、`pc-schedule--empty`、`pc-schedule--ended`、`pc-schedule-task`、`pc-schedule-task--records`、`pc-schedule-task--delete`、`pc-schedule-task--conflict`、`pc-schedule-task--unavailable`、`pc-schedule-new`、`pc-conv--schedule-clock`、`pc-home--schedule-mark`、`phone-schedule`、`phone-schedule--empty`、`phone-schedule-task`、`phone-schedule-task--records`、`phone-schedule-task--unavailable`、`phone-schedule-new`、`phone-chat--schedule-clock`、`phone-inbox--schedule-mark` である
+- スケッチは `pc-schedule`、`pc-schedule--empty`、`pc-schedule--ended`、`pc-schedule-task`、`pc-schedule-task--records`、`pc-schedule-task--delete`、`pc-schedule-task--conflict`、`pc-schedule-task--unavailable`、`pc-schedule-task--new-conversation`、`pc-schedule-task--new-conversation-explicit`、`pc-schedule-task--ai-changed`、`pc-schedule-new`、`pc-schedule-new--explicit`、`pc-schedule-new--key-missing`、`pc-schedule-new--codex`、`pc-conv--schedule-clock`、`pc-home--schedule-mark`、`phone-schedule`、`phone-schedule--empty`、`phone-schedule-task`、`phone-schedule-task--records`、`phone-schedule-task--unavailable`、`phone-schedule-task--new-conversation`、`phone-schedule-task--new-conversation-explicit`、`phone-schedule-task--ai-changed`、`phone-schedule-new`、`phone-schedule-new--explicit`、`phone-schedule-new--key-missing`、`phone-schedule-new--codex`、`phone-chat--schedule-clock`、`phone-inbox--schedule-mark` である
 
 ### タスクの持ち方
 
@@ -109,6 +110,9 @@
 | 指示 (`prompt`) | 前後の空白を除いて 1〜8,000 文字 (Unicode コードポイント)。改行を含んでよい。配達のたびにこの文を指示として届ける |
 | 繰り返し (`timing`) | 6 種のどれか。形は「時刻の規則」に従う |
 | 配達先 (`target`) | 3 種のどれか。形は「配達先」に従う |
+| エージェント (`agent`) | 新しい会話に届けるタスクで使うエージェント。`claude` / `codex` / 空 (プロジェクトの設定に従う)。既存の会話に届けるタスクでは空 |
+| API プロバイダー (`api_provider`) | 同じく新しい会話に届けるタスクで使う API プロバイダー。`default` / `ollama-cloud` / `fireworks` / 空 (プロジェクトの設定に従う、または Codex の OpenAI)。`agent` が `claude` のときだけ値を持つ |
+| モデル (`model`) | 同じく新しい会話に届けるタスクで使うモデル。接続先の候補のモデル ID / 空 (接続先の既定、またはプロジェクトの設定に従う)。`agent` が空のときは空 |
 | 状態 (`status`) | `active` (有効) / `paused` (一時停止) / `ended` (終了) |
 | 次の回 (`next_run_at`) | 有効なタスクが次に配達する時刻 (Unix ミリ秒)。規則の次の回と、前の配達から 60 秒後の遅い方とする。一時停止と終了では空 |
 | 版 (`revision`) | 1 から始まる整数。変更・配達・配達できなかったときの記録のたびに 1 増やす |
@@ -148,7 +152,7 @@
 | `new_once` (最初の実行で 1 つ作って使い回す) | `project_id` | 最初の配達でプロジェクトのディレクトリに会話を 1 つ作り、その会話に届ける。以後はその会話に届ける。作った会話の ID をタスクに覚える | プロジェクトが登録されている |
 | `new` (実行のたびに新しく作る) | `project_id` | 配達のたびにプロジェクトのディレクトリに新しい会話を作り、その会話に届ける | プロジェクトが登録されている |
 
-- 新しい会話は、`kind` を `chat`、`cwd` をプロジェクトのディレクトリ、`worktree_id` を空にする。エージェント、接続先、モデル、許可の扱いは、作成時点の通常の新規会話と同じ規則 (プロジェクトの設定) で決める
+- 新しい会話は、`kind` を `chat`、`cwd` をプロジェクトのディレクトリ、`worktree_id` を空にする。エージェントと接続先とモデルは、タスクで選んでいればその組、選んでいなければ配達時点のプロジェクトの実効値にする。タスクで選んだモデルが空なら、会話の個別指定を空にして `features/agent.md`「エージェントとモデルの選び方」の「実行を開く・再開する」で決める。許可の扱いはプロジェクトの設定に従う
 - 新しい会話の題名は、`new_once` と `new` のどちらもタスクの題名にする。`new` では配達した日時を添えて `<題名> · <YYYY-MM-DD HH:mm>` にする。最初の指示からの仮の題名と要約は行わない
 - 会話を選んで作る・変えるときは、閉じていない `chat` の会話から選ぶ。画面はプロジェクトを選んでから、そのプロジェクトの閉じていない会話を並べる。スレッドは選べない
 - `new_once` で作った会話を削除したあとは、`conversation` と同じに「会話が見つかりません」として配達しない。別の会話を作り直さない
@@ -159,6 +163,48 @@
 理由: worktree は会話を閉じたときの条件で消えるとは限らず、配達のたびに作ると溜まる。プロジェクトのディレクトリなら通常の会話と同じで、開発者が後から worktree を作れる
 採らなかった案: AI が作る会話と同じく新しい worktree を作る (実行のたびに worktree が増え、片付ける操作が要る)
 
+#### エージェント・API プロバイダー・モデル
+
+タスクが新しい会話を作るときに使うエージェント・API プロバイダー・モデルは、プロジェクトの設定に従うか、タスクで組を選ぶ。選んだ組は、プロジェクトの設定を変えても変わらない。従うときは、新しい会話を作るときの配達の時点のプロジェクトの実効値を使う。`new_once` で作った会話の組は作ったときの値のまま変わらない。
+
+エージェントと API プロバイダーは、次の表で決まる。
+
+| 配達先 | エージェント | API プロバイダー | 保存する値 (`agent`, `api_provider`) | 新しい会話で使う組 |
+| --- | --- | --- | --- | --- |
+| 既存の会話 | 選べない | 選べない | 空, 空 | 使わない (会話の組を使う) |
+| 新しい会話 | プロジェクトの設定に従う | 指定なし | 空, 空 | 配達時点のプロジェクトの実効値 |
+| 新しい会話 | Claude Code | デフォルト | `claude`, `default` | `claude`, `default` |
+| 新しい会話 | Claude Code | Ollama Cloud | `claude`, `ollama-cloud` | `claude`, `ollama-cloud` |
+| 新しい会話 | Claude Code | Fireworks | `claude`, `fireworks` | `claude`, `fireworks` |
+| 新しい会話 | Codex | 指定なし | `codex`, 空 | `codex`, 空 (OpenAI) |
+| 新しい会話 | プロジェクトの設定に従う | 指定あり | 受け付けない (400 `invalid_input`) | — |
+| 新しい会話 | Claude Code | 指定なし | 受け付けない (400 `invalid_input`) | — |
+| 新しい会話 | Codex | 指定あり | 受け付けない (400 `invalid_input`) | — |
+| 新しい会話 | 指定なし | 指定あり | 受け付けない (400 `invalid_input`) | — |
+| 既存の会話 | 指定あり | どれでも | 受け付けない (400 `invalid_input`) | — |
+| 既存の会話 | 指定なし | 指定あり | 受け付けない (400 `invalid_input`) | — |
+
+- Claude Code で Ollama Cloud か Fireworks を選ぶときは、ランナーにその接続先のキーがあることを保存のときに確かめる。無ければ 400 `invalid_input` と `features/agent.md`「Claude Code から Ollama Cloud に接続する」「Claude Code から Fireworks に接続する」の案内を返す
+- モデルは、エージェントと API プロバイダーの組を選んだときだけ指定できる。プロジェクトの設定に従うときと既存の会話に届けるタスクでは空にする。指定できる値と、新しい会話で使うモデルは次の表で決まる
+
+| エージェント | API プロバイダー | タスクのモデル | 保存する `model` | 新しい会話で使うモデル |
+| --- | --- | --- | --- | --- |
+| プロジェクトの設定に従う | — | 選べない | 空 | 配達時点のプロジェクトの実効モデル |
+| Claude Code | デフォルト | 選ばない (Claude Code の既定) | 空 | タスクの組がプロジェクトの実効値と同じ組ならプロジェクトの実効モデル、違う組なら Claude Code の既定 |
+| Claude Code | デフォルト | `opus` / `sonnet` / `haiku` | その ID | その ID |
+| Claude Code | Ollama Cloud | 選ばない (接続先の既定) | 空 | タスクの組がプロジェクトの実効値と同じ組ならプロジェクトの実効モデル、違う組なら接続先の既定 (`deepseek-v4.1-flash:1214`) |
+| Claude Code | Ollama Cloud | 候補のモデル ID | その ID | その ID |
+| Claude Code | Fireworks | 選ばない、または `deepseek-v4p1-flash-1214-ultrafast` | 空、またはその ID | その ID (空は接続先の既定で同じ ID) |
+| Codex | — | 選ばない (Codex の既定) | 空 | タスクの組がプロジェクトの実効値と同じ組ならプロジェクトの実効モデル、違う組なら Codex の既定 |
+| Codex | — | 候補のモデル ID | その ID | その ID |
+
+- モデルの候補は `features/agent.md`「モデルの一覧」に従う。保存のときにランナーが候補と照合し、候補に無いモデルは 400 `invalid_input` にする。候補の取得に失敗したときは、接続先の既定のモデルと保存済みのモデルだけを受け付ける。モデルだけを指定したとき、組の候補に無いモデルを指定したときは 400 `invalid_input` にする
+- タスクで選んだモデルは、新しい会話の `model_override` に写す。モデルが空のときは `model_override` を空にし、`features/agent.md`「エージェントとモデルの選び方」の「実行を開く・再開する」で決める。許可の扱いはプロジェクトの設定に従う
+- 配達の前に、新しい会話を作る配達 (`new_once` で会話がまだ無いときと `new` のとき) で使う組の API プロバイダーが使えるか確かめる。クラウドの接続先のキーが無いときは、会話を作らずに配達せず、`last_error` にキーの案内を残し、状態と `next_run_at` は変えず、`revision` を進める (「配達と管理の操作の順」の 4 と同じ)。`new_once` で作った会話への配達では確かめない (会話の組で実行し、失敗は会話に出る)
+- 配達先を既存の会話に変えると、`agent` と `api_provider` と `model` を空にする。既存の会話から新しい会話に変えたときは、空 (プロジェクトの設定に従う) から始まる
+- `new_once` で作った会話があるタスクでエージェントか API プロバイダーかモデルを変えると、それまでの対応付けを捨て、次の配達で新しい会話を作る。前の会話は作ったときの組のまま残る
+- 既存のタスクは、マイグレーションで `agent` と `api_provider` と `model` を空にして、プロジェクトの設定に従うままにする
+
 #### タスクの状態と操作の結果
 
 | 状態 | 操作 | 結果 |
@@ -168,7 +214,7 @@
 | `active` | 一時停止 | `paused` へ移り、`next_run_at` を空にする。`revision` を進める |
 | `active` | 再開 | 409: すでに有効である |
 | `active` | 時刻を変える | 新しい規則で次の回を求めて `next_run_at` にする。次の回が求められなければ 400。`revision` を進める |
-| `active` | 時刻以外を変える | 題名・指示・配達先を変える。`next_run_at` は変えない。`revision` を進める |
+| `active` | 時刻以外を変える | 題名・指示・配達先・エージェント・API プロバイダーを変える。`next_run_at` は変えない。`revision` を進める |
 | `active` | 削除 | タスクと配達の記録を消す。会話と届けた指示は残す |
 | `paused` | 時刻が来る | 起きない: `next_run_at` が無く、時刻の配達をしない |
 | `paused` | 今すぐ実行 | 配達する。状態は `paused` のまま。`last_delivery_conversation_id`、`last_delivered_at`、`last_occurrence_at`、`revision` を進める |
@@ -194,8 +240,8 @@
 1. ランナーは、起動したときと、次に配達する時刻になったときに、有効なタスクで `next_run_at` が今以前のものを、`next_run_at` の古い順に 1 つずつ処理する。管理の操作 (作る・変える・一時停止・再開・今すぐ実行・削除・終了したタスクを消す)、会話を開き直したときの再試行、配達は、同じ 1 つの列 (FIFO) で順に処理する
 2. 処理を始めるときにタスクを読み直し、有効のままか確かめる。削除・一時停止・終了されたタスクや、`next_run_at` が変わったタスクは配達しない
 3. 最後の配達から 60 秒たっていなければ、時刻の配達は配達せず、`last_delivered_at + 60 秒` の時刻にタイマーを仕掛け直す。今すぐ実行は 409 で断る
-4. 配達先を確かめる。配達できないとき (会話が閉じている・無い・プロジェクトの登録が解除されている) は、配達せず、`last_error` に理由を残し、`next_run_at` を進めず、状態も変えない。`revision` を進め、`schedule_changed` を配る。このタスクはタイマーの対象から外し、次の管理の操作・会話を開き直したとき・起動・別のタスクの時刻の配達のときに、もう一度試す
-5. 配達先が `new_once` で会話がまだ無いとき、または `new` のときは、新しい会話を作る。題名と作業場所は「配達先」に従う。1 つの取引で、会話の行、最初の指示の `user_message` (`origin` は `schedule`)、配達の記録を書く。同じ取引でタスクの `last_delivery_conversation_id`、`last_delivered_at`、`last_occurrence_at`、`next_run_at`、状態、`revision` を更新し、`last_error` を空にする。`new_once` のときは `target_conversation_id` も書く。作った会話の AI には、最初の指示を送って作業を始めさせる
+4. 配達先を確かめる。配達できないとき (会話が閉じている・無い・プロジェクトの登録が解除されている・新しい会話を作る配達で使う API プロバイダーのキーが無い) は配達しない。そのときは `last_error` に理由を残し、`next_run_at` を進めず、状態も変えない。`revision` を進め、`schedule_changed` を配る。このタスクはタイマーの対象から外し、次の管理の操作・会話を開き直したとき・起動・別のタスクの時刻の配達のときに、もう一度試す
+5. 配達先が `new_once` で会話がまだ無いとき、または `new` のときは、新しい会話を作る。題名と作業場所は「配達先」に、会話の `agent` と `api_provider` と `model_override` は「エージェント・API プロバイダー・モデル」に従う。1 つの取引で、会話の行、最初の指示の `user_message` (`origin` は `schedule`)、配達の記録を書く。同じ取引でタスクの `last_delivery_conversation_id`、`last_delivered_at`、`last_occurrence_at`、`next_run_at`、状態、`revision` を更新し、`last_error` を空にする。`new_once` のときは `target_conversation_id` も書く。作った会話の AI には、最初の指示を送って作業を始めさせる
 6. 既存の会話 (または `new_once` で作った会話) への配達は、開発者の指示と同じ規則で受け付ける (`features/conversation.md`「指示を届ける規則」)。割り込みはしない。会話が `idle`・`stopped`・`failed`・`usage_limited` ならすぐに届けて AI の番を始め、`working`・`waiting_answer`・`waiting_permission` なら届く前の指示に預ける。預けるときは `queued_instructions` に `origin` `schedule` と `delivery_context` の `schedule` (`task_id`、`title`、`occurrence_at`) を入れる。`schedule` の届く前の指示は開発者の「届く前の指示」に混ぜず、一覧にも出さず、編集と取り消しの対象にしない。指示の受け付け、配達の記録、タスクの更新 (`last_delivery_conversation_id`、`last_delivered_at`、`last_occurrence_at`、`next_run_at`、状態、`last_error` を空にする、`revision`) を 1 つの取引で行う
 7. 指示の文は、`定期タスク「<題名>」(id: <タスクの id>) から届いた指示です。次の指示を実行してください。` に 1 行空けて指示 (`prompt`) を続けた文にする。記録の `user_message` の `payload` には、`schedule` (`task_id`、`title`、`occurrence_at` (Unix ミリ秒)) を入れる。この `user_message` を記録したときは、完了かペンディングの会話を応答に、マージ承認の会話を実装に戻す。ただし、PR の自動マージの記録があり開いている PR があるときは戻さない
 8. 配達の記録を `scheduled_task_deliveries` に足し、そのたびに保持の上限で古い記録を消す。消したら `history_pruned` を真にする。記録の `prompt` は配達した時点の指示の写しにし、あとでタスクの指示を変えても書き換えない
@@ -225,10 +271,10 @@
 
 `new_once` で会話がまだ無いときと、`new` のときの配達は、次の順で行う。
 
-1. プロジェクトが登録されていることを確かめる。解除されていれば配達しない
+1. プロジェクトが登録されていることと、新しい会話で使う API プロバイダーが使えることを確かめる。解除されているか、キーが無ければ配達しない
 2. タスクの状態が有効・一時停止・終了のどれかと、`expected_revision` (今すぐ実行のとき) を確かめる
 3. 新しい会話の ID (ULID) を決める。題名は「配達先」に従う
-4. 1 つの取引で、会話の行 (`kind` は `chat`、`cwd` はプロジェクトのディレクトリ、`worktree_id` は空、`agent` と `api_provider` はプロジェクトの設定から決める)、最初の指示の `user_message` (`origin` は `schedule`、`payload` に `schedule` を入れる)、配達の記録、タスクの更新 (`new_once` の `target_conversation_id`、`last_delivery_conversation_id`、`last_delivered_at`、`last_occurrence_at`、`next_run_at`、状態、`revision`) を書く
+4. 1 つの取引で、会話の行 (`kind` は `chat`、`cwd` はプロジェクトのディレクトリ、`worktree_id` は空、`agent` と `api_provider` と `model_override` は「エージェント・API プロバイダー・モデル」に従う)、最初の指示の `user_message` (`origin` は `schedule`、`payload` に `schedule` を入れる)、配達の記録、タスクの更新 (`new_once` の `target_conversation_id`、`last_delivery_conversation_id`、`last_delivered_at`、`last_occurrence_at`、`next_run_at`、状態、`revision`) を書く
 5. 取引を確定したあとに、新しい会話の AI に最初の指示を送って作業を始めさせる。会話の詳細と一覧の更新を知らせる
 
 - 取引の途中で失敗したら、会話も記録も残さず、タスクは配達前のままにする。`last_error` に理由を残す
@@ -237,6 +283,8 @@
 ### タスクの管理画面 (PC とスマホ)
 
 画面は、通常の部品のページとして作る (`features/buffer-ui.md`「ウィンドウの作り分け」)。ボタンと欄は Tab で移り、Enter と Space で押す。入力欄には `data-1p-ignore=""` を付ける。
+
+- プロジェクトの選択肢と実効値は `GET /api/schedule/projects` から読む。作成・詳細画面 (PC とスマホ) は、読み込み中は Skeleton (スマホは読み込み中の表示) を出し、失敗したら「定期タスクを読み込めませんでした。」と「再読み込み」を出して、欄とボタンの代わりにその案内を出す (一覧の読み込みと同じ)
 
 #### 左のツリー (PC)
 
@@ -269,12 +317,24 @@
 | 配達先 | 選択欄。既存の会話 / 最初の実行で会話を作り、使い回す / 実行のたびに新しい会話を作る。既存の会話から別の種類に変えるときは、確認を挟まずに種類を変える |
 | プロジェクト | 配達先の種類を問わず出す。既存の会話では選ぶ会話があるプロジェクト、新しい会話では作るプロジェクトを、登録中のプロジェクトから選ぶ |
 | 会話 | 既存の会話の配達先のときだけ出す。選んだプロジェクトの閉じていない `chat` の会話から選ぶ |
+| エージェント | 配達先が新しい会話のときだけ出す。選択欄。プロジェクトの設定に従う / Claude Code / Codex。プロジェクトの設定に従うを選ぶと、欄の下にプロジェクトの実効値 (例: `プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定`) を出す |
+| API プロバイダー | 配達先が新しい会話のときだけ出す。選択欄。エージェントがプロジェクトの設定に従うときは選べず「プロジェクトの設定に従う」、Codex のときは選べず「OpenAI」、Claude Code のときはデフォルト / Ollama Cloud / Fireworks |
+| モデル | 配達先が新しい会話のときだけ出す。選択欄。エージェントがプロジェクトの設定に従うときは選べず「プロジェクトの設定に従う」。Claude Code のデフォルトは「Claude Code の既定」と `opus`・`sonnet`・`haiku`、Ollama Cloud は候補 (既定は `deepseek-v4.1-flash:1214 (既定)`)、Fireworks は `deepseek-v4p1-flash-1214-ultrafast (既定)` だけ、Codex は「Codex の既定」と候補 |
 | 実行時刻 | 規則の種類の選択欄 (1 回 / N 分ごと / N 時間ごと / 毎日 / 毎週 / 毎月 / cron) と、種類ごとの欄。種類を変えると、その種類の初めの値 (1 回は今から 1 時間後、間隔は 15 分、毎日と毎週と毎月は 09:00、毎週は月〜金、毎月は 1 日、cron は `0 9 * * *`) を入れる。N 分ごとと N 時間ごとの切り替えでは数値を保つ |
 
 - 種類ごとの欄は、1 回が日付 (`YYYY-MM-DD`) と時刻 (`HH:mm`)、N 分ごとと N 時間ごとが数値と単位の選択 (分 / 時間)、毎日が時刻 (`HH:mm`)、毎週が曜日のチェック (月〜日、1 つ以上) と時刻、毎月が日 (1〜31) と時刻、cron が 5 項目の式とする
 - 実行時刻の欄の下に「時刻は Mac のタイムゾーン (<名前>) で解釈します。」と出す
+- 配達先を既存の会話にすると、エージェントと API プロバイダーとモデルの欄を消し、書きかけの値も空 (プロジェクトの設定に従う) に戻す。保存するときは、既存の会話の配達先では空でないエージェントと API プロバイダーとモデルを送らない (保存済みの値が空でないときは、空にする組を送る)
+- エージェントを Claude Code に変えると (どの値からでも)、API プロバイダーを自動で選ぶ。プロジェクトの実効値が Claude Code ならその接続先、そうでなければデフォルトを選ぶ。利用可否の確認が終わって選んだ接続先が使えない (キーが無い) と分かったら、デフォルトに選び直す (確認中は選んだ値を保つ)
+- Codex に変えると OpenAI を表示し、API プロバイダーの値は空にする。エージェントか API プロバイダーを変えると、モデルはその組の既定に戻す。既定は Claude Code のデフォルトと Codex は空、Ollama Cloud は既定のモデル ID、Fireworks は固定の ID である。プロジェクトを変えると、従う設定の実効値の表示をそのプロジェクトの値に変え、選んだ組は変えない
+- API プロバイダーの欄を操作できるとき (Claude Code を選んだとき) は、`GET /api/agents/claude/models` で接続先の利用可否を調べる。確認中と失敗の文は `features/project-settings.md`「設定の保存」に従い、確認中と失敗のあいだは Ollama Cloud と Fireworks を選べない。キーが無い接続先は選べず、欄の下に `features/agent.md`「Claude Code から Ollama Cloud に接続する」「Claude Code から Fireworks に接続する」の案内を出す。案内は `role="status"` で出す。確認に失敗したときは「接続先の利用可否を確認できませんでした。」と「再読み込み」を出し、押すかエージェントを選び直すと読み直す
+- モデルの欄の候補と取得に失敗したときの扱いは「エージェント・API プロバイダー・モデル」と `features/agent.md`「モデルの一覧」に従う。Codex で一覧を読めないときは、欄の下に「Codex のモデルの一覧を読めませんでした: <理由>」を出す
+- プロジェクトの実効値の表示は、エージェント・API プロバイダー・モデルを ` / ` でつなぐ。Codex のときは `プロジェクトの設定: Codex / OpenAI / Codex の既定` とする
+- 登録が解除されたプロジェクトを配達先に持つタスクを開いたときは、プロジェクトの欄にタスクのプロジェクト名を出し、プロジェクトの設定に従うの実効値の表示は出さない。配達できない理由は「配達できません」に出す
+- `new_once` で作った会話があるタスクで、保存済みと違うエージェントか API プロバイダーかモデルを選ぶと、欄の下に案内を出す。案内は「エージェントか API プロバイダーかモデルを変えると、次の配達で新しい会話を作ります。」とする
+- エージェントと API プロバイダーとモデルは、ほかの欄と同じく、書き換えるまで保存済みのタスクの値 (選んでいなければプロジェクトの設定に従う) を出す
 - 配達先の欄の下に、配達先の状態を出す。既存の会話なら会話の題名と「開いています」「閉じています」「見つかりません」のどれか、新しい会話ならプロジェクト名、`new_once` で作った会話があれば「作った会話へ　<題名>」(開けるときはリンク、閉じているか無いときは無効)、まだ無ければ「まだ会話を作っていません」とする
-- 書き換えると「保存する」と「変更を取り消す」を出す。「保存する」は、変更があり、すべての欄が検査に通るときだけ押せる。保存は変えた項目だけを `expected_revision` 付きで送る。成功したら応答のタスクを表示し、失敗したら理由を出す
+- 書き換えると「保存する」と「変更を取り消す」を出す。「保存する」は、変更があり、すべての欄が検査に通るときだけ押せる。保存は変えた項目だけを `expected_revision` 付きで送る。エージェントと API プロバイダーとモデルは 1 つの組として扱い、どれかを変えるときは 3 つとも送る。成功したら応答のタスクを表示し、失敗したら理由を出す
 - 欄は 1 行の入力欄と選択欄では Enter で保存せず、Tab で次の欄へ移る。指示の複数行の欄では Enter は改行になる。保存は「保存する」のボタンと、欄の外で Enter を押したときだけ行う。日本語入力の変換中の Enter は変換の確定に使い、保存しない
 - ほかでタスクが変わったとき (配達で次の回が変わったときを含む) は、欄を止めて「ほかでタスクが変わりました。最新を読み込んでから、もう一度編集してください。」と「最新を読み込む」のボタンを出す。押すと保存済みの値を読み直して表示に戻る
 - 操作として「一時停止」 (有効なとき) か「再開」 (一時停止のとき)、「今すぐ実行」、「削除する」を置く。書き換えの途中 (表示でないとき) は押せず、「保存するか変更を取り消してから操作してください」と出す
@@ -294,7 +354,7 @@
 
 #### 新しい定期タスク (`/schedule/new`)
 
-- 詳細と同じ欄と操作 (「作成する」「やめる」) を使う。初めの値は、題名と指示は空、配達先は「最初の実行で会話を作り、使い回す」、プロジェクトは会話の画面から開いたときはその会話のプロジェクトで、そうでなければツリーの先頭のプロジェクト、実行時刻は 1 回で今から 1 時間後の時刻 (秒は 0) とする
+- 詳細と同じ欄と操作 (「作成する」「やめる」) を使う。初めの値は、題名と指示は空、配達先は「最初の実行で会話を作り、使い回す」、プロジェクトは会話の画面から開いたときはその会話のプロジェクトで、そうでなければツリーの先頭のプロジェクト、エージェントと API プロバイダーとモデルはプロジェクトの設定に従う、実行時刻は 1 回で今から 1 時間後の時刻 (秒は 0) とする
 - 登録中のプロジェクトが無いときは「プロジェクトがありません。先にプロジェクトを登録してください。」と出し、新しい会話の配達先を選べない。既存の会話の配達先も選べない
 - 「作成する」は、欄が検査に通るときだけ押せる。成功したら作ったタスクの詳細 (`/schedule/<id>`) を開く。失敗したら理由を出して欄の値を保つ
 - 「やめる」は一覧へ戻る
@@ -346,6 +406,9 @@
   "prompt": "デプロイの状態を確認してください。",
   "timing": { "kind": "daily", "time": "09:00" },
   "target": { "kind": "conversation", "conversation_id": "01J..." },
+  "agent": null,
+  "api_provider": null,
+  "model": null,
   "status": "active",
   "next_run_at": "2026-12-28T09:00:00+09:00",
   "next_run_local": "2026-12-28 09:00",
@@ -361,18 +424,23 @@
 
 - `next_run_at` と `next_run_local` は、有効なタスクで無ければ `null` にする。`last_delivery` は、まだ配達が無ければ `null` にし、配達があれば一時停止と終了のタスクでも入れる
 - `target` は、`conversation` が `{ "kind": "conversation", "conversation_id": "..." }`、`new_once` が `{ "kind": "new_once", "project_id": "...", "conversation_id": "..." }` (まだ作っていなければ `conversation_id` は無し)、`new` が `{ "kind": "new", "project_id": "..." }` とする
+- `agent` と `api_provider` と `model` は、タスクの返す組で、タスクで選んでいなければ `null` である。既存の会話に届けるタスクも `null` にする。Codex は `agent` が `codex` で `api_provider` が `null`、`model` は空 (Codex の既定) か候補のモデル ID である
 
 #### 入力と戻り
 
 | 名前 | 引数 | 戻り | 主な失敗 |
 | --- | --- | --- | --- |
-| `schedule_create` | `title` (1〜120 文字、1 行)、`prompt` (1〜8,000 文字)、`timing`、`target` | 作ったタスクの JSON (`text` に 1 つの JSON) | 題名か指示が空・長すぎる・改行を含む、時刻の規則が受け付けられない、配達先が使えない、次の回が求められない |
+| `schedule_create` | `title` (1〜120 文字、1 行)、`prompt` (1〜8,000 文字)、`timing`、`target`、`agent?`、`api_provider?`、`model?` | 作ったタスクの JSON (`text` に 1 つの JSON) | 題名か指示が空・長すぎる・改行を含む、時刻の規則が受け付けられない、配達先が使えない、次の回が求められない、エージェントと API プロバイダーとモデルの組が合わない、キーが無い、候補に無いモデル、既存の会話に届けるタスクで指定した |
 | `schedule_list` | `active?` (真偽)、`limit?` (1〜500、既定 100)、`offset?` (0 以上、既定 0) | `{ items, total, limit, offset }` | 件数や位置が範囲の外 |
 | `schedule_view` | `id` | タスクの JSON | タスクが見つからない |
-| `schedule_edit` | `id`、`action` (`update` か `delete`)、`title?`、`prompt?`、`timing?`、`target?`、`active?`、`expected_revision?` | 更新後はタスクの JSON、削除は `{ id, deleted: true }` | タスクが見つからない、変える項目が無い、`delete` に変える項目を付けた、版が合わない、状態に合わない操作、時刻が受け付けられない |
+| `schedule_edit` | `id`、`action` (`update` か `delete`)、`title?`、`prompt?`、`timing?`、`target?`、`agent?`、`api_provider?`、`model?`、`active?`、`expected_revision?` | 更新後はタスクの JSON、削除は `{ id, deleted: true }` | タスクが見つからない、変える項目が無い、`delete` に変える項目を付けた、版が合わない、状態に合わない操作、時刻が受け付けられない、エージェントと API プロバイダーとモデルの組が合わない、キーが無い、候補に無いモデル、既存の会話に届けるタスクで指定した |
 
 - `timing` は、`{ kind: "once", at }` (RFC 3339 の時刻。ずれ付き)、`{ kind: "every", amount, unit }` (`unit` は `minutes` か `hours`)、`{ kind: "daily", time }`、`{ kind: "weekly", weekdays, time }` (`weekdays` は月曜 1〜日曜 7 の並び)、`{ kind: "monthly", day, time }`、`{ kind: "cron", expression }` のどれかとする
 - `target` は、`{ kind: "this_conversation" }`、`{ kind: "new_once" }`、`{ kind: "new" }` のどれかとする。`this_conversation` は呼び出した会話に届ける。`new_once` と `new` は、呼び出した会話のプロジェクトに会話を作る。会話 ID やプロジェクトの ID は引数で受け取らない
+- `agent` と `api_provider` と `model` は、新しい会話に届けるタスクでだけ指定できる。どれかを変えるときは 3 つとも指定する。省略するか 3 つとも `null` にするとプロジェクトの設定に従う
+- `agent` に `claude` を指定するときは `api_provider` に `default`・`ollama-cloud`・`fireworks` のどれかを指定し、`codex` のときは `api_provider` を `null` にする。`model` は空 (接続先の既定) か、その組の候補のモデル ID にする
+- どれかだけを指定したとき、組が合わないとき、キーが無いとき、候補に無いモデルのとき、既存の会話に届けるタスクで `null` でない値を指定したときは、作らず・変えずに理由を返す (`null` は省略と同じに扱う)
+- `schedule_edit` で 3 つとも `null` を渡すと、プロジェクトの設定に従うに戻る (一部だけの `null` は断る)。`schedule_edit` で `new_once` のタスクのエージェントか API プロバイダーかモデルを変えると、それまでの対応付けを捨て、次の配達で新しい会話を作る
 - `schedule_edit` の `update` は、変える項目を 1 つ以上受け取る。省略した項目は変えない。`active` が偽なら一時停止し、真なら再開する。`timing` を変えると次の回を求め直し、終了したタスクは有効に戻る。`timing` と `active` を同時に受け取ったときは、`timing` を先に当て、終了したタスクで `active` が真なら、新しい時刻で有効に戻す
 - `schedule_edit` の `expected_revision` を付けたときは、保存済みの `revision` と合わなければ何も書かず、版が合わないことを返す
 - AI のツールで作ったか変えたときは、呼び出した会話を関わった会話 (`scheduled_task_involvements`) に足す。開発者が画面から作ったか変えたときは足さない
@@ -390,7 +458,7 @@
 
 ## API
 
-定期タスクの API は `/api/schedule/tasks` の下に置く。応答の時刻は Unix ミリ秒の整数とする。画面のサーバーは読み取りを SQLite から行い、変更はランナーの口へ渡す。エラーの形と共通のコードは `DESIGN.md`「横断規約 > エラー応答」に従う。
+定期タスクの API は `/api/schedule` の下に置く。応答の時刻は Unix ミリ秒の整数とする。画面のサーバーは読み取りを SQLite から行い、変更はランナーの口へ渡す。エラーの形と共通のコードは `DESIGN.md`「横断規約 > エラー応答」に従う。
 
 ### タスクの形
 
@@ -410,6 +478,9 @@
     "conversationClosed": false,
     "projectRemoved": false
   },
+  "agent": null,
+  "apiProvider": null,
+  "model": null,
   "status": "active",
   "revision": 3,
   "nextRunAt": 1766880000000,
@@ -431,6 +502,7 @@
 
 - `target.conversationId` は、既存の会話の配達先ではその会話、`new_once` では作った会話 (まだ無ければ `null`)、`new` では `null` とする。`target.projectId` と `projectName` は、会話の配達先ではその会話のプロジェクト、新しい会話の配達先ではタスクに選んだプロジェクトとする
 - `target.conversationExists`、`conversationClosed`、`projectRemoved` は、配達先の状態を画面に出すために返す。`conversationId` が `null` のときは `conversationTitle` を `null`、`conversationExists` と `conversationClosed` を偽にする
+- `agent` と `apiProvider` と `model` は、タスクで選んだエージェントと API プロバイダーとモデルで、プロジェクトの設定に従うときと既存の会話に届けるタスクでは `null` とする。Codex を選んだときは `agent` が `codex` で `apiProvider` が `null` になり、`model` は空 (Codex の既定) か候補のモデル ID になる
 - `nextRunAt` は、タスクの `next_run_at` (Unix ミリ秒) で、有効なタスクで無ければ `null` とする。規則の次の回と前の配達から 60 秒後の遅い方が入っているので、画面はそのまま次に実行する時刻として出す
 - `lastDelivery` は、まだ配達が無ければ `null` とする。`conversationAvailable` は、その会話が残っていて開けるかである
 - `runNowAvailableAt` は、前の配達から 60 秒たつ時刻 (`lastDeliveredAt + 60 秒`) で、まだ配達が無ければ `null` とする
@@ -458,26 +530,37 @@
 - 記録は `seq` の大きい順 (保存の新しい順) に並べる。`before` が無いときは最新から読む。`before` が正の整数でないときは 400 `invalid_input` を返す
 - 404 `not_found`: タスクが無い
 
+### GET /api/schedule/projects
+
+定期タスクの作成画面と詳細画面が、プロジェクトの選択肢と、プロジェクトの設定に従うときの実効値を出すために読む。
+
+- 200: `{ "projects": [{ "id", "name", "resolvedAgent", "resolvedApiProvider", "resolvedModel" }] }`。登録中のプロジェクトを `/api/projects` と同じ並びで返す。`resolvedAgent` と `resolvedApiProvider` と `resolvedModel` は `features/agent.md`「全体の設定からプロジェクトの値を求める」で求める。`resolvedApiProvider` は Claude Code なら `default`・`ollama-cloud`・`fireworks` のどれか、Codex なら `null` である。`resolvedModel` はモデル ID か `null` (接続先の既定) である
+- 失敗: なし (読み取れないときは 500 `internal`)
+
 ### POST /api/schedule/tasks
 
 タスクを作る。
 
-- 本文: `{ "title", "prompt", "timing", "target" }`。`target` は、`{ "kind": "conversation", "conversationId" }`、`{ "kind": "new_once", "projectId" }`、`{ "kind": "new", "projectId" }` のどれかとする
+- 本文: `{ "title", "prompt", "timing", "target", "agent"?, "apiProvider"?, "model"? }`。`target` は、`{ "kind": "conversation", "conversationId" }`、`{ "kind": "new_once", "projectId" }`、`{ "kind": "new", "projectId" }` のどれかとする。`agent` と `apiProvider` と `model` は 3 つとも省略か `null` でプロジェクトの設定に従い、組で指定するときは 3 つとも送る。値の決まりは `features/scheduled-tasks.md`「エージェント・API プロバイダー・モデル」の表に従う
 - 201: `{ "task": <タスクの形> }`
-- 400 `invalid_input`: 題名・指示・時刻の規則の検査に落ちた、または次の回が求められない。`message` に理由を入れる
-- 409 `conflict`: 配達先の会話が閉じているか見つからない、プロジェクトの登録が解除されている (`details.reason` は `target_unavailable`)、`expected_revision` が合わない (`details.reason` は `revision_mismatch`)
+- 400 `invalid_input`: 入力の検査に落ちた、次の回が求められない、組が合わない、キーが無い、候補に無いモデル、既存の会話に届けるタスクで指定した、のどれかである。`message` に理由を入れる
+- 409 `conflict`: 配達先の会話が閉じているか見つからない、プロジェクトの登録が解除されている (`details.reason` は `target_unavailable`)
 - 503 `runner_unavailable`: ランナーにつながらない
 
 ### PATCH /api/schedule/tasks/:id
 
 タスクを変える。一時停止と再開もこの API で行う。
 
-- 本文: `{ "expected_revision", "title"?, "prompt"?, "timing"?, "target"?, "active"? }`。変える項目は 1 つ以上とする
+- 本文: `{ "expected_revision", "title"?, "prompt"?, "timing"?, "target"?, "agent"?, "apiProvider"?, "model"?, "active"? }`。変える項目は 1 つ以上とする
 - 200: `{ "task": <タスクの形> }`
-- 400 `invalid_input`: 入力の検査に落ちた、または次の回が求められない
+- 400 `invalid_input`: 作成と同じ検査に落ちたときと、次の回が求められないとき。`message` に理由を入れる
 - 404 `not_found`: タスクが無い
 - 409 `conflict`: 版が合わない (`revision_mismatch`)、状態に合わない操作 (`state_mismatch`)、再開で次の回が求められない (`no_next_occurrence`)、変えた配達先が使えない (`target_unavailable`)。状態に合わない操作とは、有効なタスクの再開、一時停止中のタスクの一時停止、終了したタスクの一時停止と再開である。配達先を変えていないときは、配達先が今使えなくても保存できる。`message` に理由を入れ、`details.reason` を付ける
 - 503 `runner_unavailable`
+- `agent` と `apiProvider` と `model` は組で指定する。どれかを変えるときは 3 つとも送る。`agent` が `null` なら `apiProvider` と `model` も `null` で、プロジェクトの設定に従うに戻す
+- `agent` が `claude` なら `apiProvider` は `default`・`ollama-cloud`・`fireworks` のどれかとし、`codex` なら `apiProvider` は `null` とする。`model` は空 (接続先の既定) か、その組の候補のモデル ID とする。どれかだけの指定、組が合わない値、候補に無いモデルは 400 `invalid_input` にする
+- 配達先を `conversation` に変えるときは、`agent` と `apiProvider` と `model` を `null` にする (同じ要求に `null` でない値が付いていれば 400 `invalid_input`)。`conversation` のタスクに `null` でない値を指定すると 400 `invalid_input` にする (`null` は指定なしと同じに扱う)
+- `new_once` のタスクで `agent` か `apiProvider` か `model` を変えると、`target_conversation_id` を空にし、次の配達で新しい会話を作る
 
 ### POST /api/schedule/tasks/:id/run
 
@@ -538,6 +621,21 @@
 | Codex の `mantra_timeline` に 4 つのツールを足す | アダプター | `src/runner/modules/conversation/adapter/timeline-mcp.ts` | 足す |
 | 教訓を拾うときの `schedule` の分類 (mantra が送った発言) | ドメイン | `src/runner/modules/flow/domain/lessons.ts` | 足す |
 | タスクの読み出しとランナーへの操作の転送の API | アダプター | `src/server/modules/schedule/adapter/http.ts`、`src/server/modules/schedule/adapter/repository.ts` | 作る |
+| タスクのエージェント・API プロバイダー・モデルの組の検査と、新しい会話で使う組の決定 (入出力を持たない関数) | 共有 | `src/shared/schedule/task.ts` | 足す |
+| タスクのエージェント・API プロバイダー・モデルの組の検査と、新しい会話で使う組の決定のテスト | テスト | `src/shared/schedule/task.test.ts` | 作る |
+| `scheduled_tasks` に `agent` と `api_provider` と `model` の列を足す → scheduled_tasks | 共有 | `src/shared/db/schema.ts` | 足す |
+| 作成・変更の本文とタスクの形に `agent` と `apiProvider` と `model` を足す | 共有 | `src/shared/schedule/api.ts` | 足す |
+| ランナーへの口に `agent` と `apiProvider` と `model` を足す | 共有 | `src/shared/ipc.ts` | 足す |
+| タスクの `agent` と `api_provider` と `model` の保存と読み出し、プロジェクトの実効値 (`resolvedAgent`・`resolvedApiProvider`・`resolvedModel`) の読み出し (projects、settings。`features/agent.md`「全体の設定からプロジェクトの値を求める」の既存の解決を使う) → scheduled_tasks | インフラ (Repository) | `src/runner/modules/schedule/adapter/schedule-repository.ts`、`src/server/modules/schedule/adapter/repository.ts` | 足す |
+| タスクのエージェント・API プロバイダー・モデルの検査と保存、キーの有無とモデルの候補の確認 (`AgentPort.models`)、`new_once` の対応付けを捨てる | ユースケース | `src/runner/modules/schedule/usecase/schedule-service.ts` | 足す |
+| 配達の前に API プロバイダーのキーを確かめ、新しい会話にタスクの組と `model_override` を写す | ユースケース | `src/runner/modules/schedule/usecase/deliver.ts`、`src/runner/modules/conversation/usecase/start.ts` | 足す |
+| `schedule_create`・`schedule_edit` の引数と戻りにエージェントと API プロバイダーとモデルを足す | アダプター (MCP) | `src/runner/modules/schedule/adapter/schedule-tools.ts` | 足す |
+| ランナーの口で `agent` と `apiProvider` と `model` を受け取る | アダプター | `src/runner/modules/schedule/adapter/ipc-routes.ts` | 足す |
+| `GET /api/schedule/projects` と、作成・変更の入力の検査 | アダプター (API ハンドラ) | `src/server/modules/schedule/adapter/http.ts` | 足す |
+| 作成・詳細画面のエージェントと API プロバイダーとモデルの欄、プロジェクトの実効値と接続先の利用可否とモデルの候補の表示 | UI | `src/front/pages/schedule/schedule-editor.tsx`、`src/front/pages/schedule/schedule-detail-page.tsx`、`src/front/phone/screens/ScheduleScreens.tsx` | 足す |
+| 編集の欄の値と送る内容にエージェントと API プロバイダーとモデルを足す | UI | `src/front/pages/schedule/editor-state.ts` | 足す |
+| `GET /api/schedule/projects` と `GET /api/agents/:agent/models` の呼び出し | UI | `src/front/lib/schedule/api.ts` | 足す |
+| エージェント・API プロバイダー・モデルの選択、配達時のキーの確認、画面の欄のテスト | テスト | `src/runner/modules/schedule/schedule-integration.test.ts`、`src/runner/modules/schedule/adapter/schedule-tools.test.ts`、`src/server/modules/schedule/adapter/schedule-routes.test.ts`、`src/front/pages/schedule/schedule-page.test.tsx`、`src/front/phone/screens/ScheduleScreens.test.tsx` | 足す |
 | 会話の詳細と一覧のカードに `scheduleTasks` を足す | アダプター | `src/server/modules/conversation/adapter/repository.ts`、`src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
 | `schedule` の知らせを受けて `schedule_changed` を配る | アダプター | `src/server/ws-hub.ts` | 足す |
 | Mac のタイムゾーンを画面に返す (`GET /api/me` の `timeZone`) | アダプター | `src/server/modules/settings/adapter/server-state.ts`、`src/shared/api.ts` | 足す |
@@ -565,17 +663,17 @@
 
 ## エッジケースの決定
 
-1. 空・最小データ: タスクが 0 件なら一覧に「定期タスクはありません」を出す。題名と指示が 1 文字でも作れる。配達の記録が 0 件なら「配達の記録はまだありません」を出す。会話に結び付いた有効なタスクが無ければ、時計も印も出さない。配達の記録が 1 件だけのタスクの記録のタブは、その 1 件を出す
-2. 上限・境界値: 題名は 120 文字、指示は 8,000 文字までをコードポイントで数え、超えたら切り捨てずに理由を返す。cron の式は 5 項目で、探索は 400 年を上限にする。毎月の日は 1〜31 で、月に無い日は月末に配達する。間隔は分が 1〜10080、時間が 1〜8760 とする。記録はタスクごとに最新 200 件・30 日分を残し、最新の 1 件は必ず残す。一覧の記録のページは 20 件で、上限は 100 件とする。タスクの件数に上限は設けない
-3. エラー時に利用者へ見えるもの: API は `DESIGN.md`「横断規約 > エラー応答」の形で返し、画面は `message` を出す。配達できない理由は詳細と一覧の行に出す。保存の失敗は欄の値を保って理由を出す。つながらないときは「保存できませんでした。もう一度お試しください。」を出す。配達の記録の読み込みに失敗したら、前に読めた記録を残して理由と「再読み込み」を出す
-4. 並行操作・二重実行: すべての管理の操作と配達は、ランナーの 1 つの列で直列にする。更新・削除・一時停止・再開・今すぐ実行は `expected_revision` を照合し、合わなければ 409 で何も書かない。今すぐ実行を続けて 2 回送っても、2 回目は 60 秒の間隔で 409 になる。終了したタスクを消す操作を 2 回送っても、2 回目は 0 件で何もしない。削除の 2 回目は 404 になる。新しい会話の作成と配達は 1 つの取引で行い、途中で落ちても会話や記録が半端に残らない
-5. 再表示時の整合: 一覧・詳細・記録は API から読み直し、配信の `schedule_changed` を受けたら読み直す。配信が途切れた端末も、開き直すと最新になる。記録は保存の順 (新しい順) に並べ、時計が戻っても順を変えない。詳細の欄は、表示のあいだは外からの更新に追従し、書き換えの途中は値を保って競合として知らせる
-6. 表示の寿命: 削除の確認は「いいえ (n)」を押すか、別の画面へ移ると消える。お知らせ (削除した、終了したタスクを消した) は既存のお知らせの寿命に従う。詳細の競合の文は「最新を読み込む」を押すまで残る。会話の時計と一覧の印は、結び付いた有効なタスクが無くなったら消える。配達できませんの理由は、次に配達できたときか、タスクを読み直したときに消える
-7. 送る前のデータ: 詳細の欄の書きかけは画面を移ると捨てる。保存するまでタスクに反映せず、端末の画面ごとに持つ。削除の確認中にほかの端末でタスクが変わっても、確認を出した時点のタスクを対象にし、版が合わなければ失敗する
-8. 状態の移り変わり: タスクの状態は `active` / `paused` / `ended` で、「タスクの状態と操作の結果」の表で決まる。編集の欄の状態は「タスクの編集の欄」の状態機械の表で決まる
-9. 自動で進むこと: 時刻の配達は、ランナーが動いているあいだ自動で行う。起動時に過ぎた回を 1 回だけ配達する。失敗した配達は自動で繰り返さず、管理の操作・会話を開き直したとき・起動・別のタスクの時刻の配達のときに試す。AI のツールで作ったタスクも同じに動く。終了したタスクは自動で消さず、開発者が消す
-10. 端末と画面をまたぐこと: タスクと配達の記録はサーバーに 1 つだけ持ち、PC とスマホで同じに見える。一覧は PC では左のツリーの「定期タスク」、スマホでは下のタブの「定期タスク」から開く。欄の書きかけは端末の画面ごとに持つ。時計・印・一覧・詳細は配信でどの端末も更新される。画面を開いていない間も配達は続く
-11. 並びと数え方: 一覧は有効を次の回の早い順、一時停止と終了を更新の新しい順に並べる。結び付いたタスクは次の回の早い順に並べる。記録は新しい順 (保存の順) に並べる。経過と「あと <時間>」は端末の時計で計算し、時刻は Mac のタイムゾーンで出す。タスクの件数は状態を問わずすべて数え、時計と印は有効なタスクだけを数える
+1. 空・最小データ: タスクが 0 件なら一覧に「定期タスクはありません」を出す。題名と指示が 1 文字でも作れる。エージェントと API プロバイダーとモデルは選ばず (プロジェクトの設定に従う) 作れる。既存の会話に届けるタスクには欄が無い。配達の記録が 0 件なら「配達の記録はまだありません」を出す。会話に結び付いた有効なタスクが無ければ、時計も印も出さない。配達の記録が 1 件だけのタスクの記録のタブは、その 1 件を出す
+2. 上限・境界値: 題名は 120 文字、指示は 8,000 文字までをコードポイントで数え、超えたら切り捨てずに理由を返す。cron の式は 5 項目で、探索は 400 年を上限にする。毎月の日は 1〜31 で、月に無い日は月末に配達する。間隔は分が 1〜10080、時間が 1〜8760 とする。記録はタスクごとに最新 200 件・30 日分を残し、最新の 1 件は必ず残す。一覧の記録のページは 20 件で、上限は 100 件とする。タスクの件数に上限は設けない。エージェントと API プロバイダーとモデルに新しい上限は無く (モデル ID は 1〜100 文字の英数字と `.`・`_`・`:`・`-`)、選べるのは「エージェント・API プロバイダー・モデル」の表の組だけである
+3. エラー時に利用者へ見えるもの: API は `DESIGN.md`「横断規約 > エラー応答」の形で返し、画面は `message` を出す。保存時にエージェントと API プロバイダーとモデルの組が合わない・キーが無い・候補に無いモデル・既存の会話に指定したときは 400 で理由を返し、画面は理由を出す。画面ではキーの無い接続先と候補に無いモデルを選べず、欄の下に案内を出す。配達できない理由 (キーが無いときの案内を含む) は詳細と一覧の行に出す。保存の失敗は欄の値を保って理由を出す。つながらないときは「保存できませんでした。もう一度お試しください。」を出す。配達の記録の読み込みに失敗したら、前に読めた記録を残して理由と「再読み込み」を出す
+4. 並行操作・二重実行: すべての管理の操作と配達は、ランナーの 1 つの列で直列にする。更新・削除・一時停止・再開・今すぐ実行は `expected_revision` を照合し、合わなければ 409 で何も書かない。エージェントと API プロバイダーとモデルの変更を含む編集も同じで、`new_once` の対応付けを捨てる処理も同じ取引で行う。今すぐ実行を続けて 2 回送っても、2 回目は 60 秒の間隔で 409 になる。終了したタスクを消す操作を 2 回送っても、2 回目は 0 件で何もしない。削除の 2 回目は 404 になる。新しい会話の作成と配達は 1 つの取引で行い、途中で落ちても会話や記録が半端に残らない
+5. 再表示時の整合: 一覧・詳細・記録は API から読み直し、配信の `schedule_changed` を受けたら読み直す。配信が途切れた端末も、開き直すと最新になる。記録は保存の順 (新しい順) に並べ、時計が戻っても順を変えない。詳細の欄は、表示のあいだは外からの更新に追従し、書き換えの途中は値を保って競合として知らせる。プロジェクトを変えると、プロジェクトの設定に従うの実効値の表示を新しいプロジェクトの値に変える
+6. 表示の寿命: 削除の確認は「いいえ (n)」を押すか、別の画面へ移ると消える。お知らせ (削除した、終了したタスクを消した) は既存のお知らせの寿命に従う。詳細の競合の文は「最新を読み込む」を押すまで残る。会話の時計と一覧の印は、結び付いた有効なタスクが無くなったら消える。配達できませんの理由は、次に配達できたときか、タスクを読み直したときに消える。エージェントと API プロバイダーとモデルの欄の下の案内は、接続先の利用可否か選択の状態が変わると消える
+7. 送る前のデータ: 詳細の欄の書きかけは画面を移ると捨てる。保存するまでタスクに反映せず、端末の画面ごとに持つ。エージェントと API プロバイダーとモデルの選択も同じく欄の書きかけとして扱う。削除の確認中にほかの端末でタスクが変わっても、確認を出した時点のタスクを対象にし、版が合わなければ失敗する
+8. 状態の移り変わり: タスクの状態は `active` / `paused` / `ended` で、「タスクの状態と操作の結果」の表で決まる。編集の欄の状態は「タスクの編集の欄」の状態機械の表で決まる。タスクのエージェント・API プロバイダー・モデルの選択は「エージェント・API プロバイダー・モデル」のデシジョンテーブルで決まる
+9. 自動で進むこと: 時刻の配達は、ランナーが動いているあいだ自動で行う。起動時に過ぎた回を 1 回だけ配達する。失敗した配達は自動で繰り返さず、管理の操作・会話を開き直したとき・起動・別のタスクの時刻の配達のときに試す。新しい会話を作る配達で API プロバイダーのキーが無いときも同じで、自動で繰り返さず、管理の操作・起動・別のタスクの時刻の配達のときに試す。AI のツールで作ったタスクも同じに動く。終了したタスクは自動で消さず、開発者が消す
+10. 端末と画面をまたぐこと: タスクと配達の記録はサーバーに 1 つだけ持ち、PC とスマホで同じに見える。一覧は PC では左のツリーの「定期タスク」、スマホでは下のタブの「定期タスク」から開く。欄の書きかけは端末の画面ごとに持つ。エージェントと API プロバイダーとモデルの選択もタスクに保存して PC とスマホで共有する。時計・印・一覧・詳細は配信でどの端末も更新される。画面を開いていない間も配達は続く
+11. 並びと数え方: 一覧は有効を次の回の早い順、一時停止と終了を更新の新しい順に並べる。結び付いたタスクは次の回の早い順に並べる。記録は新しい順 (保存の順) に並べる。経過と「あと <時間>」は端末の時計で計算し、時刻は Mac のタイムゾーンで出す。タスクの件数は状態を問わずすべて数え、時計と印は有効なタスクだけを数える。エージェントと API プロバイダーとモデルは並びと件数に影響しない
 12. 既存への波及:
     - `origin` に `schedule` を足す。会話の表示 (PC とスマホ) では「定期タスク」の札で出す。教訓を拾うときは `mantra` が送った発言として扱い、開発者の発言に数えない。切り替え先へ渡す発言と履歴ツール、ターンの始まりの分類では開発者の指示として扱う。`developerMessageOrigins` は変えない。`schedule` の `user_message` を記録したときは `inputRecorded` を出さず、題名の仮の題名と要約の対象にしない。工程の戻しは `schedule` の `user_message` を記録したときに行う
     - 届く前の指示の `origin` に `schedule` を足し、`delivery_context` に `schedule` (`task_id`、`title`、`occurrence_at` (Unix ミリ秒)) を持たせる。`schedule` の届く前の指示は開発者の「届く前の指示」の一覧・編集・取り消し・まとめの対象から外し、別の `user_message` として届ける。`queued_instructions` を origin で絞る既存の SQL すべてに `schedule` を足す (`src/shared/conversation/sqlite-public-conversation.ts`、`src/server/modules/conversation/adapter/repository.ts`、`message-repository.ts`、`src/runner/modules/conversation/adapter/conversation-creation-store.ts`、`implementation-store.ts`、`sqlite-conversation-store.ts` の `queue` と `dequeue`、`runtime.ts` の `SeparateQueuedOrigin`)
@@ -589,6 +687,12 @@
     - `docs/design/DESIGN.md`「目的とスコープ」「アーキテクチャと技術選定」(コンテキストに `schedule` を足す)「データスキーマ」「トランザクション境界」「API 一覧」「横断規約 > 挙動の方針」を合わせる。`docs/design/OVERVIEW.md`「機能の一覧」を合わせる。`docs/design/USECASES.md` に UC-019 と BR を足し、挙動の方針 P2 に定期タスクの例外を足し、`docs/design/USER_STORIES.md` に US-103 を足す
     - 画面の見本 (`docs/design/UI_SKETCH.html`) に schedule の画面を足す
     - 次の既存のテストを、`schedule` の origin、届く前の指示の扱い、ツールの一覧、スマホの URL、一覧の配信の変更に合わせる: `src/front/lib/conversation/lines.test.ts`、`src/shared/activity/turn-origin.test.ts`、`src/runner/modules/flow/domain/lessons.prop.test.ts`、`src/runner/modules/conversation/adapter/conversation.test.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.test.ts`、`src/front/phone/routes.test.ts`、`src/front/phone/PhoneApp.test.tsx`、`src/front/lib/inbox-store.test.tsx`、`src/front/pages/conversation/ConversationPage.test.tsx`、`src/front/components/board/inbox-board.test.tsx`
+    - 定期タスクが作る新しい会話の組を、`features/agent.md`「エージェントとモデルの選び方」に足す。`features/project-settings.md`「値の使われ方」に、定期タスクの会話はタスクの組か配達時点のプロジェクトの設定を使うことを足す
+    - `features/app-guide.md`「AI への追加の指示」の定期タスクの説明に、新しい会話に届けるときは `agent` と `api_provider` と `model` でエージェントと API プロバイダーとモデルを選べることを足す (文は 2,000 文字以内に収める)
+    - `docs/design/DESIGN.md`「データスキーマ」の `scheduled_tasks` に `agent` と `api_provider` と `model` を足し、「API 一覧」に `GET /api/schedule/projects` を足す。「トランザクション境界」の定期タスクの行にエージェントと API プロバイダーとモデルを足す
+    - 既存のタスクは移行で `agent` と `api_provider` と `model` が空になり、配達の組はプロジェクトの設定に従うままである。配達時に、プロジェクトの設定に従うタスクでもクラウドの接続先のキーが無ければ会話を作らず `last_error` を残す
+    - `src/runner/modules/schedule/adapter/schedule-tools.test.ts`、`src/server/modules/schedule/adapter/schedule-routes.test.ts`、`src/front/pages/schedule/schedule-page.test.tsx`、`src/front/phone/screens/ScheduleScreens.test.tsx` の、作成・変更の本文とタスクの形、`GET /api/schedule/projects` の呼び出しを新しい形に合わせる。`src/runner/modules/schedule/schedule-integration.test.ts` に、タスクの組、プロジェクトの設定に従う組、モデルの選択、キーが無いときの配達のテストを足す
+    - `docs/design/UI_SKETCH.html` の定期タスクの作成・詳細画面にエージェントと API プロバイダーとモデルの欄と新しい画面を足す。`docs/design/OVERVIEW.md`「仕事の流れ」の定期タスクの文を合わせる
 
 ## テスト方針
 
@@ -620,8 +724,29 @@
 | （US-103）スマホの画面の幅が 320px でも、下のタブの 5 つのラベルが折り返さず、はみ出さない | E2E |
 | （US-103）ランナーを起動し直すと、過ぎた回は 1 回だけ (最新の回) 配達され、次の回は規則から求め直され、30 日後の回でもタイマーはすぐに起きない | 結合 |
 | （US-103）配達できない理由は詳細に出て、配達先を変えずにタスクを編集して保存でき、配達できたときに理由が消える。詳細の書きかけの欄は、ほかでタスクが変わると競合として保存を止め、最新を読み込むまで保存できない | 単体 |
+| （US-103）新しい会話に届けるタスクを作るとき、エージェント・API プロバイダー・モデルを選ばなければプロジェクトの設定に従い、選んだときはその組が保存されて配達される | 結合 |
+| （US-103）タスクで選んだエージェント・API プロバイダー・モデルで新しい会話が作られる。モデルを選ばなければ、タスクの組がプロジェクトの実効値と同じ組ならプロジェクトの実効モデル、違う組なら接続先の既定を使う。プロジェクトの設定を変えても、選んだタスクの組は変わらず、プロジェクトの設定に従うタスクの組は次に新しい会話を作るときの配達で変わる (最初の実行で作った会話の組は作ったときのまま) | 結合 |
+| （US-103）既存の会話に届けるタスクでは、API とツールでエージェント・API プロバイダー・モデルを指定すると断られる | 結合 |
+| （US-103）既存の会話に届けるタスクの作成・詳細画面には、エージェント・API プロバイダー・モデルの欄が出ない | 単体 |
+| （US-103）キーの無い Ollama Cloud や Fireworks を選ぼうとすると、API とツールでは理由を返して保存しない | 結合 |
+| （US-103）キーの無い Ollama Cloud や Fireworks は画面で選べず、欄の下に案内が出る | 単体 |
+| （US-103）新しい会話を作る配達で使う API プロバイダーのキーが無いと (タスクで選んだときも、プロジェクトの設定に従うときも)、会話を作らずに配達できない理由を残し、キーが戻ると配達される | 結合 |
+| （US-103）最初の実行で会話を作って使い回すタスクで、作った会話があるときにエージェントか API プロバイダーかモデルを変えると、次の配達で新しい会話が作られ、前の会話は残る | 結合 |
+| （US-103）最初の実行で会話を作って使い回すタスクで、作った会話があるときに保存済みと違うエージェントか API プロバイダーかモデルを選ぶと、欄の下に新しい会話を作る案内が出る | 単体 |
+| （US-103）AI のツールで、新しい会話に届けるタスクの作成と変更でエージェント・API プロバイダー・モデルを指定でき、省略や null でプロジェクトの設定に従うに戻り、既存の会話に届けるタスクでは指定を断る | 結合 |
+| （US-103）PC とスマホの作成・詳細画面で、エージェント・API プロバイダー・モデルの欄が新しい会話の配達先のときだけ出て、プロジェクトの設定に従うを選ぶとプロジェクトの実効値が出る。Codex を選ぶと API プロバイダーは OpenAI になり選べない | 単体 |
+| （US-103）マイグレーション前のタスクは、移行後も、新しい会話を作るときは配達時点のプロジェクトの設定に従う (既存の会話に届けるタスクと最初の実行で作った会話は、その会話の組のまま) | 結合 |
+| （US-103）エージェントを Claude Code に変えると、プロジェクトの実効値が Claude Code ならその接続先、そうでなければデフォルトの API プロバイダーを選び、確認の結果その接続先が使えなければデフォルトに選び直す | 単体 |
+| （US-103）接続先の利用可否を確認しているあいだと確認に失敗したあいだは、Ollama Cloud と Fireworks を選べない | 単体 |
+| （US-103）API とツールに組が合わないエージェントと API プロバイダー (片方だけ、Claude Code で接続先なし、Codex で接続先あり、プロジェクトの設定に従うのに接続先あり) を渡すと、作らず・変えずに理由を返す | 結合 |
+| （US-103）プロジェクトの選択肢と実効値を読み込めなかったときは「定期タスクを読み込めませんでした。」と「再読み込み」を出し、欄とボタンの代わりにその案内を出す | 単体 |
+| （US-103）プロジェクトの設定に従うで、プロジェクトの実効値が Codex のときは、欄の下に `プロジェクトの設定: Codex / OpenAI / Codex の既定` と出る | 単体 |
+| （US-103）モデルの欄は接続先ごとの候補から選べ、選ばなければ接続先の既定になる (Claude Code のデフォルトと Codex は「Claude Code の既定」「Codex の既定」、Ollama Cloud は deepseek-v4.1-flash:1214、Fireworks は deepseek-v4p1-flash-1214-ultrafast) | 単体 |
+| （US-103）エージェントか API プロバイダーを変えると、モデルはその組の既定に戻る | 単体 |
+| （US-103）接続先の候補に無いモデルを API とツールに渡すと、作らず・変えずに理由を返す | 結合 |
+| （US-103）モデルの一覧を読めないときは、接続先の既定と保存済みのモデルだけを選べる (Codex は理由を出す) | 単体 |
 
-- 結合は本物の SQLite と、偽物の時計、Agent SDK の偽物で確かめる。ランナーを起動し直すテストと、会話を閉じる・削除する・プロジェクトの登録を解除するテストは、偽物の時計と本物のランナーの起動の口で作る
+- 結合は本物の SQLite と、偽物の時計、Agent SDK の偽物で確かめる。ランナーを起動し直すテストと、会話を閉じる・削除する・プロジェクトの登録を解除するテストは、偽物の時計と本物のランナーの起動の口で作る。エージェントと API プロバイダーとモデルのテストでは、偽物の台本で接続先の利用可否 (`ollama_available`・`fireworks_available`) とモデルの一覧 (`models`・`models_failed`) を指定し、偽物が受けた `agent` と `apiProvider` と `model` を確かめる
 - E2E は、偽物の AI が `schedule_create` を呼ぶ台本と、時計を進める口で、管理画面で作ったタスクの指示が会話に届く流れと、会話で作ったタスクの詳細を時計から開く流れを通す
 
 E2E 対象動線: （US-103）管理画面で題名・指示・配達先・実行時刻を入れて作成すると、タスクが作られて一覧に並び、詳細に次に実行する時刻が出る

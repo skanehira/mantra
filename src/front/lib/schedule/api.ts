@@ -1,11 +1,18 @@
 import { z } from "zod";
 import { meResponseSchema } from "../../../shared/api";
 import {
+  agentModelsSchema,
+  type Agent,
+  type AgentModels,
+  type ApiProvider,
+} from "../../../shared/agent";
+import {
   scheduleClearEndedResponseSchema,
   scheduleDeleteResponseSchema,
   scheduleDeliveriesResponseSchema,
   scheduleDetailResponseSchema,
   scheduleListResponseSchema,
+  scheduleProjectsResponseSchema,
   scheduleRunResponseSchema,
   scheduleTaskViewSchema,
   type ScheduleApiError as ApiErrorBody,
@@ -13,7 +20,6 @@ import {
   type ScheduleTaskView,
 } from "../../../shared/schedule/api";
 import { projectConversationsSchema } from "../../../shared/lifecycle";
-import { projectsResponseSchema } from "../../../shared/inbox/schema";
 import { systemTimeZone } from "../../../shared/schedule/timing";
 import type { CreateScheduleTaskBody, PatchScheduleTaskBody } from "../../../shared/schedule/api";
 
@@ -43,7 +49,13 @@ export class ScheduleApiError extends Error {
   }
 }
 
-export type ScheduleProject = { id: string; name: string };
+export type ScheduleProject = {
+  id: string;
+  name: string;
+  resolvedAgent?: Agent;
+  resolvedApiProvider?: ApiProvider | null;
+  resolvedModel?: string | null;
+};
 export type ScheduleConversationOption = { id: string; title: string };
 
 export function createScheduleApi(fetcher: typeof fetch) {
@@ -138,8 +150,21 @@ export function createScheduleApi(fetcher: typeof fetch) {
       }
     },
     projects: async (): Promise<ScheduleProject[]> => {
-      const body = projectsResponseSchema.parse(await request("/api/projects"));
-      return body.projects.map((project) => ({ id: project.id, name: project.name }));
+      const body = scheduleProjectsResponseSchema.parse(await request("/api/schedule/projects"));
+      return body.projects.map((project) => ({
+        id: project.id,
+        name: project.name,
+        resolvedAgent: project.resolvedAgent,
+        resolvedApiProvider: project.resolvedApiProvider,
+        resolvedModel: project.resolvedModel,
+      }));
+    },
+    models: async (agent: Agent, apiProvider?: ApiProvider): Promise<AgentModels> => {
+      const query =
+        apiProvider === undefined ? "" : `?apiProvider=${encodeURIComponent(apiProvider)}`;
+      return agentModelsSchema.parse(
+        await request(`/api/agents/${encodeURIComponent(agent)}/models${query}`),
+      );
     },
     conversations: async (projectId: string): Promise<ScheduleConversationOption[]> => {
       const body = projectConversationsSchema.parse(

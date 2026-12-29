@@ -874,6 +874,7 @@ export async function startRunnerApp(options: {
         ...defaultRetentionLimits,
         ...options.scheduleRetention,
       }),
+      models: (selected, apiProvider) => agent.models(selected, apiProvider),
       clock,
       id: ulid,
       timeZone: options.timeZone ?? systemTimeZone(),

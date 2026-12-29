@@ -1,5 +1,13 @@
 import { z } from "zod";
 import {
+  claudeModels,
+  fireworksDefaultModel,
+  modelIdSchema,
+  type Agent,
+  type ApiProvider,
+  type ResolvedAgent,
+} from "../agent";
+import {
   formatLocalDateTime,
   formatOffsetIso,
   publicTiming,
@@ -18,6 +26,117 @@ export type TaskStatus = (typeof taskStatuses)[number];
 export const targetKinds = ["conversation", "new_once", "new"] as const;
 export type TargetKind = (typeof targetKinds)[number];
 
+export type TaskAgentGroup = {
+  agent: Agent | null;
+  apiProvider: ApiProvider | null;
+  model: string | null;
+};
+
+export type TaskAgentInput = {
+  agent?: Agent | null;
+  apiProvider?: ApiProvider | null;
+  model?: string | null;
+};
+
+export type TaskAgentGroupCheck =
+  | { ok: true; group: TaskAgentGroup }
+  | { ok: false; message: string };
+
+export const emptyAgentGroup: TaskAgentGroup = { agent: null, apiProvider: null, model: null };
+
+export const agentGroupMessages = {
+  conversationSpecified:
+    "既存の会話に届けるタスクでは、エージェントと API プロバイダーとモデルを指定できません。",
+  incomplete:
+    "エージェントと API プロバイダーとモデルは 3 つとも指定するか、3 つとも省略してください。",
+  followWithProvider: "プロジェクトの設定に従うときは、API プロバイダーとモデルを指定できません。",
+  claudeWithoutProvider: "Claude Code を選んだときは、API プロバイダーを指定してください。",
+  claudeDefaultModel:
+    "Claude Code のデフォルトでは、モデルは opus・sonnet・haiku から選んでください。",
+  fireworksModel: "Fireworks で使えるモデルは deepseek-v4p1-flash-1214-ultrafast だけです。",
+  codexWithProvider: "Codex を選んだときは、API プロバイダーを指定できません。",
+  invalidModel: "モデル ID は 1〜100 文字の英数字と . _ : - で指定してください。",
+} as const;
+
+export function checkTaskAgentGroup(
+  targetKind: TargetKind,
+  input: TaskAgentInput,
+): TaskAgentGroupCheck {
+  if (targetKind === "conversation") {
+    if (
+      (input.agent ?? null) !== null ||
+      (input.apiProvider ?? null) !== null ||
+      (input.model ?? null) !== null
+    )
+      return { ok: false, message: agentGroupMessages.conversationSpecified };
+    return { ok: true, group: { ...emptyAgentGroup } };
+  }
+  const anyDefined =
+    input.agent !== undefined || input.apiProvider !== undefined || input.model !== undefined;
+  if (!anyDefined) return { ok: true, group: { ...emptyAgentGroup } };
+  const allDefined =
+    input.agent !== undefined && input.apiProvider !== undefined && input.model !== undefined;
+  if (!allDefined) return { ok: false, message: agentGroupMessages.incomplete };
+  const agent = input.agent ?? null;
+  const apiProvider = input.apiProvider ?? null;
+  const model = input.model ?? null;
+  if (agent === null) {
+    if (apiProvider !== null || model !== null)
+      return { ok: false, message: agentGroupMessages.followWithProvider };
+    return { ok: true, group: { ...emptyAgentGroup } };
+  }
+  if (agent === "claude") {
+    if (apiProvider === null)
+      return { ok: false, message: agentGroupMessages.claudeWithoutProvider };
+    if (apiProvider === "default") {
+      if (model !== null && !(claudeModels as readonly string[]).includes(model))
+        return { ok: false, message: agentGroupMessages.claudeDefaultModel };
+    } else if (apiProvider === "fireworks") {
+      if (model !== null && model !== fireworksDefaultModel)
+        return { ok: false, message: agentGroupMessages.fireworksModel };
+    } else if (model !== null && !modelIdSchema.safeParse(model).success) {
+      return { ok: false, message: agentGroupMessages.invalidModel };
+    }
+    return { ok: true, group: { agent, apiProvider, model } };
+  }
+  if (apiProvider !== null) return { ok: false, message: agentGroupMessages.codexWithProvider };
+  if (model !== null && !modelIdSchema.safeParse(model).success)
+    return { ok: false, message: agentGroupMessages.invalidModel };
+  return { ok: true, group: { agent, apiProvider: null, model } };
+}
+
+export function newConversationAgentGroup(
+  task: Pick<TaskAgentGroup, "agent" | "apiProvider" | "model">,
+  project: ResolvedAgent,
+): { agent: Agent; apiProvider: ApiProvider | null; modelOverride: string | null } {
+  if (task.agent !== null)
+    return {
+      agent: task.agent,
+      apiProvider: task.agent === "claude" ? (task.apiProvider ?? "default") : null,
+      modelOverride: task.model,
+    };
+  return {
+    agent: project.agent,
+    apiProvider: project.agent === "claude" ? (project.apiProvider ?? "default") : null,
+    modelOverride: null,
+  };
+}
+
+export function deliveryAgentProvider(
+  task: Pick<TaskAgentGroup, "agent" | "apiProvider">,
+  project: ResolvedAgent,
+): { agent: Agent; apiProvider: ApiProvider | null } {
+  if (task.agent !== null)
+    return {
+      agent: task.agent,
+      apiProvider: task.agent === "claude" ? (task.apiProvider ?? "default") : null,
+    };
+  return {
+    agent: project.agent,
+    apiProvider: project.agent === "claude" ? (project.apiProvider ?? "default") : null,
+  };
+}
+
 export type StoredTask = {
   id: string;
   title: string;
@@ -26,6 +145,9 @@ export type StoredTask = {
   targetKind: TargetKind;
   targetConversationId: string | null;
   targetProjectId: string | null;
+  agent: Agent | null;
+  apiProvider: ApiProvider | null;
+  model: string | null;
   status: TaskStatus;
   nextRunAt: number | null;
   revision: number;
@@ -109,6 +231,9 @@ export type ToolTask = {
   prompt: string;
   timing: Timing;
   target: ToolTaskTarget;
+  agent: Agent | null;
+  api_provider: ApiProvider | null;
+  model: string | null;
   status: TaskStatus;
   next_run_at: string | null;
   next_run_local: string | null;
@@ -139,6 +264,9 @@ export function toolTask(task: StoredTask, timeZone: string): ToolTask {
     prompt: task.prompt,
     timing: publicTiming(task.timing),
     target,
+    agent: task.agent,
+    api_provider: task.apiProvider,
+    model: task.model,
     status: task.status,
     next_run_at: nextRunAt === null ? null : formatOffsetIso(nextRunAt, timeZone),
     next_run_local: nextRunAt === null ? null : formatLocalDateTime(nextRunAt, timeZone),

@@ -377,24 +377,38 @@ export function ScheduleDetailPage({
         </div>
       </div>
     );
-  if (
-    (taskData === undefined || timeZoneData === undefined) &&
-    (taskError || projectsError || zoneError)
-  )
+  if (taskData === undefined && taskError)
     return (
       <div className="min-h-0 flex-1 overflow-auto bg-ground p-4 text-[13px]">
         <div className="mx-auto max-w-[52rem] rounded-xl border border-line bg-surface p-5">
           <p role="alert" className="text-wait">
-            {errorMessage(
-              taskError ?? projectsError ?? zoneError,
-              "定期タスクを読み込めませんでした。",
-            )}
+            {errorMessage(taskError, "定期タスクを読み込めませんでした。")}
           </p>
           <button
             type="button"
             className="mt-3 h-9 rounded-md border border-line bg-surface px-4"
             onClick={() => {
               void mutateTask();
+              void mutateProjects();
+              void mutateZone();
+            }}
+          >
+            再読み込み
+          </button>
+        </div>
+      </div>
+    );
+  if (projectsError || zoneError)
+    return (
+      <div className="min-h-0 flex-1 overflow-auto bg-ground p-4 text-[13px]">
+        <div className="mx-auto max-w-[52rem] rounded-xl border border-line bg-surface p-5">
+          <p role="alert" className="text-wait">
+            {errorMessage(projectsError ?? zoneError, "定期タスクを読み込めませんでした。")}
+          </p>
+          <button
+            type="button"
+            className="mt-3 h-9 rounded-md border border-line bg-surface px-4"
+            onClick={() => {
               void mutateProjects();
               void mutateZone();
             }}
@@ -601,6 +615,7 @@ export function ScheduleDetailPage({
               </p>
             ) : null}
             <ScheduleEditor
+              api={api}
               values={editor.values}
               onChange={changeValues}
               validation={editor.validation}
@@ -897,6 +912,7 @@ export function ScheduleNewPage({
         ) : null}
         <div className="mt-3">
           <ScheduleEditor
+            api={api}
             values={editor.values}
             onChange={(values) => {
               const current = editorRef.current;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentSchema, apiProviderSchema } from "../agent";
 import { scheduleTargetInputSchema, taskStatuses, targetKinds } from "./task";
 import { timingInputSchema } from "./timing";
 
@@ -36,6 +37,9 @@ export const scheduleTaskViewSchema = z.object({
   prompt: z.string(),
   timing: scheduleTimingViewSchema,
   target: scheduleTaskTargetViewSchema,
+  agent: agentSchema.nullable(),
+  apiProvider: apiProviderSchema.nullable(),
+  model: z.string().nullable(),
   status: z.enum(taskStatuses),
   revision: z.number(),
   nextRunAt: z.number().nullable(),
@@ -60,6 +64,17 @@ export const scheduleDeliveryViewSchema = z.object({
 });
 export type ScheduleDeliveryView = z.infer<typeof scheduleDeliveryViewSchema>;
 
+export const scheduleProjectSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  resolvedAgent: agentSchema,
+  resolvedApiProvider: apiProviderSchema.nullable(),
+  resolvedModel: z.string().nullable(),
+});
+export type ScheduleProjectView = z.infer<typeof scheduleProjectSchema>;
+export const scheduleProjectsResponseSchema = z.object({
+  projects: z.array(scheduleProjectSchema),
+});
 export const scheduleListResponseSchema = z.object({ tasks: z.array(scheduleTaskViewSchema) });
 export const scheduleDetailResponseSchema = z.object({ task: scheduleTaskViewSchema });
 export const scheduleDeliveriesResponseSchema = z.object({
@@ -82,6 +97,9 @@ export const createScheduleTaskBodySchema = z.strictObject({
   prompt: z.string(),
   timing: timingInputSchema,
   target: scheduleTargetInputSchema,
+  agent: agentSchema.nullable().optional(),
+  apiProvider: apiProviderSchema.nullable().optional(),
+  model: z.string().nullable().optional(),
 });
 export type CreateScheduleTaskBody = z.infer<typeof createScheduleTaskBodySchema>;
 
@@ -92,15 +110,21 @@ export const patchScheduleTaskBodySchema = z
     prompt: z.string().optional(),
     timing: timingInputSchema.optional(),
     target: scheduleTargetInputSchema.optional(),
+    agent: agentSchema.nullable().optional(),
+    apiProvider: apiProviderSchema.nullable().optional(),
+    model: z.string().nullable().optional(),
     active: z.boolean().optional(),
   })
   .refine(
-    ({ title, prompt, timing, target, active }) =>
+    ({ title, prompt, timing, target, active, agent, apiProvider, model }) =>
       title !== undefined ||
       prompt !== undefined ||
       timing !== undefined ||
       target !== undefined ||
-      active !== undefined,
+      active !== undefined ||
+      agent !== undefined ||
+      apiProvider !== undefined ||
+      model !== undefined,
     "変える項目を 1 つ以上指定してください。",
   );
 export type PatchScheduleTaskBody = z.infer<typeof patchScheduleTaskBodySchema>;

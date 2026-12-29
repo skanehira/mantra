@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AppToolRegistry } from "../../conversation/usecase/app-tool-registry";
+import { agentSchema, apiProviderSchema } from "../../../../shared/agent";
 import type { ScheduleApiError } from "../../../../shared/schedule/api";
 import {
   scheduleSubagentRefusal,
@@ -18,6 +19,9 @@ const createShape = {
   prompt: z.string(),
   timing: timingInputSchema,
   target: scheduleToolTargetSchema,
+  agent: agentSchema.nullable().optional(),
+  api_provider: apiProviderSchema.nullable().optional(),
+  model: z.string().nullable().optional(),
 };
 const createSchema = z.strictObject(createShape);
 
@@ -38,6 +42,9 @@ const editShape = {
   prompt: z.string().optional(),
   timing: timingInputSchema.optional(),
   target: scheduleToolTargetSchema.optional(),
+  agent: agentSchema.nullable().optional(),
+  api_provider: apiProviderSchema.nullable().optional(),
+  model: z.string().nullable().optional(),
   active: z.boolean().optional(),
   expected_revision: z.number().int().min(1).optional(),
 };
@@ -83,7 +90,7 @@ export function registerScheduleTools(
     {
       name: "schedule_create",
       description:
-        "定期タスクを作ります。開発者が頼んだときだけ作ってください。時刻になると、決めた指示を配達先の会話に届けます。時刻は Mac のタイムゾーンで解釈し、1 回 (once: at はずれ付きの RFC 3339)・N 分/時間ごと (every)・毎日 (daily)・毎週 (weekly)・毎月 (monthly)・cron (5 項目) で指定できます。配達先は、この会話 (this_conversation)、最初の実行で作って使い回す会話 (new_once)、実行のたびに新しい会話を作る (new) のどれかです。会話 ID やプロジェクトの ID は引数で指定しません。",
+        "定期タスクを作ります。開発者が頼んだときだけ作ってください。時刻になると、決めた指示を配達先の会話に届けます。時刻は Mac のタイムゾーンで解釈し、1 回 (once: at はずれ付きの RFC 3339)・N 分/時間ごと (every)・毎日 (daily)・毎週 (weekly)・毎月 (monthly)・cron (5 項目) で指定できます。配達先は、この会話 (this_conversation)、最初の実行で作って使い回す会話 (new_once)、実行のたびに新しい会話を作る (new) のどれかです。新しい会話に届けるときは agent (claude か codex) と api_provider (claude なら default・ollama-cloud・fireworks、codex なら null) と model (空は接続先の既定) を 3 つとも指定するか、3 つとも省略するか null にしてプロジェクトの設定に従わせます。既存の会話に届けるときは指定できません。会話 ID やプロジェクトの ID は引数で指定しません。",
       input: createShape,
       alwaysLoad: true,
       autoAllow: true,
@@ -102,6 +109,9 @@ export function registerScheduleTools(
           prompt: parsed.data.prompt,
           timing: parsed.data.timing,
           target,
+          agent: parsed.data.agent,
+          apiProvider: parsed.data.api_provider,
+          model: parsed.data.model,
           actorConversationId: context.conversationId,
         });
         if (result.isErr()) return rejected(errorText(result.error.body.error, "create"));
@@ -167,7 +177,7 @@ export function registerScheduleTools(
     {
       name: "schedule_edit",
       description:
-        "定期タスクを変える (action=update) か、消す (action=delete) ツールです。開発者が頼んだときだけ変えてください。定期タスクとして届いた指示の続きで、そのタスクを一時停止・削除・変更することは、開発者が頼んだとみなします。update は変える項目を 1 つ以上指定します。active=false で一時停止、active=true で再開します。timing を変えると次の回を求め直し、終了したタスクは有効に戻ります。expected_revision を付けると、保存済みの版と合わないときは何も書かずに断ります。",
+        "定期タスクを変える (action=update) か、消す (action=delete) ツールです。開発者が頼んだときだけ変えてください。定期タスクとして届いた指示の続きで、そのタスクを一時停止・削除・変更することは、開発者が頼んだとみなします。update は変える項目を 1 つ以上指定します。active=false で一時停止、active=true で再開します。timing を変えると次の回を求め直し、終了したタスクは有効に戻ります。新しい会話に届けるタスクでは agent と api_provider と model を 3 つとも指定して組を変え、3 つとも null にするとプロジェクトの設定に従うに戻します。expected_revision を付けると、保存済みの版と合わないときは何も書かずに断ります。",
       input: editShape,
       alwaysLoad: true,
       autoAllow: true,
@@ -184,6 +194,9 @@ export function registerScheduleTools(
             input.prompt !== undefined ||
             input.timing !== undefined ||
             input.target !== undefined ||
+            input.agent !== undefined ||
+            input.api_provider !== undefined ||
+            input.model !== undefined ||
             input.active !== undefined
           )
             return rejected("delete のときは変える項目を指定しないでください。");
@@ -198,6 +211,9 @@ export function registerScheduleTools(
           input.prompt === undefined &&
           input.timing === undefined &&
           input.target === undefined &&
+          input.agent === undefined &&
+          input.api_provider === undefined &&
+          input.model === undefined &&
           input.active === undefined
         )
           return rejected("変える項目を 1 つ以上指定してください。");
@@ -213,6 +229,9 @@ export function registerScheduleTools(
                   input.target as ScheduleToolTarget,
                   toolContext(context),
                 ),
+          agent: input.agent,
+          apiProvider: input.api_provider,
+          model: input.model,
           active: input.active,
           actorConversationId: context.conversationId,
         });
