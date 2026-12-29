@@ -830,3 +830,41 @@ it("スマホでスレッドを開くと月枠を読み直し、状況の行と�
     stop();
   }
 });
+
+it("スレッドの会話で文字を選ぶと帯に「引用」だけが出て、押すと引用を上に表示した返信の入力シートが開く", async () => {
+  const thread = snapshot({ id: "t1", kind: "thread", title: "期限の質問" });
+  const fixture = conversationFixture(thread, [assistantText(1, "延ばせます")]);
+  fixture.api.get.mockImplementation(async (id: string) =>
+    structuredClone(id === "c1" ? snapshot() : thread),
+  );
+  const navigation = createMemoryNavigation("/conversations/c1?thread=t1");
+  const { services } = appServices("/conversations/c1?thread=t1", { navigation }, fixture);
+  await openPhone(services);
+  await screen.findByRole("textbox", { name: "返事" });
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node && node.textContent !== "延ばせます") node = walker.nextNode();
+  const range = document.createRange();
+  range.setStart(node!, 0);
+  range.setEnd(node!, 5);
+  document.getSelection()!.removeAllRanges();
+  document.getSelection()!.addRange(range);
+  const band = await screen.findByText(/^選んだ範囲/);
+  const buttons = within(band.parentElement!)
+    .getAllByRole("button")
+    .map((button) => button.textContent);
+  fireEvent.click(screen.getByRole("button", { name: "引用" }));
+  await act(async () => {});
+  const dialog = screen.getByRole("dialog", { name: "返信" });
+  expect({
+    buttons,
+    target: within(dialog).getByText("スレッド: 期限の質問").textContent,
+    quoted: within(dialog).getByText("延ばせます").textContent,
+    reply: (screen.getByRole("textbox", { name: "返事" }) as HTMLTextAreaElement).value,
+  }).toEqual({
+    buttons: ["引用"],
+    target: "スレッド: 期限の質問",
+    quoted: "延ばせます",
+    reply: "",
+  });
+});

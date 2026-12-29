@@ -25,6 +25,7 @@ import { quoteBetween, selectionPoints, type QuoteLines } from "./quote";
 export type PhoneSelection = {
   current(this: void): Range | null;
   subscribe(this: void, listener: () => void): () => void;
+  clear(this: void): void;
 };
 export type PhoneStockServices = {
   completion: ConversationCompletion;
@@ -48,6 +49,9 @@ export function documentSelection(document: Document): PhoneSelection {
     subscribe: (listener) => {
       document.addEventListener("selectionchange", listener);
       return () => document.removeEventListener("selectionchange", listener);
+    },
+    clear: () => {
+      document.getSelection()?.removeAllRanges();
     },
   };
 }
@@ -315,29 +319,44 @@ const keepSelection = (event: { preventDefault(): void }) => event.preventDefaul
 export function SelectionBar({
   tracker,
   onCompose,
+  onQuote,
 }: {
   tracker: SelectionTracker;
   onCompose: ((kind: StockItem["kind"], quote: Quote) => void) | null;
+  onQuote?: ((quote: Quote) => void) | null;
 }) {
   const quote = useSyncExternalStore(tracker.subscribe, tracker.snapshot);
-  if (!quote || !onCompose) return null;
+  if (!quote || (!onCompose && !onQuote)) return null;
+  if (onQuote && quote.text.trim() === "") return null;
   return (
     <div className="flex shrink-0 items-center gap-2 border-t border-line bg-raised px-3 py-1 text-[13px]">
       <span className="min-w-0 flex-1 truncate text-muted">
         選んだ範囲: {firstLine(quote.text)}
       </span>
-      {(["question", "instruction"] as const).map((kind) => (
+      {onQuote ? (
         <button
-          key={kind}
           type="button"
           className="h-11 rounded border border-line bg-surface px-3 font-bold"
           onPointerDown={keepSelection}
           onMouseDown={keepSelection}
-          onClick={() => onCompose(kind, quote)}
+          onClick={() => onQuote(quote)}
         >
-          {label(kind)}
+          引用
         </button>
-      ))}
+      ) : (
+        (["question", "instruction"] as const).map((kind) => (
+          <button
+            key={kind}
+            type="button"
+            className="h-11 rounded border border-line bg-surface px-3 font-bold"
+            onPointerDown={keepSelection}
+            onMouseDown={keepSelection}
+            onClick={() => onCompose!(kind, quote)}
+          >
+            {label(kind)}
+          </button>
+        ))
+      )}
     </div>
   );
 }

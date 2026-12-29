@@ -643,14 +643,24 @@ export function createStockWorkspace({
     const remove = [
       ...(["question", "instruction"] as const).flatMap((kind) => {
         const name = kind === "question" ? "stock.question" : "stock.instruct";
-        const label = kind === "question" ? "箇所に質問を書く" : "箇所に指示を書く";
+        const instruction = kind === "instruction";
+        const label = instruction
+          ? "箇所に指示を書く (スレッドでは引用して返信する)"
+          : "箇所に質問を書く";
         return [
           controller.actions.declareHelp([
             {
               name,
               label,
-              views: [...quoteViews, "terminal-output", "subagent"],
-              where: "会話・ファイル・設計・差分・ターミナル",
+              views: [
+                ...quoteViews,
+                "terminal-output",
+                "subagent",
+                ...(instruction ? ["stock-thread"] : []),
+              ],
+              where: instruction
+                ? "会話・スレッド・ファイル・設計・差分・ターミナル"
+                : "会話・ファイル・設計・差分・ターミナル",
               range: true,
               group: "質問と指示",
             },

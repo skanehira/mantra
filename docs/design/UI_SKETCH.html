@@ -8523,6 +8523,8 @@ const SKETCH_VIEWS = {
   "th--phone-view": { width: 390, threadUi: { v: "phone-view" } },
   "th--phone-view-working": { width: 390, threadUi: { v: "phone-view-working" } },
   "th--phone-view-typing": { width: 390, threadUi: { v: "phone-view-typing" } },
+  "th--phone-view-select": { width: 390, threadUi: { v: "phone-view-select" } },
+  "th--phone-view-quoted": { width: 390, threadUi: { v: "phone-view-quoted" } },
   "pc-stats": { width: 1280, stats: {} },
   "pc-stats--subagents": { width: 1280, stats: { agents: true } },
   "pc-stats--workspaces": { width: 1280, stats: { wsPick: true } },
@@ -9303,15 +9305,24 @@ function ThreadView({ closed }) {
   </div>;
 }
 /* スマホのスレッドの会話: 見出しは本文と一緒に流れ、書いているあいだは操作の段を隠す */
-function PhoneThreadChat({ typing, working }) {
-  return <div className="bg-surface h-[780px] flex flex-col text-[15px]">
+function PhoneThreadChat({ typing, working, select, quoted }) {
+  return <div className="relative bg-surface h-[780px] flex flex-col text-[15px]">
     <div className="flex items-center gap-2 px-3 h-14 border-b border-line shrink-0"><span className="text-accent text-[22px] leading-none">‹</span><div className="min-w-0 flex-1"><b className="block truncate text-[16px]">スレッド: 在庫が足りないときの応答は?</b><span className="text-[12px] text-muted">{working ? "作業中 · 12秒前" : "返事待ち · 2分前"}</span></div>{working && <span className="text-wait text-[13px] font-bold mr-1">止める</span>}<span className="text-muted text-[20px]">…</span></div>
     <div className="flex-1 min-h-0 overflow-hidden"><div style={{ marginTop: typing ? -150 : 0 }}><ThHead phone st={working ? "working" : "idle"} at={working ? "12秒前" : "2分前"} /><div className="px-4 pb-3 leading-6"><ThTalk phone short={working} />{working && <p className="mt-2 text-[13px] text-doing tabular-nums">✻ 考え中… (1分54秒 · ↓ 8.8k トークン · 100 tok/s)</p>}</div></div></div>
+    {select ? <div data-sketch-change="thread-ui:引用の帯" className="border-t border-line bg-raised px-3 py-1 flex items-center gap-2 text-[13px] shrink-0"><span className="flex-1 truncate text-muted">選んだ範囲: 注文の API が 409 を使っています。揃えるなら 409 です。</span><button type="button" className="h-11 rounded border border-line bg-surface px-3 font-bold">引用</button></div> : null}
     <div className="border-t border-line px-3 pt-2 pb-3 bg-surface shrink-0">
-      {!typing && <div className="flex gap-2 mb-2" data-sketch-change="thread-ui:操作の段">{!working && <span className="flex-1 h-11 rounded-lg border border-line flex items-center justify-center text-[13px] font-bold">確定事項をまとめて終える</span>}<span className={`${working ? "flex-1 justify-center" : "px-3"} h-11 rounded-lg border border-line flex items-center text-[13px] font-bold`}>閉じるだけ</span></div>}
+      {!typing && !quoted && <div className="flex gap-2 mb-2" data-sketch-change="thread-ui:操作の段">{!working && <span className="flex-1 h-11 rounded-lg border border-line flex items-center justify-center text-[13px] font-bold">確定事項をまとめて終える</span>}<span className={`${working ? "flex-1 justify-center" : "px-3"} h-11 rounded-lg border border-line flex items-center text-[13px] font-bold`}>閉じるだけ</span></div>}
       <div className="flex gap-2"><span className={`flex-1 h-11 rounded-lg border px-3 flex items-center ${typing ? "border-accent text-ink" : "border-line text-muted"}`}>{typing ? "409 に揃えて。本文の形も注文と同じに|" : "返事を書く"}</span><span className="h-11 px-4 rounded-lg bg-accent text-surface font-bold flex items-center">送る</span></div>
     </div>
-    {typing && <div className="h-[260px] shrink-0 bg-[#d1d4db] flex items-center justify-center text-muted text-[13px]">キーボード</div>}
+    {(typing || quoted) && <div className="h-[260px] shrink-0 bg-[#d1d4db] flex items-center justify-center text-muted text-[13px]">キーボード</div>}
+    {quoted && <PSheet title="返信" onClose={() => {}} bare>
+      <div data-sketch-change="thread-ui:引用の返信シート" className="flex flex-col gap-2 px-4 pt-2 pb-3">
+        <p className="truncate text-[12px] text-muted">スレッド: 在庫が足りないときの応答は?</p>
+        <blockquote className="max-h-24 overflow-y-auto border-l-2 border-line pl-2 text-[13px] whitespace-pre-wrap text-muted">注文の API が 409 を使っています。揃えるなら 409 です。</blockquote>
+        <textarea aria-label="返信" rows={3} defaultValue="409 に揃えて。" className="w-full rounded border border-line px-2 py-2 text-[16px] leading-6" />
+        <button type="button" className="h-11 rounded-lg bg-accent text-surface font-bold">送る</button>
+      </div>
+    </PSheet>}
   </div>;
 }
 /* 単独で撮る見本 (#screen=th--...) */
@@ -9326,6 +9337,8 @@ function ThreadUiSample({ v }) {
     "phone-view": <PhoneThreadChat />,
     "phone-view-working": <PhoneThreadChat working />,
     "phone-view-typing": <PhoneThreadChat typing />,
+    "phone-view-select": <PhoneThreadChat select />,
+    "phone-view-quoted": <PhoneThreadChat quoted />,
   }[v];
   return <main data-sketch-screen={shownId} className={v.startsWith("phone") ? "bg-ground" : "bg-ground p-3"} style={{ height: v.startsWith("phone") ? 780 : 640 }}>{body}</main>;
 }

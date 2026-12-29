@@ -7314,3 +7314,137 @@ describe("質問のキャンセル", () => {
     }
   });
 });
+
+describe("スレッドで引用して返信する", () => {
+  const assistant = (text: string, seq = 1): Event => ({
+    seq,
+    createdAt: seq,
+    type: "assistant_text",
+    payload: { text, parent_tool_use_id: null },
+  });
+  type Selection = {
+    mode: "char" | "line";
+    ranges: { line: number; from: number; to: number }[];
+  };
+
+  async function threadFixture(
+    events: Event[],
+    { draft = null, closedAt = null }: { draft?: string | null; closedAt?: number | null } = {},
+  ) {
+    const f = fixture("stock-thread");
+    f.events.splice(0, f.events.length, ...events);
+    f.data.conversation.kind = "thread";
+    f.data.conversation.parentConversationId = "parent";
+    f.data.conversation.closedAt = closedAt;
+    f.data.conversation.lastSeq = events.at(-1)?.seq ?? 0;
+    f.data.draft = draft ? { text: draft, images: [], updatedAt: 1, updatedBy: "other" } : null;
+    await f.session.load();
+    const close = f.session.connect();
+    const controller = f.session.controller;
+    const unregister = controller.registerWindow("right", {
+      focus() {},
+      lines: f.lines,
+      position: () => ({ line: 0, column: 0, topLine: 0 }),
+      place() {},
+      view: "stock-thread",
+      name: "スレッド",
+      posKey: "c1",
+      url: "/conversations/c1",
+      scrollCursor() {},
+    });
+    controller.focus("right");
+    const disconnect = () => {
+      close();
+      unregister();
+    };
+    const context = (line = 0, selection?: Selection) => ({
+      view: "stock-thread",
+      window: "right",
+      line,
+      ...(selection ? { selection } : {}),
+    });
+    return { f, controller, context, disconnect };
+  }
+
+  it("スレッドの表示で選んだ範囲から引用して返信の入力欄を開き、カーソルを末尾に置く", async () => {
+    const { f, controller, context, disconnect } = await threadFixture([
+      assistant("期限は 30 分です"),
+    ]);
+    try {
+      await controller.run(
+        "stock.instruct",
+        context(0, { mode: "char", ranges: [{ line: 0, from: 0, to: 3 }] }),
+      );
+      expect({
+        prompt: {
+          label: controller.snapshot().prompt?.label,
+          target: controller.snapshot().prompt?.target,
+        },
+        mode: controller.snapshot().mode,
+        text: controller.promptText(),
+        draft: f.session.store.draft.content().text,
+      }).toEqual({
+        prompt: { label: "返信", target: "スレッド: 会話" },
+        mode: "INSERT",
+        text: "> 期限は\n\n",
+        draft: "> 期限は\n\n",
+      });
+      await f.session.saveDraft();
+      expect(f.data.draft?.text).toBe("> 期限は\n\n");
+    } finally {
+      disconnect();
+    }
+  });
+
+  it("引用は 20,000 文字まで入れ、20,001 文字はメッセージを出して入れない", async () => {
+    const ok = await threadFixture([assistant("あ".repeat(20_000))]);
+    try {
+      await ok.controller.run("stock.instruct", ok.context(0));
+      expect(ok.controller.promptText()).toBe(`> ${"あ".repeat(20_000)}\n\n`);
+    } finally {
+      ok.disconnect();
+    }
+    const tooLong = await threadFixture([assistant("あ".repeat(20_001))]);
+    try {
+      await tooLong.controller.run("stock.instruct", tooLong.context(0));
+      expect({
+        prompt: tooLong.controller.snapshot().prompt,
+        notice: tooLong.controller.snapshot().notice,
+      }).toEqual({
+        prompt: null,
+        notice: {
+          kind: "error",
+          message: "選んだ範囲が長すぎます。20,000 文字以内で選んでください",
+        },
+      });
+    } finally {
+      tooLong.disconnect();
+    }
+  });
+
+  it("本文の合計が 100,000 文字を超える引用はメッセージを出して入れない", async () => {
+    const draft = "い".repeat(99_990);
+    const { f, controller, context, disconnect } = await threadFixture(
+      [assistant("期限は 30 分")],
+      { draft },
+    );
+    try {
+      await controller.run("stock.instruct", context(0));
+      expect({
+        prompt: controller.snapshot().prompt,
+        notice: controller.snapshot().notice,
+        draft: f.session.store.draft.content().text,
+      }).toEqual({
+        prompt: null,
+        notice: {
+          kind: "error",
+          message:
+            "引用を入れると本文が 100,000 文字を超えます。書きかけを短くしてから引用してください",
+        },
+        draft,
+      });
+    } finally {
+      disconnect();
+    }
+  });
+});

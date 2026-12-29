@@ -54,6 +54,13 @@ import type {
 } from "../../lib/conversation/conversation-store";
 import { DraftSync } from "../../lib/conversation/draft-sync";
 import {
+  NO_QUOTE_MESSAGE,
+  QUOTE_TOO_LONG_MESSAGE,
+  REPLY_TOO_LONG_MESSAGE,
+  quoteReply,
+  stripLeadingQuote,
+} from "../../lib/conversation/quote-reply";
+import {
   askedLines,
   conversationImageUrl,
   conversationImageUrlFromPath,
@@ -646,6 +653,37 @@ class PhoneConversation {
     if (this.retracting) return this.notify(retractPending);
     const content = this.store.draft.content();
     if (!content.text.trim() && !content.images.length) return;
+    await this.deliverReply(content).catch(() => {});
+  }
+  async sendQuoted(
+    quote: Quote,
+    body: string,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (this.retracting) {
+      this.notify(retractPending);
+      return { ok: false, error: retractPending };
+    }
+    const result = quoteReply(quote.text, body);
+    if (!result.ok) {
+      return {
+        ok: false,
+        error:
+          result.reason === "quote_too_long"
+            ? QUOTE_TOO_LONG_MESSAGE
+            : result.reason === "reply_too_long"
+              ? REPLY_TOO_LONG_MESSAGE
+              : NO_QUOTE_MESSAGE,
+      };
+    }
+    const content = { text: result.text, images: this.store.draft.content().images };
+    try {
+      await this.deliverReply(content);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: reason(error) };
+    }
+  }
+  private deliverReply(content: ReturnType<ConversationStore["draft"]["content"]>) {
     this.queueDelivery = null;
     const reply: Reply = {
       delivery: Promise.resolve(undefined),
@@ -661,7 +699,7 @@ class PhoneConversation {
       awaitReceipt: reply.retried,
     });
     this.updateReplyUndo();
-    await reply.delivery.catch(() => {});
+    return reply.delivery;
   }
   async sendQueueNow(): Promise<void> {
     const delivery = this.deliverQueue();
@@ -1349,6 +1387,7 @@ function Separator({
 }
 
 const LONG_PRESS_HINT = "文字を長押しで選ぶと質問・指示を書けます";
+const THREAD_LONG_PRESS_HINT = "文字を長押しで選ぶと引用できます";
 
 function AiBullet({ children }: { children: ReactNode }) {
   return (
@@ -1725,6 +1764,7 @@ function EventView({
   answered,
   retiredPermissions,
   firstUnread,
+  hint,
   onOpenImages,
   sent,
   openQuote,
@@ -1736,6 +1776,7 @@ function EventView({
   answered: Map<string, Answers>;
   retiredPermissions: ReadonlySet<number>;
   firstUnread: boolean;
+  hint: string;
   onOpenImages: OpenImages;
   sent: readonly StockItem[];
   openQuote: (item: StockItem, seq: number) => void;
@@ -1753,13 +1794,14 @@ function EventView({
         texts={prepared.item.asked}
         quoting={quoting}
         firstUnread={firstUnread}
+        hint={hint}
         onOpenImages={onOpenImages}
       />
     );
   if (event.type === "assistant_text")
     return (
       <div id={`event-${event.seq}`} className="mx-4 my-2">
-        {firstUnread ? <p className="text-xs text-muted select-none">{LONG_PRESS_HINT}</p> : null}
+        {firstUnread ? <p className="text-xs text-muted select-none">{hint}</p> : null}
         <AiBullet>
           <Markdown
             initialFolds={initialFolds}
@@ -2030,6 +2072,7 @@ function AskedQuestions({
   texts,
   quoting,
   firstUnread,
+  hint,
   onOpenImages,
 }: {
   prepared: EventPrepared;
@@ -2037,6 +2080,7 @@ function AskedQuestions({
   texts: readonly string[];
   quoting: Quoting;
   firstUnread?: boolean;
+  hint: string;
   onOpenImages: OpenImages;
 }) {
   const { event } = prepared.item;
@@ -2045,7 +2089,7 @@ function AskedQuestions({
   );
   return (
     <div id={`event-${event.seq}`} className="mx-4 my-2">
-      {firstUnread ? <p className="text-xs text-muted select-none">{LONG_PRESS_HINT}</p> : null}
+      {firstUnread ? <p className="text-xs text-muted select-none">{hint}</p> : null}
       {texts.map((text, index) => (
         <div key={index} id={`event-${event.seq}-${index}`}>
           <AiBullet>
@@ -2217,6 +2261,113 @@ function SkillSheet({
           />
         ))
       )}
+    </Sheet>
+  );
+}
+
+function QuoteReplySheet({
+  quote,
+  target,
+  conversation,
+  navigation,
+  onClose,
+}: {
+  quote: Quote;
+  target: string;
+  conversation: PhoneConversation;
+  navigation: PhoneNavigation;
+  onClose: () => void;
+}) {
+  const { store, services } = conversation;
+  const [spec] = useState(() => services.stock.completion.spec(store.id));
+  const [error, setError] = useState<string | null>(null);
+  const viewer = useSyncExternalStore(navigation.subscribe, navigation.viewer);
+  const completion = usePromptCompletion(
+    spec,
+    (text) => conversation.edit(text),
+    !viewer && !conversation.retracting,
+  );
+  const content = store.draft.content();
+  const images = content.images.map((id, index) => ({
+    url: conversationImageUrl(store.id, id),
+    alt: `画像 ${index + 1} / ${content.images.length}`,
+  }));
+  const submit = async () => {
+    if (conversation.sending || conversation.retracting) return;
+    const result = await conversation.sendQuoted(quote, content.text);
+    if (result.ok) onClose();
+    else setError(result.error);
+  };
+  return (
+    <Sheet
+      title="返信"
+      fitInput
+      onClose={onClose}
+      details={
+        <div className="flex flex-col gap-2 px-4 pt-2">
+          <p className="shrink-0 truncate text-xs text-muted">{target}</p>
+          <blockquote className="max-h-24 min-h-5 overflow-y-auto border-l-2 border-line pl-2 text-[13px] whitespace-pre-wrap text-muted">
+            {quote.text}
+          </blockquote>
+        </div>
+      }
+    >
+      {error ? (
+        <p
+          role="alert"
+          className="max-h-[max(1.25rem,20cqh)] shrink-0 overflow-y-auto px-4 text-[13px] leading-5 break-all text-wait"
+        >
+          {error}
+        </p>
+      ) : null}
+      <div className="phone-stock-input col-span-full contents compact-prompt:flex compact-prompt:shrink-0 compact-prompt:flex-col compact-prompt:gap-1 compact-prompt:px-4 compact-prompt:py-1 inline-prompt:flex-row inline-prompt:items-center inline-prompt:px-1 inline-prompt:py-0">
+        {completion.panel}
+        <div className="flex min-h-24 flex-col gap-2 compact-prompt:h-11 compact-prompt:min-h-11 compact-prompt:flex-row inline-prompt:min-w-0 inline-prompt:flex-1 inline-prompt:gap-1">
+          <label className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded border border-line text-[20px] font-bold text-accent">
+            <span aria-hidden="true">+</span>
+            <input
+              type="file"
+              aria-label="画像を足す"
+              accept="image/*"
+              multiple
+              className="sr-only"
+              onChange={(event) => {
+                const files = [...(event.target.files ?? [])];
+                event.target.value = "";
+                if (files.length) void conversation.upload(files);
+              }}
+            />
+          </label>
+          <textarea
+            data-1p-ignore=""
+            {...completion.input}
+            aria-label="返信"
+            rows={3}
+            value={content.text}
+            disabled={conversation.retracting}
+            className="min-h-11 min-w-0 resize-none rounded border border-line p-2 text-base compact-prompt:flex-1 inline-prompt:min-w-11 disabled:opacity-50"
+          />
+          <button
+            type="button"
+            disabled={conversation.sending || conversation.sendingNow || conversation.retracting}
+            className="h-11 shrink-0 rounded bg-accent px-3 text-[15px] font-bold text-surface inline-prompt:px-1 disabled:opacity-50"
+            onClick={() => void submit()}
+          >
+            送る
+          </button>
+        </div>
+        {content.images.length > 0 ? (
+          <div className="shrink-0 px-4 pt-1 compact-prompt:px-0 inline-prompt:px-1">
+            <AttachedImages
+              images={images}
+              uploading={conversation.uploading}
+              disabled={conversation.retracting}
+              onOpen={(index) => navigation.openViewer(images, index)}
+              onRemove={(index) => conversation.removeImage(content.images[index])}
+            />
+          </div>
+        ) : null}
+      </div>
     </Sheet>
   );
 }
@@ -2528,6 +2679,7 @@ function Timeline({
   hiddenSeq,
   onOpenImages,
   navigation,
+  hint,
 }: {
   conversation: PhoneConversation;
   opening: Opening;
@@ -2536,6 +2688,7 @@ function Timeline({
   hiddenSeq: number | null;
   onOpenImages: OpenImages;
   navigation: PhoneNavigation;
+  hint: string;
 }) {
   const store = conversation.store;
   const data = store.state.data!;
@@ -2692,6 +2845,7 @@ function Timeline({
                     answered={answered}
                     retiredPermissions={retiredPermissions}
                     firstUnread={item.event.seq === hintSeq}
+                    hint={hint}
                     onOpenImages={onOpenImages}
                     sent={stockState.items.filter((sent) => sent.sentSeq === item.event.seq)}
                     openQuote={(sent, seq) => openSentQuote(navigation, sent, seq)}
@@ -2857,6 +3011,7 @@ function ConversationView({
   const [merging, setMerging] = useState(false);
   const [typing, setTyping] = useState(false);
   const [questionOverflows, setQuestionOverflows] = useState(false);
+  const [replyQuote, setReplyQuote] = useState<Quote | null>(null);
   const notify = (text: string) => conversation.notify(text);
   const { session, host, tracker, failure } = usePhoneStock(
     store.id,
@@ -2868,6 +3023,25 @@ function ConversationView({
   const stock = session!;
   const stockState = stock.snapshot();
   const selected = useSyncExternalStore(tracker.subscribe, tracker.snapshot);
+  const quoteIntoReply = (quote: Quote) => {
+    const draft = store.draft.content().text;
+    const result = quoteReply(quote.text, draft);
+    if (!result.ok) {
+      notify(
+        result.reason === "quote_too_long"
+          ? QUOTE_TOO_LONG_MESSAGE
+          : result.reason === "reply_too_long"
+            ? REPLY_TOO_LONG_MESSAGE
+            : NO_QUOTE_MESSAGE,
+      );
+      return;
+    }
+    const body = stripLeadingQuote(draft);
+    if (body !== draft) conversation.edit(body);
+    services.selection.clear();
+    tracker.clear();
+    setReplyQuote(quote);
+  };
   const bandHidden = parent !== null || typing || selected !== null;
   const threadView = threadBand({
     threads: stockState.threads,
@@ -3148,6 +3322,7 @@ function ConversationView({
                   hiddenSeq={hiddenSeq}
                   onOpenImages={navigation.openViewer}
                   navigation={navigation}
+                  hint={parent ? THREAD_LONG_PRESS_HINT : LONG_PRESS_HINT}
                 />
                 {parent === null && data.conversation.closedAt === null ? (
                   data.merge?.state === "merging" ? (
@@ -3277,6 +3452,7 @@ function ConversationView({
               <SelectionBar
                 tracker={tracker}
                 onCompose={parent ? null : (kind, quote) => stock.compose(kind, heading, quote)}
+                onQuote={parent ? quoteIntoReply : null}
               />
               <div className="shrink-0 bg-surface px-2 pt-2 empty:hidden">
                 <AttachedImages
@@ -3352,6 +3528,15 @@ function ConversationView({
         </UndoBar>
       </div>
       <StockPromptSheet host={host} onStocked={tracker.clear} />
+      {replyQuote ? (
+        <QuoteReplySheet
+          quote={replyQuote}
+          target={threadTitle(data)}
+          conversation={conversation}
+          navigation={navigation}
+          onClose={() => setReplyQuote(null)}
+        />
+      ) : null}
       {sheet === "more" ? (
         <Sheet title={parent ? "このスレッド" : "この会話"} onClose={navigation.closeSheet}>
           {more.map((item) => (

@@ -6231,3 +6231,43 @@ it("手動で設定したステータスは会話の現在の工程として PR 
     .run(id);
   expect((await f.snapshot(id)).body.currentStage).toBe("pending");
 });
+
+it("スレッドに引用の行を含む返信を送ると本文がスレッドの AI に届き、閉じたスレッドは開き直す", async () => {
+  const f = await fixture({
+    rules: [],
+    fallback: [{ text: "受け取りました" }, { end: "success" }],
+  });
+  const chat = await f.start();
+  expect(await f.send(chat, "最初")).toEqual(delivered);
+  await settled(f, chat, "idle");
+  const forked = await f.runner().runtime.fork(chat, { title: "スレッド", kind: "thread" });
+  if (forked.isErr()) throw new Error(JSON.stringify(forked.error));
+  const thread = forked.value.conversationId;
+  const reply = "> 30 分が予約の有効期限です。\n\n409 に揃えて。";
+  f.database.sqlite.prepare("UPDATE conversations SET closed_at=50 WHERE id=?").run(thread);
+  expect(await f.send(thread, reply)).toEqual(delivered);
+  await expect
+    .poll(
+      () =>
+        f
+          .runner()
+          .runtime.store.events(thread)
+          .findLast((event) => event.type === "assistant_text")?.payload,
+    )
+    .toEqual({ text: "受け取りました", parent_tool_use_id: null });
+  expect({
+    sent: f.agent.sent.map((message) => message.text),
+    message: f
+      .runner()
+      .runtime.store.events(thread)
+      .findLast((event) => event.type === "user_message"),
+    closed: f.database.sqlite.prepare("SELECT closed_at FROM conversations WHERE id=?").get(thread),
+  }).toEqual({
+    sent: ["最初", reply],
+    message: expect.objectContaining({
+      type: "user_message",
+      payload: expect.objectContaining({ text: reply }),
+    }),
+    closed: { closed_at: null },
+  });
+});

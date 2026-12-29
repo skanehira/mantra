@@ -8398,3 +8398,311 @@ it("定期タスクから届いた指示は「定期タスク」の札で左に�
   expect(screen.getByText("定期タスク")).toBeInTheDocument();
   expect(screen.getByText("状態を見て")).toHaveClass("font-bold");
 });
+
+function threadWithAssistant(text: string, patch: Partial<Snapshot["conversation"]> = {}) {
+  const thread = snapshot({ id: "t1", kind: "thread", title: "期限の質問", ...patch });
+  const fixture = conversationFixture(thread, [assistantText(1, text)]);
+  const parent = snapshot({ title: "予約の会話" });
+  fixture.api.get.mockImplementation(async (id: string) =>
+    structuredClone(id === "c1" ? parent : thread),
+  );
+  return fixture;
+}
+
+it("（US-081）スマホのスレッドの会話で AI の文を長押しして選ぶと、帯に「選んだ範囲」と「引用」が出て、「引用」を押すと引用を上に表示した返信の入力シートが開き、選択と帯が消える", async () => {
+  const fixture = threadWithAssistant("延ばせます");
+  await openThreadScreen(fixture);
+  selectText("延ばせます", 0, 5);
+  const band = await screen.findByText(/^選んだ範囲/);
+  const quote = screen.getByRole("button", { name: "引用" });
+  const before = {
+    band: band.textContent,
+    buttons: within(band.parentElement!)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+    height: quote.className.split(" ").includes("h-11"),
+    selected: document.getSelection()!.toString(),
+  };
+  fireEvent.click(quote);
+  await act(async () => {});
+  const dialog = screen.getByRole("dialog", { name: "返信" });
+  const box = within(dialog).getByRole("textbox", { name: "返信" }) as HTMLTextAreaElement;
+  expect({
+    before,
+    target: within(dialog).getByText("スレッド: 期限の質問").textContent,
+    quoted: within(dialog).getByText("延ばせます").textContent,
+    text: box.value,
+    reply: replyBox().value,
+    band: screen.queryByText(/^選んだ範囲/),
+    selected: document.getSelection()!.toString(),
+  }).toEqual({
+    before: {
+      band: "選んだ範囲: 延ばせます",
+      buttons: ["引用"],
+      height: true,
+      selected: "延ばせます",
+    },
+    target: "スレッド: 期限の質問",
+    quoted: "延ばせます",
+    text: "",
+    reply: "",
+    band: null,
+    selected: "",
+  });
+});
+
+it("（US-081）スマホのスレッドの会話で「引用」を押して開いた返信の入力シートに本文を書いて送ると、スレッドのあなたの発言に引用の行と本文が並び、スレッドの AI に届く", async () => {
+  const fixture = threadWithAssistant("延ばせます");
+  await openThreadScreen(fixture);
+  selectText("延ばせます", 0, 5);
+  fireEvent.click(await screen.findByRole("button", { name: "引用" }));
+  const dialog = screen.getByRole("dialog", { name: "返信" });
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "返信" }), {
+    target: { value: "409 に揃えて。" },
+  });
+  await act(async () => fixture.clock.advance(500));
+  const saved = fixture.api.saveDraft.mock.calls.at(-1)?.[1].text;
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole("button", { name: "送る" }));
+  });
+  const store = fixture.stores.get("t1")!;
+  await act(async () => {
+    store.receiveEvent({
+      type: "user_message",
+      seq: 2,
+      createdAt: fixture.clock.now(),
+      payload: {
+        text: "> 延ばせます\n\n409 に揃えて。",
+        images: [],
+        origin: "developer",
+        client_ids: [fixture.api.send.mock.lastCall![1].clientMessageId],
+      },
+    } as Event);
+  });
+  expect({
+    saved,
+    sent: fixture.api.send.mock.calls.map(([id, body]) => [id, body.text]),
+    dialog: screen.queryByRole("dialog", { name: "返信" }),
+    reply: replyBox().value,
+    you: youBubbles().map((bubble) => bubble.textContent),
+  }).toEqual({
+    saved: "409 に揃えて。",
+    sent: [["t1", "> 延ばせます\n\n409 に揃えて。"]],
+    dialog: null,
+    reply: "",
+    you: ["延ばせます409 に揃えて。"],
+  });
+});
+
+it("（US-081）スマホのスレッドの会話で書きかけがあるときは、引用を押すと本文だけが入力シートに出て、先頭の引用は置き換わる", async () => {
+  const thread = {
+    ...snapshot({ id: "t1", kind: "thread", title: "期限の質問" }),
+    draft: {
+      text: "> 古い引用\n\n409 に揃えて。",
+      images: [],
+      updatedAt: 1,
+      updatedBy: "other",
+    },
+  };
+  const fixture = conversationFixture(thread, [assistantText(1, "延ばせます")]);
+  const parent = snapshot({ title: "予約の会話" });
+  fixture.api.get.mockImplementation(async (id: string) =>
+    structuredClone(id === "c1" ? parent : thread),
+  );
+  await openThreadScreen(fixture);
+  selectText("延ばせます", 0, 5);
+  fireEvent.click(await screen.findByRole("button", { name: "引用" }));
+  const dialog = screen.getByRole("dialog", { name: "返信" });
+  const box = within(dialog).getByRole("textbox", { name: "返信" }) as HTMLTextAreaElement;
+  const shown = {
+    text: box.value,
+    quoted: within(dialog).getByText("延ばせます").textContent,
+  };
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole("button", { name: "送る" }));
+  });
+  expect({
+    shown,
+    sent: fixture.api.send.mock.calls.map(([, body]) => body.text),
+  }).toEqual({
+    shown: { text: "409 に揃えて。", quoted: "延ばせます" },
+    sent: ["> 延ばせます\n\n409 に揃えて。"],
+  });
+});
+
+it("（US-081）スマホのスレッドの会話で引用だけの返信を送れる", async () => {
+  const fixture = threadWithAssistant("延ばせます");
+  await openThreadScreen(fixture);
+  selectText("延ばせます", 0, 5);
+  fireEvent.click(await screen.findByRole("button", { name: "引用" }));
+  await act(async () => {});
+  const dialog = screen.getByRole("dialog", { name: "返信" });
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole("button", { name: "送る" }));
+  });
+  expect({
+    sent: fixture.api.send.mock.calls.map(([id, body]) => [id, body.text]),
+    dialog: screen.queryByRole("dialog", { name: "返信" }),
+    reply: replyBox().value,
+  }).toEqual({
+    sent: [["t1", "> 延ばせます\n\n"]],
+    dialog: null,
+    reply: "",
+  });
+});
+
+it("（US-081）スマホのスレッドの会話で返信の入力シートからの送信に失敗すると、シートにメッセージを出して開いたまま本文を残す", async () => {
+  const fixture = threadWithAssistant("延ばせます");
+  fixture.api.send.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await openThreadScreen(fixture);
+  selectText("延ばせます", 0, 5);
+  fireEvent.click(await screen.findByRole("button", { name: "引用" }));
+  await act(async () => {});
+  const dialog = screen.getByRole("dialog", { name: "返信" });
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "返信" }), {
+    target: { value: "409 に揃えて。" },
+  });
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole("button", { name: "送る" }));
+  });
+  expect({
+    send: fixture.api.send.mock.calls.length,
+    message: within(dialog).getByRole("alert").textContent,
+    dialog: screen.queryByRole("dialog", { name: "返信" }) !== null,
+    reply: replyBox().value,
+  }).toEqual({
+    send: 1,
+    message: "Failed to fetch",
+    dialog: true,
+    reply: "409 に揃えて。",
+  });
+});
+
+it("（US-081）スマホのスレッドの会話で返信の入力シートを閉じると、書いた本文は返信の入力欄に残る", async () => {
+  const fixture = threadWithAssistant("延ばせます");
+  await openThreadScreen(fixture);
+  selectText("延ばせます", 0, 5);
+  fireEvent.click(await screen.findByRole("button", { name: "引用" }));
+  await act(async () => {});
+  const dialog = screen.getByRole("dialog", { name: "返信" });
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "返信" }), {
+    target: { value: "409 に揃えて。" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "閉じる" }));
+  expect({
+    dialog: screen.queryByRole("dialog", { name: "返信" }),
+    reply: replyBox().value,
+  }).toEqual({ dialog: null, reply: "409 に揃えて。" });
+});
+
+it("（US-081）スマホのスレッドの会話で空白だけを選んでも帯は出ず、メッセージも出ない", async () => {
+  const text = "延ばせます 409 に揃えます";
+  const fixture = threadWithAssistant(text);
+  await openThreadScreen(fixture);
+  selectText(text, 0, 5);
+  expect((await screen.findByText(/^選んだ範囲/)).textContent).toBe("選んだ範囲: 延ばせます");
+  selectText(text, 5, 6);
+  await waitFor(() =>
+    expect({
+      band: screen.queryByText(/^選んだ範囲/),
+      quote: screen.queryByRole("button", { name: "引用" }),
+      notice: screen.queryByText("この行には引用を付けられません"),
+      text: replyBox().value,
+    }).toEqual({ band: null, quote: null, notice: null, text: "" }),
+  );
+});
+
+it("（US-081）スマホのスレッドの会話で 20,000 文字を超える範囲を選んで「引用」を押すと、メッセージが出て入力シートは開かない", async () => {
+  const long = "あ".repeat(20_001);
+  const fixture = threadWithAssistant(long);
+  await openThreadScreen(fixture);
+  selectText(long, 0, long.length);
+  const quote = await screen.findByRole("button", { name: "引用" });
+  fireEvent.click(quote);
+  await act(async () => {});
+  expect({
+    dialog: screen.queryByRole("dialog", { name: "返信" }),
+    message: screen.getByText("選んだ範囲が長すぎます。20,000 文字以内で選んでください"),
+    band: screen.getByText(/^選んだ範囲: /).textContent,
+  }).toEqual({
+    dialog: null,
+    message: expect.any(HTMLElement),
+    band: `選んだ範囲: ${long}`,
+  });
+});
+
+it("（US-081）スマホのスレッドの会話で 20,000 文字の範囲は引用でき、本文の合計が 100,000 文字を超えるときはメッセージが出て入力シートは開かない", async () => {
+  const exact = "あ".repeat(20_000);
+  const accepted = threadWithAssistant(exact);
+  await openThreadScreen(accepted);
+  selectText(exact, 0, exact.length);
+  fireEvent.click(await screen.findByRole("button", { name: "引用" }));
+  await act(async () => {});
+  const dialog = screen.getByRole("dialog", { name: "返信" });
+  expect({
+    quoted: within(dialog).getByText(exact).textContent,
+    text: (within(dialog).getByRole("textbox", { name: "返信" }) as HTMLTextAreaElement).value,
+  }).toEqual({ quoted: exact, text: "" });
+  cleanup();
+  document.getSelection()!.removeAllRanges();
+
+  const draft = "い".repeat(99_995);
+  const thread = {
+    ...snapshot({ id: "t1", kind: "thread", title: "期限の質問" }),
+    draft: { text: draft, images: [], updatedAt: 1, updatedBy: "other" },
+  };
+  const over = conversationFixture(thread, [assistantText(1, "延ばせます")]);
+  const parent = snapshot({ title: "予約の会話" });
+  over.api.get.mockImplementation(async (id: string) =>
+    structuredClone(id === "c1" ? parent : thread),
+  );
+  await openThreadScreen(over);
+  selectText("延ばせます", 0, 5);
+  fireEvent.click(await screen.findByRole("button", { name: "引用" }));
+  await act(async () => {});
+  expect({
+    dialog: screen.queryByRole("dialog", { name: "返信" }),
+    text: replyBox().value,
+    message: screen.getByText(
+      "引用を入れると本文が 100,000 文字を超えます。書きかけを短くしてから引用してください",
+    ),
+    band: screen.getByText(/^選んだ範囲: /).textContent,
+  }).toEqual({
+    dialog: null,
+    text: draft,
+    message: expect.any(HTMLElement),
+    band: "選んだ範囲: 延ばせます",
+  });
+});
+
+it("（US-081）スマホのスレッドの会話で入力シートの本文と合わせて 100,000 文字を超えるときは送らない", async () => {
+  const fixture = threadWithAssistant("延ばせます");
+  await openThreadScreen(fixture);
+  selectText("延ばせます", 0, 5);
+  fireEvent.click(await screen.findByRole("button", { name: "引用" }));
+  const dialog = screen.getByRole("dialog", { name: "返信" });
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "返信" }), {
+    target: { value: "い".repeat(99_992) },
+  });
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole("button", { name: "送る" }));
+  });
+  expect({
+    send: fixture.api.send.mock.calls,
+    message: within(dialog).getByRole("alert").textContent,
+    dialog: screen.queryByRole("dialog", { name: "返信" }) !== null,
+  }).toEqual({
+    send: [],
+    message: "引用を入れると本文が 100,000 文字を超えます。書きかけを短くしてから引用してください",
+    dialog: true,
+  });
+});
+
+it("（US-081）スマホのスレッドの会話の未読の先頭には「文字を長押しで選ぶと引用できます」と出す", async () => {
+  const fixture = threadWithParent([questionItem("期限は延ばせますか?")], "延ばせますか?");
+  await openThreadScreen(fixture);
+  expect({
+    hint: screen.getByText("文字を長押しで選ぶと引用できます").textContent,
+    other: screen.queryByText("文字を長押しで選ぶと質問・指示を書けます"),
+  }).toEqual({ hint: "文字を長押しで選ぶと引用できます", other: null });
+});

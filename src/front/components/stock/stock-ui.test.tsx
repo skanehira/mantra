@@ -1728,10 +1728,15 @@ async function openThread(
   const snapshot = (id: string, title: string) =>
     threadSnapshot(id, title, { closedAt, runState, draft, queue });
   const stopped: string[] = [];
+  const sent: unknown[] = [];
   const conversations = createConversationApi(async (path, init) => {
     if (path === "/api/conversations/thread/stop" && init?.method === "POST") {
       stopped.push("thread");
       return Response.json({ runState: "stopped" }, { status: 202 });
+    }
+    if (path === "/api/conversations/thread/messages" && init?.method === "POST") {
+      sent.push(JSON.parse(init.body as string));
+      return Response.json({ result: "delivered", queueItem: null }, { status: 202 });
     }
     if (path === "/api/conversations/thread/draft" && init?.method === "PUT") {
       const body = JSON.parse(init.body as string) as { text: string; images: string[] };
@@ -1807,6 +1812,7 @@ async function openThread(
     return {
       f,
       stopped,
+      sent,
       thread: await screen.findByRole("region", { name: `スレッド: ${title}` }),
     };
   } catch (error) {
@@ -3347,12 +3353,15 @@ it("ストックの質問と指示のヘルプは送信できる表示に限り�
   const rows = helpLines(controller.entries(), controller.actions, controller.commands).filter(
     (line) => ["stock.question", "stock.instruct"].includes(line.cols?.[2] ?? ""),
   );
-  expect(rows.map((line) => [line.cols![2], line.cols![3]])).toEqual(
-    ["stock.question", "stock.instruct"].map((name) => [
-      name,
-      "会話・ファイル・設計・差分・ターミナル",
-    ]),
-  );
+  expect(rows.map((line) => line.cols)).toEqual([
+    ["Space q", "箇所に質問を書く", "stock.question", "会話・ファイル・設計・差分・ターミナル"],
+    [
+      "Space c",
+      "箇所に指示を書く (スレッドでは引用して返信する)",
+      "stock.instruct",
+      "会話・スレッド・ファイル・設計・差分・ターミナル",
+    ],
+  ]);
   act(() => {
     controller.actions.declareHelp([
       {
@@ -3753,6 +3762,235 @@ it("通常のストック編集で外した画像を戻さず、別の端末で�
     expect(f.controller.promptText()).toBe("更新");
     await f.submit(f.controller.promptText());
     expect(f.api.edit.mock.calls).toEqual([["i1", "更新", ["kept", "remote"]]]);
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-021）PC のスレッドの表示で AI の文を選んで Space c を押すと、返信の入力欄が開き、選んだ文が > で始まる引用の行として先頭に入る", async () => {
+  const { f, thread } = await openThread(answerEvents, { closedAt: null });
+  try {
+    await waitFor(() => expect(lineView(thread).state.doc.toString()).toBe("期限は 30 分"));
+    act(() => {
+      lineView(thread).focus();
+      f.controller.place("right", 0, 0);
+    });
+    act(() => {
+      for (const key of ["v", "l", "l", " ", "c"]) {
+        const target = document.activeElement!;
+        fireEvent.keyDown(target, { key });
+      }
+    });
+    const reply = EditorView.findFromDOM(screen.getByRole("textbox", { name: "返信" }))!;
+    const text = reply.state.doc.toString();
+    expect({
+      text,
+      cursor: reply.state.selection.main.head,
+      end: reply.state.doc.length,
+      mode: f.controller.snapshot().mode,
+      target: f.controller.snapshot().prompt?.target,
+    }).toEqual({
+      text: "> 期限は\n\n",
+      cursor: 7,
+      end: 7,
+      mode: "INSERT",
+      target: "スレッド: 期限についての質問",
+    });
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-021）PC のスレッドの表示で何も選ばずに Space c を押すと、カーソルのある行が引用の行として返信の入力欄に入る", async () => {
+  const { f, thread } = await openThread(answerEvents, { closedAt: null });
+  try {
+    await waitFor(() => expect(lineView(thread).state.doc.toString()).toBe("期限は 30 分"));
+    act(() => {
+      lineView(thread).focus();
+      f.controller.place("right", 0, 3);
+    });
+    await f.press(" ", "c");
+    const reply = await promptView("返信");
+    expect(reply.state.doc.toString()).toBe("> 期限は 30 分\n\n");
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-021）PC のスレッドの表示で返信の書きかけがあるときに Space c を押すと、書きかけの前に引用の行が入り、先頭の引用の行は置き換わる", async () => {
+  const existing = await openThread(answerEvents, {
+    closedAt: null,
+    draft: { text: "409 に揃えて。", images: [], updatedAt: 1, updatedBy: "other" },
+  });
+  try {
+    await waitFor(() =>
+      expect(lineView(existing.thread).state.doc.toString()).toBe("期限は 30 分"),
+    );
+    act(() => {
+      lineView(existing.thread).focus();
+      existing.f.controller.place("right", 0, 0);
+    });
+    await existing.f.press(" ", "c");
+    expect((await promptView("返信")).state.doc.toString()).toBe(
+      "> 期限は 30 分\n\n409 に揃えて。",
+    );
+  } finally {
+    existing.f.close();
+  }
+  const quoted = await openThread(answerEvents, {
+    closedAt: null,
+    draft: { text: "> 古い引用\n\n409 に揃えて。", images: [], updatedAt: 1, updatedBy: "other" },
+  });
+  try {
+    await waitFor(() => expect(lineView(quoted.thread).state.doc.toString()).toBe("期限は 30 分"));
+    act(() => {
+      lineView(quoted.thread).focus();
+      quoted.f.controller.place("right", 0, 0);
+    });
+    await quoted.f.press(" ", "c");
+    expect((await promptView("返信")).state.doc.toString()).toBe(
+      "> 期限は 30 分\n\n409 に揃えて。",
+    );
+  } finally {
+    quoted.f.close();
+  }
+});
+
+it("（US-021）PC のスレッドの表示で、引用できる行が無いときと開発者の発言と 20,000 文字を超える範囲では、メッセージを出して返信の入力欄を開かない", async () => {
+  const noQuote = await openThread(
+    [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "user_message",
+        payload: { text: "確定事項", images: [], origin: "finish_proposal" },
+      },
+    ],
+    { closedAt: null },
+  );
+  try {
+    await waitFor(() =>
+      expect(lineView(noQuote.thread).state.doc.toString()).toBe("確定事項の案を求めました"),
+    );
+    act(() => {
+      lineView(noQuote.thread).focus();
+      noQuote.f.controller.place("right", 0, 0);
+    });
+    await noQuote.f.press(" ", "c");
+    expect({
+      notice: noQuote.f.controller.snapshot().notice,
+      prompt: screen.queryByRole("textbox", { name: "返信" }),
+    }).toEqual({
+      notice: { kind: "error", message: "この行には引用を付けられません" },
+      prompt: null,
+    });
+  } finally {
+    noQuote.f.close();
+  }
+  const dev = await openThread(
+    [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "user_message",
+        payload: { text: "あなたの発言", images: [], origin: "developer" },
+      },
+    ],
+    { closedAt: null },
+  );
+  try {
+    await waitFor(() => expect(lineView(dev.thread).state.doc.toString()).toBe("あなたの発言"));
+    act(() => {
+      lineView(dev.thread).focus();
+      dev.f.controller.place("right", 0, 0);
+    });
+    await dev.f.press("V", " ", "c");
+    expect({
+      notice: dev.f.controller.snapshot().notice,
+      prompt: screen.queryByRole("textbox", { name: "返信" }),
+    }).toEqual({
+      notice: { kind: "error", message: "この行には引用を付けられません" },
+      prompt: null,
+    });
+  } finally {
+    dev.f.close();
+  }
+  const long = await openThread(
+    [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "assistant_text",
+        payload: { text: "あ".repeat(20_001), parent_tool_use_id: null },
+      },
+    ],
+    { closedAt: null },
+  );
+  try {
+    await waitFor(() => expect(lineView(long.thread).state.doc.length).toBe(20_001));
+    act(() => {
+      lineView(long.thread).focus();
+      long.f.controller.place("right", 0, 0);
+    });
+    await long.f.press("V", " ", "c");
+    expect({
+      notice: long.f.controller.snapshot().notice,
+      prompt: screen.queryByRole("textbox", { name: "返信" }),
+    }).toEqual({
+      notice: {
+        kind: "error",
+        message: "選んだ範囲が長すぎます。20,000 文字以内で選んでください",
+      },
+      prompt: null,
+    });
+  } finally {
+    long.f.close();
+  }
+});
+
+it("（US-021）PC のスレッドの表示で閉じたスレッドでも Space c で引用して返信でき、送ると再開する", async () => {
+  const { f, thread, sent } = await openThread(answerEvents, { closedAt: 100 });
+  try {
+    await waitFor(() => expect(lineView(thread).state.doc.toString()).toBe("期限は 30 分"));
+    act(() => {
+      lineView(thread).focus();
+      f.controller.place("right", 0, 0);
+    });
+    await f.press(" ", "c");
+    const reply = await promptView("返信");
+    expect(reply.state.doc.toString()).toBe("> 期限は 30 分\n\n");
+    write(reply, "> 期限は 30 分\n\n409 に揃えて。");
+    await f.press("Escape", "Enter");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ text: "> 期限は 30 分\n\n409 に揃えて。" });
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-021）スレッドのあなたの発言で、引用の行は Markdown の引用として出る", async () => {
+  const { f, thread } = await openThread(
+    [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "user_message",
+        payload: { text: "> 引用する文\n\n409 に揃えて。", images: [], origin: "developer" },
+      },
+    ],
+    { closedAt: null },
+  );
+  try {
+    await waitFor(() =>
+      expect(lineView(thread).state.doc.toString()).toBe("> 引用する文\n\n409 に揃えて。"),
+    );
+    const lines = [...thread.querySelectorAll(".cm-line")];
+    const quote = lines.find((line) => (line.textContent ?? "").includes("引用する文"))!;
+    const body = lines.find((line) => (line.textContent ?? "").includes("409 に揃えて。"))!;
+    expect({
+      quote: (quote.getAttribute("style") ?? "").includes("background-image"),
+      body: (body.getAttribute("style") ?? "").includes("background-image"),
+    }).toEqual({ quote: true, body: false });
   } finally {
     f.close();
   }

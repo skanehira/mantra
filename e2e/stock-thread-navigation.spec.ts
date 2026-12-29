@@ -337,3 +337,58 @@ test("ストックの一覧の 1 件で Enter を押して 1 件の表示を開�
   await capture(page, "Ctrl+h で戻ったストックの一覧");
   expect(errors).toEqual([]);
 });
+
+test("スレッドで AI の文を引用して返信すると、あなたの発言に引用と本文が並び、スレッドの AI が続きを答える", async ({
+  page,
+  request,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  const response = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(response).toBeOK();
+  const { conversation } = (await response.json()) as { conversation: { id: string } };
+  const press = async (...keys: string[]) => {
+    for (const key of keys) await page.keyboard.press(key);
+  };
+  const enterPrompt = async (label: string, text: string) => {
+    await expect(page.getByRole("textbox", { name: label, exact: true })).toBeFocused();
+    await page.keyboard.insertText(text);
+    await press("Escape", "Enter");
+  };
+  await page.goto(`/conversations/${conversation.id}`);
+  const main = conversationFrame(page);
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+  await enterPrompt("指示", "ストックの確認を始める");
+  await expect(main.getByText("結果を返します。", { exact: true })).toBeVisible();
+  await press("Shift+KeyG", "k", "k", "Space", "q");
+  await enterPrompt("質問", "期限の理由を教えて");
+  await expect(main.locator('.cm-line-mark[data-mark="?"]')).toBeVisible();
+  await press("Space", "l");
+  await expect(page.getByRole("region", { name: /^ストック: / })).toBeVisible();
+  await press("Space", "s", "a");
+  const thread = page.getByRole("region", {
+    name: "スレッド: 期限の理由を教えて",
+    exact: true,
+  });
+  await expect(thread.getByText("30 分が予約の有効期限です。", { exact: true })).toBeVisible();
+  const threadBuffer = thread.getByRole("textbox", { name: "バッファ", exact: true });
+  await expect(threadBuffer).toBeFocused();
+  await press("Shift+KeyV", "Space", "c");
+  const reply = page.getByRole("textbox", { name: "返信", exact: true });
+  await expect(reply).toBeFocused();
+  await page.keyboard.insertText("409 に揃えて。");
+  await capture(page, "スレッドの AI の文を引用した返信の入力欄");
+  await press("Escape", "Enter");
+  const youLines = threadBuffer.locator(".cm-line.cm-band-you");
+  await expect(youLines).toHaveCount(3);
+  await expect(youLines.nth(0)).toContainText("30 分が予約の有効期限です。");
+  await expect(youLines.nth(2)).toContainText("409 に揃えて。");
+  await expect(thread.getByText("引用を読みました。", { exact: true })).toBeVisible();
+  await capture(page, "スレッドで引用して送った返信と続きの回答");
+  expect(errors).toEqual([]);
+});

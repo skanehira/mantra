@@ -955,7 +955,7 @@ type KeymapEntry = {
 | `zc` | `stock.quote.collapse` | 開いた引用元を先頭 2 行に畳む | Normal (ストックの 1 件の表示) | `stock-thread` |
 | `zo` / `zc`、`l` / `h` | `files.folder-open` / `files.folder-close` | フォルダを開く / 閉じる。フォルダの行の Enter でも開け閉めする | Normal (ファイルツリー) | `files` |
 | `x` | `files.system-open` | サーバーの Mac で開く。カーソルの行のファイルかフォルダを open コマンドに渡す | Normal (ファイルツリー) | `files` |
-| `Space q` / `Space c` | `stock.question` / `stock.instruct` | 選んだ箇所に質問 / 指示を書いてストックする | Normal、Visual | `stock-thread` |
+| `Space q` / `Space c` | `stock.question` / `stock.instruct` | 選んだ箇所に質問 / 指示を書いてストックする。スレッドの表示では、Space c で選んだ箇所を引用して返信する (Space q は使えない) | Normal、Visual | `stock-thread` |
 | `Space l` | `stock.list` | ストックの一覧 | Normal | `stock-thread` |
 | `Space s a` / `Space s q` / `Space s c` | `stock.send.all` / `stock.send.questions` / `stock.send.instructions` | ストックを全部 / 質問だけ / 指示だけ送る | Normal | `stock-thread` |
 | `Space r` | `thread.list` | スレッド | Normal | `stock-thread` |

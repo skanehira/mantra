@@ -21,6 +21,13 @@ import {
 } from "../../../shared/workspace/worktree-preparation";
 import { expiredStockSendMessage, type Quote, type StockItem } from "../../../shared/stock";
 import { sentQuoteHeading, sentQuoteRanges } from "../stock/sent-quotes";
+import { conversationSource, makeQuote, type QuoteSource } from "../stock/quote";
+import {
+  NO_QUOTE_MESSAGE,
+  QUOTE_TOO_LONG_MESSAGE,
+  REPLY_TOO_LONG_MESSAGE,
+  quoteReply,
+} from "./quote-reply";
 import type { ChangeDesc } from "@codemirror/state";
 import {
   commentsFromAnchors,
@@ -107,6 +114,16 @@ import type {
 } from "./types";
 
 export type { ConversationEnvironment };
+function replyQuoteSource(lines: readonly LineInfo[]): QuoteSource {
+  const source = conversationSource(lines);
+  if (source.kind !== "conversation") return source;
+  return {
+    ...source,
+    positions: source.positions.map((position, index) =>
+      lines[index]?.band === "you" ? undefined : position,
+    ),
+  };
+}
 type Block = {
   event: Event;
   lines: LineInfo[];
@@ -532,7 +549,18 @@ export class ConversationSession {
     const disconnectMonitor = main
       ? (monitor?.connect(this.mainSplitId) ?? this.registerStop(this.mainSplitId))
       : undefined;
-    if (!main) this.bindAction(conversationActions.stop, () => this.stopAgent());
+    if (!main) {
+      this.bindAction(conversationActions.stop, () => this.stopAgent());
+      this.removers.push(
+        this.controller.registerActionInterceptor("stock.instruct", {
+          views: [this.view],
+          run: (context) => {
+            this.quoteForReply(context);
+            return true;
+          },
+        }),
+      );
+    }
     this.bindAction(
       {
         ...conversationActions.resume,
@@ -710,6 +738,37 @@ export class ConversationSession {
       unbind();
       unregister();
     };
+  }
+  private quoteForReply(context: ActionContext): void {
+    if (this.controller.snapshot().prompt?.scope === this.id) return;
+    const lines = this.controller.windowLines(context.window);
+    const selection = context.selection ?? {
+      mode: "line" as const,
+      ranges: [{ line: context.line, from: 0, to: lines[context.line]?.text.length ?? 0 }],
+    };
+    const quote = makeQuote(
+      replyQuoteSource(lines),
+      lines.map((line) => line.text),
+      selection,
+    );
+    if (!quote) {
+      this.controller.notify(NO_QUOTE_MESSAGE, "error");
+      return;
+    }
+    const result = quoteReply(quote.text, this.draft.content().text);
+    if (!result.ok) {
+      this.controller.notify(
+        result.reason === "quote_too_long"
+          ? QUOTE_TOO_LONG_MESSAGE
+          : result.reason === "reply_too_long"
+            ? REPLY_TOO_LONG_MESSAGE
+            : NO_QUOTE_MESSAGE,
+        "error",
+      );
+      return;
+    }
+    this.editDraft(result.text);
+    this.controller.openPrompt(this.prompt());
   }
   private async stopAgent(): Promise<void> {
     await this.actions.stop(this.id);
