@@ -226,6 +226,16 @@ test_pr_without_evidence_manifest_stops() {
   nothing_changed
 }
 
+# 理由を書かずに証跡なしで作った PR も、merge せずに止まる (終了コード 17)
+test_pr_without_evidence_reason_stops() {
+  setup
+  printf 'Closes #5\n\n## 動作確認\n\n該当なし (証跡なし)\n' >"$GH_FAKE_DIR/pr_body"
+  run 5
+  assert_eq 17 "$(cat "$T/rc.txt")"
+  assert_file_contains_line "$T/out.txt" 'NO_EVIDENCE: PR #12 の本文に動作確認の証跡が無い'
+  nothing_changed
+}
+
 # PR の HEAD が手元の HEAD に追いつくまで待ち、追いついたらそのコミットに限って merge する
 test_waits_until_pr_head_matches_local_head() {
   setup

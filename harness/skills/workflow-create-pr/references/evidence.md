@@ -33,6 +33,7 @@ PR を読む人が、画面が実際にどう変わったかと、API が実際�
 {
   "issue": 12,
   "captured_mode": "implement",
+  "head": "0123456789abcdef0123456789abcdef01234567",
   "screens": [
     { "flow": "（US-003）会員がメールアドレスを入力して登録すると、確認メールの案内が出る", "step": 1, "state": "会員登録画面 (初期表示)", "file": "/abs/evidence-12/screens/01-screen.png", "width": 1280 },
     { "flow": "（US-003）会員がメールアドレスを入力して登録すると、確認メールの案内が出る", "step": 2, "state": "登録ボタンを押した後 (確認メールの案内)", "file": "/abs/evidence-12/screens/02-screen.png", "width": 1280 }
@@ -52,6 +53,7 @@ PR を読む人が、画面が実際にどう変わったかと、API が実際�
 | --- | --- |
 | `issue` | issue 番号。手動で用意したときは `0` |
 | `captured_mode` | 撮った時点の実装者の起動モード (`implement` / `fix`)。dev-impl の親が「最後に done になった報告の証跡か」を照合する |
+| `head` | 証跡を撮った時点の作業ツリーの HEAD (`git rev-parse HEAD` の 40 桁)。撮った後にコミットや rebase をすると値が変わり、`workflow-create-pr` が撮り直しを求める。撮り直したら新しい値に更新する |
 | `screens[].flow` | 機能設計書の `E2E 対象動線:` 行をそのまま写す。動線外の証跡では、何をしたときの画面かを書く |
 | `screens[].step` / `state` / `file` / `width` | `screens.ndjson` の 1 行をそのまま写す。動線外の証跡では `step` を 1 から順に振り、`width` は撮った幅 (省略時はメインディスプレイの幅) にする。`state` は画面に何が出ているかを利用者の言葉で書く |
 | `videos[].flow` / `state` / `file` | 動画で見せる流れの名前と、画面に何が起きるか。`file` は webm の絶対パス |

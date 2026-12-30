@@ -31,7 +31,7 @@
 #   14 merge できない・MERGED にならない (NOT_MERGED)。branch protection・権限・マージキューなどを疑う
 #   15 merge は済んだが、その後の処理に失敗したものがある (MERGED_INCOMPLETE)。再実行で続きから行う
 #   16 PR の HEAD が手元の HEAD にならない (HEAD_MISMATCH)。何も変えていない
-#   17 PR の本文に動作確認の証跡が無い (NO_EVIDENCE)。「動作確認」節が無いか、証跡マニフェスト未指定で作った。何も変えていない
+#   17 PR の本文に動作確認の証跡が無い (NO_EVIDENCE)。「動作確認」節が無いか、証跡マニフェスト未指定か理由の無い証跡なしで作った。何も変えていない
 #
 # テストでは MERGE_PR_NO_SLEEP=1 で待ちを飛ばし、MERGE_PR_CLOCK_FILE の時計を進める。
 # POSIX の sh で書く (macOS の sh と Ubuntu の dash で動かすため。bash だけの書き方を使わない)。
@@ -137,7 +137,7 @@ fi
 # 動作確認の証跡を載せずに merge しない (workflow-create-pr に証跡マニフェストを渡し忘れた PR を止める)
 if [ "$ALREADY_MERGED" = 0 ]; then
   run_gh pr view "$PR" --repo "$REPO" --json body -q .body >"$TMP/body.txt" || die 1 "PR #$PR の本文を取れない"
-  if ! grep -q '^## 動作確認' "$TMP/body.txt" || grep -q '証跡マニフェスト未指定' "$TMP/body.txt"; then
+  if ! grep -q '^## 動作確認' "$TMP/body.txt" || grep -q '証跡マニフェスト未指定' "$TMP/body.txt" || grep -q '該当なし (証跡なし)' "$TMP/body.txt"; then
     echo "NO_EVIDENCE: PR #$PR の本文に動作確認の証跡が無い"
     exit 17
   fi
