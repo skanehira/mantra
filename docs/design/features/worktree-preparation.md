@@ -23,7 +23,7 @@
 - 作成中と失敗のあいだに送った指示は預け、作成が終わるまで AI に届けない。作成が終わったら書いた順に 1 通にまとめて届ける
 - 作成中は、その会話を完了にする操作と取り下げる操作と削除する操作を断る
 - 作成に失敗しても会話と預けた指示は残し、「worktree を作り直す」で作り直せる
-- AI が作る会話と設計から実装への引き渡しの worktree は、今までどおり作成が終わってから会話を始める
+- AI が作る会話と設計から実装への引き渡しと定期タスクの配達の worktree は、今までどおり作成が終わってから会話を始める
 
 ## 部品と設計手法
 
@@ -57,7 +57,7 @@
 - 会話の作成、モーダル、指示の預かりと配達、空の会話の案内は `features/conversation.md` に従い、本書は worktree を裏で作る分の規則を足す
 - 預けた指示の配達は `features/conversation.md`「指示を届ける規則」と同じ規則を使い、作成が終わったときに自動で届ける
 - 画面のサーバーとランナーの分担、配信の `changed` は `features/runtime.md`「書くプロセスの分担」「配信」に従う。worktree を作るのは画面のサーバーである (`features/worktree-terminal.md`「この機能の前提」)
-- AI が作る会話と設計から実装への引き渡しの worktree は、今までどおり同期で作り、会話を始める (`features/conversation-creation.md`「作成と配達の順」、`features/design-implementation.md`「作成と配達の順」)
+- AI が作る会話と設計から実装への引き渡しの worktree は、今までどおり同期で作り、会話を始める (`features/conversation-creation.md`「作成と配達の順」、`features/design-implementation.md`「作成と配達の順」)。定期タスクの配達で新しい会話を作るときの worktree も同じく同期で作る (`features/scheduled-tasks.md`「新しい会話の作成と最初の指示の配達」)
 - エラーの形とコードは `DESIGN.md`「横断規約 > エラー応答」に従う
 - スケッチは `pc-conv--worktree-preparing`、`pc-conv--worktree-preparing-queued`、`pc-conv--worktree-failed`、`pc-home--worktree-preparing`、`pc-home--worktree-failed`、`phone-chat--worktree-preparing`、`phone-chat--worktree-failed` である
 
@@ -68,7 +68,7 @@
 3. 画面のサーバーは、ランナーに会話を作らせる。会話の `cwd` は予約した worktree のパス、`worktree_id` は予約した worktree の id、題名は「新しい会話」とする。ランナーは、この会話を作るときは作業場所の共有排他とディレクトリの存在の確認 (`withValidWorkspace`) を通さない。排他は画面のサーバーが持っている。ランナーは会話の行と `worktree_preparations` の行 (状態 `preparing`、段階 `starting`、始めた時刻、`finishedAt` と `notice` は空) を同じ取引で保存し、会話の id を返す。`worktree_preparations.worktree_id` の一意の索引に当たる行がすでにあれば、新しく作らず、その行の会話の id を返す。このとき AI は動かさない。応答が届かないときは、同じ `worktree_id` で 1 回だけ送り直す。送り直しても応答が届かないときは、共有 DB の `worktree_preparations` を `worktree_id` で読み、行があればその会話を作成済みとして扱い、その id を返す。行が無ければ、共有排他を外し、予約の `worktrees` の行の `removed_at` に時刻を入れて取り下げ、エラーを返す
 4. 画面のサーバーは 201 で会話を返す。応答の会話の `worktree` は予約した名前とブランチを持ち、`notice` は `null` である。画面はモーダルを閉じ、会話の画面を開く。画面のサーバーは `inbox` の `changed` (`project_ids` 付き) と、会話の `changed` (`workspace`) を配る。一覧・ツリー・ボードは `inbox` の `changed` で会話が並んだことを知り、その会話を開いている画面は `conversation:<id>` の `changed` で読み直す
 5. 画面のサーバーは、応答を返したあとに裏で worktree を作る。`worktree_preparations` の段階を `fetching` (ブランチを新しく作るときだけ)、`creating`、`verifying` の順に進め、進めるたびに `changed` (`workspace`) と `inbox` の `changed` (`project_ids` 付き) を配る
-   - `fetching`: `git fetch origin <既定ブランチ>` を行い、取得できたら `origin/<既定ブランチ>` を起点にする。取得は 5 秒で打ち切り、失敗するか 5 秒を超えたら手元の既定ブランチを起点にして、注意の文「GitHub から取得できなかったので、手元の既定ブランチから作りました」を残す。既存のブランチで作るときは `fetching` を飛ばす
+   - `fetching`: `git fetch origin <既定ブランチ>` を行い、取得できたら `origin/<既定ブランチ>` を起点にする。取得は 5 秒で打ち切り、失敗するか 5 秒を超えたら手元の既定ブランチを起点にして、注意の文「GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました」を残す。既存のブランチで作るときは `fetching` を飛ばす
    - `creating`: `git worktree add` を行い、リポジトリのフック (post-checkout など) もここで動く
    - `verifying`: 作った worktree が予約のパスとブランチにあり、HEAD が起点のコミットと同じであることを確かめる
 6. 作成が終わったら、画面のサーバーは `worktree_preparations` の状態を `ready`、段階を空、終わった時刻と注意の文を書き、共有排他を外し、`changed` (`workspace`) と `inbox` の `changed` (`project_ids` 付き) を配る。続けて、預けた指示があればランナーに届けさせる。ランナーは会話ごとの直列処理の中で、会話が終了していないこと、終了の予約が無いこと、準備の行が `ready` のままであることを確かめ、満たさなければ配達せず 409 を返す。満たせば預けた指示を書いた順に 1 通にまとめて届き、AI を始める。終了した会話では預けた指示を残す (続きを送ったときに既存の規則で届く)。預けた指示が無ければ、会話は指示待ちのままになる
@@ -146,7 +146,8 @@
 - 失敗したときは、次の 2 行を出す
   - 失敗の文 (待ちの色、`role="alert"`): 「worktree を作成できませんでした: <理由>」。理由は git の出力の最初のエラー行を 1 行で出す。長い文は折り返す
   - メニューの行: 「worktree を作り直す」。Enter (スマホはタップ) で作り直しの要求を送る
-- 状態が `ready` で `notice` があるときは、会話の記録が 1 件も無いあいだ、本文の末尾に注意の行を出す。預けた指示が届くか、最初の指示を送ると消える
+- 状態が `ready` で `notice` があるときは、会話の記録が 1 件も無いあいだ、本文の末尾に注意の行を出す。預けた指示が届くか、最初の指示を送ると消える。定期タスクの配達で始めた会話では、記録があっても、会話を完了・取り下げ・削除するまで本文の末尾に出す (`features/scheduled-tasks.md`「配達先」)
+- 定期タスクの配達で取得に失敗したときは、ランナーが会話と同じ取引で状態 `ready`、段階は空、`notice` に注意の文、`startedAt` と `finishedAt` に配達の時刻を入れた行を保存する (`features/scheduled-tasks.md`「配達先」)
 - 一覧のカードの状況の欄は、状態が `preparing` のとき「worktree を作成中」、`failed` のとき「worktree を作成できませんでした」とする。失敗の理由はカードの `statusDetail` に 120 字で切って入れ、カードの説明 (`title`) と読み上げの名前に使う。カードのカラムと記号は空の会話と同じ (要対応の指示待ち) にする。手動でステータスを設定した会話では、そのステータスのカラムと記号を優先する
 
 ### 失敗したときの作り直し
@@ -238,9 +239,9 @@
 | 会話の作成で、worktree を作成中のときは作業場所の共有排他とディレクトリの確認を通さず、会話の行と worktree_preparations の行を同じ取引で保存する。同じ worktree_id の依頼が再送されたら既存の会話を返す | 共有のスキーマ、ユースケース、インフラ | `src/shared/ipc.ts`、`src/runner/modules/conversation/usecase/start.ts`、`src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/runner/modules/conversation/adapter/ipc-routes.ts` | 足す |
 | 準備中と失敗のあいだは、指示とストックの指示を預け、本文も画像もストックも無い送信と届く前の指示を送る操作とストックの質問の送信を断る。配達の前に会話が終了していないことと準備が `ready` のままであることを確かめる | ユースケース | `src/runner/modules/conversation/usecase/send.ts`、`src/runner/modules/conversation/usecase/deliver-queue.ts`、`src/runner/modules/stock/usecase/send-stock.ts` | 足す |
 | 作成の実行の組み立て、起動時の準備中の行の失敗への付け替え、終了時の停止、`workspace` の配信 | 組み立て | `src/server/app.ts`、`src/server/runtime.ts`、`src/server/main.ts`、`src/server/dev.ts`、`src/server/ws-hub.ts` | 足す |
-| 画面の会話の本文に、作成中の進み具合と経過、失敗の文、注意の行を出し、作成中と失敗のあいだはスキルとファイルの候補を読み込まない | UI | `src/front/lib/conversation/work-monitor.tsx`、`src/front/lib/conversation/session.ts`、`src/front/lib/conversation/completion.ts` | 足す |
+| 画面の会話の本文に、作成中の進み具合と経過、失敗の文、注意の行を出し (定期タスクの配達で始めた会話でも出す)、作成中と失敗のあいだはスキルとファイルの候補を読み込まない | UI | `src/front/lib/conversation/work-monitor.tsx`、`src/front/lib/conversation/session.ts`、`src/front/lib/conversation/completion.ts` | 足す |
 | 作り直しの操作と API の呼び出し | UI | `src/front/lib/conversation/actions.ts`、`src/front/lib/conversation/api.ts`、`src/front/lib/conversation/types.ts` | 足す |
-| スマホの会話の画面に、作成中の進み具合、失敗の文、作り直しの行を出し、作成中は「今すぐ送る」を出さない | UI | `src/front/phone/screens/ConversationScreen.tsx` | 足す |
+| スマホの会話の画面に、作成中の進み具合、失敗の文、作り直しの行、取得の注意の行を出し (定期タスクの配達で始めた会話でも出す)、作成中は「今すぐ送る」を出さない | UI | `src/front/phone/screens/ConversationScreen.tsx` | 足す |
 | UI スケッチの作成中と失敗の画面 (PC とスマホ) と一覧のカード | 文書 | `docs/design/UI_SKETCH.html` | 足す |
 | 準備中の会話のユースケースと結合のテスト、性能の計測、TLA+ のモデル | テスト、文書 | `src/server/modules/workspace/usecase/worktree-preparation.test.ts`、`src/server/modules/conversation/adapter/worktree-preparation.integration.test.ts`、`src/server/modules/conversation/adapter/worktree-preparation-performance.integration.test.ts`、`docs/design/verification/worktree-preparation/WorktreePreparation.tla`、`docs/design/verification/worktree-preparation/README.md` | 作る |
 | 既存の会話の開始と画面のテストと E2E の遅いフック | テスト | `src/server/modules/conversation/adapter/workspace.test.ts`、`src/server/modules/conversation/adapter/http.test.ts`、`src/server/modules/conversation/adapter/lifecycle-worktree.test.ts`、`src/server/modules/workspace/adapter/worktree-routes.test.ts`、`src/front/components/conversation/ConversationStart.test.tsx`、`src/front/phone/screens/CreateScreens.test.tsx`、`src/front/pages/conversation/ConversationPage.test.tsx`、`src/front/phone/screens/ConversationScreen.test.tsx`、`e2e/conversation.spec.ts`、`e2e/conversation-agent.spec.ts` | 足す |
@@ -254,9 +255,9 @@
 3. エラー時に利用者へ見えるもの: 予約に失敗したときは会話を作らず、モーダルと作成画面に理由を出す。裏の作成に失敗したときは会話を残し、失敗の文と作り直しの行を会話に出し、一覧のカードにも失敗を出す。通知は出さない (一覧の要対応に残るため)。照合できない worktree を残したときは、失敗の理由に場所を添える。預けた指示は残す。ランナーにつながらず預けた指示を届けられないときは `ready` のまま残し、画面から送れる
 4. 並行操作・二重実行: 会話ごとに作成は 1 つだけ行う。作り直しは状態を条件にした更新で 1 つだけ通す。作成中に送った指示は預け、作成が終わったときの配達と会話ごとの直列処理で順に扱う。作成中の完了にする・取り下げる、削除、作り直し、届く前の指示を送る、ファイルとターミナル、スレッドの分岐は断る。共有排他を取得できないときは作成を始めない。会話の作成の応答が届かないときは同じ `worktree_id` で 1 回だけ送り直し、`worktree_id` の一意の索引で会話と準備の行が 2 つにならないようにする。プロジェクトの解除では、そのプロジェクトの作成中のものを止める
 5. 再表示時の整合: 作成中の段階、失敗の理由、注意の文は `worktree_preparations` と `conversations` から読み直す。一覧・ツリー・ボードは `inbox` の `changed` (`project_ids` 付き) で、会話を開いている画面は `conversation:<id>` の `changed` (`workspace`) で読み直す。配信が途切れた端末も開き直すと最新になる。画面のサーバーの再起動で準備中だった行は失敗に変わる
-6. 表示の寿命: 作成中の行は状態が `ready` か `failed` になると消える。失敗の文と作り直しの行は、作り直しを始めるか会話を終了するか削除するまで残る。注意の行は会話の記録が 1 件も無いあいだだけ出る。カードの状況の欄は準備の状態に従う。メッセージ行の寿命は `features/notices.md` に従う
+6. 表示の寿命: 作成中の行は状態が `ready` か `failed` になると消える。失敗の文と作り直しの行は、作り直しを始めるか会話を終了するか削除するまで残る。注意の行は会話の記録が 1 件も無いあいだだけ出る (定期タスクの配達で始めた会話では、会話を完了・取り下げ・削除するまで出す)。カードの状況の欄は準備の状態に従う。メッセージ行の寿命は `features/notices.md` に従う
 7. 送る前のデータ: 作成中も書きかけの入力は会話ごとに 1 つサーバーに残る。送った指示と画像は預ける。作成に失敗しても預けた指示と画像は残る。作成中の会話は完了にも取り下げにもできず、削除もできないので、作成の途中で預けた指示が消えることは無い
-8. 状態の移り変わり: `worktree_preparations` の状態は `preparing` から `ready` か `failed` へ、`failed` から `preparing` へ (作り直し) 移る。`ready` と `failed` からは、`failed` から `preparing` への作り直しを除き移らない。会話を終了すると行を消し、削除すると外部キーで消える。作り直しは、終了していない会話で行があり状態が `failed` のときだけ受け付ける
+8. 状態の移り変わり: `worktree_preparations` の状態は `preparing` から `ready` か `failed` へ、`failed` から `preparing` へ (作り直し) 移る。`ready` と `failed` からは、`failed` から `preparing` への作り直しを除き移らない。定期タスクの配達で取得に失敗したときは、会話の作成と同じ取引で状態 `ready` の行を足す (作り直しの対象にしない)。会話を終了すると行を消し、削除すると外部キーで消える。作り直しは、終了していない会話で行があり状態が `failed` のときだけ受け付ける
 9. 自動で進むこと: 作成は会話を始めたときと作り直しを頼んだときだけ始まる。再起動で準備中だったものを自動で再開しない (失敗にする)。作成が終わったときに預けた指示を届けるのは 1 回だけである。開発者が何もしなくても、預けた指示があると AI が始まる。予約のあとランナーを呼ぶ前に画面のサーバーが落ちたときは、会話も準備の行も無い `worktrees` の予約の行だけが残る。一覧には出ず、次の自動の名前はその名前を避ける。起動時の片付けはしない (既知の残骸)
 10. 端末と画面をまたぐこと: 状態はサーバーに 1 つだけ持ち、PC とスマホで同じに見える。作成中に別の端末で開いても、作成中の表示と預けた指示が同じに見える。作成が終わると、どの端末でも預けた指示が届いた表示になる。画面を開いていない間も、作成と配達は続く
 11. 並びと数え方: 会話は worktree を作る前から一覧と統計で通常の会話として 1 件に数える。作成中と失敗の会話は、手動でステータスを設定していなければ要対応の指示待ちに置き、状況の欄を作成中か失敗にする。手動でステータスを設定していれば、そのカラムと記号を優先する。経過は始めた時刻から数える。預けた指示は書いた順で、配達は 1 通にまとめる

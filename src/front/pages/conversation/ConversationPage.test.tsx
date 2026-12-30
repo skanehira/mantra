@@ -7851,7 +7851,7 @@ describe("worktree の準備の表示", () => {
     expect(retryWorktree).toHaveBeenCalledWith("c1");
   });
   it("既定ブランチを取得できなかった会話では、記録が無いあいだ本文の末尾に注意の行を出し、最初の指示が届くと消す", async () => {
-    const notice = "GitHub から取得できなかったので、手元の既定ブランチから作りました";
+    const notice = "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました";
     const api = fakeApi({
       get: async () => ({
         ...structuredClone(snapshot),
@@ -7874,6 +7874,55 @@ describe("worktree の準備の表示", () => {
         payload: { text: "最初の指示", images: [], origin: "developer" },
       } as Event);
     });
+    await flush();
+    expect(main().state.doc.toString()).not.toContain(notice);
+  });
+  it("定期タスクの配達で始めた会話では、記録があっても本文の末尾に注意の行を出し、会話を終了すると消す", async () => {
+    const notice = "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました";
+    const scheduleEvent = {
+      seq: 1,
+      createdAt: 1,
+      type: "user_message",
+      payload: { text: "定期タスクの指示", images: [], origin: "schedule" },
+    } as Event;
+    const api = fakeApi({
+      get: async () => ({
+        ...structuredClone(snapshot),
+        worktreePreparation: preparation({
+          state: "ready",
+          phase: null,
+          finishedAt: 2000,
+          notice,
+        }),
+      }),
+    });
+    const { session, unmount } = await mount(api, [scheduleEvent]);
+    await flush();
+    expect(main().state.doc.toString()).toContain(notice);
+    await act(async () => {
+      session.receiveEvent({
+        seq: 2,
+        createdAt: 2,
+        type: "user_message",
+        payload: { text: "続きの指示", images: [], origin: "developer" },
+      } as Event);
+    });
+    await flush();
+    expect(main().state.doc.toString()).toContain(notice);
+    unmount();
+    const endedApi = fakeApi({
+      get: async () => ({
+        ...structuredClone(snapshot),
+        conversation: { ...snapshot.conversation, ended: true },
+        worktreePreparation: preparation({
+          state: "ready",
+          phase: null,
+          finishedAt: 2000,
+          notice,
+        }),
+      }),
+    });
+    await mount(endedApi, [scheduleEvent]);
     await flush();
     expect(main().state.doc.toString()).not.toContain(notice);
   });

@@ -47,6 +47,14 @@ const expectedColumns: Record<string, string[]> = {
     "prompt",
   ],
   scheduled_task_involvements: ["task_id", "conversation_id"],
+  scheduled_task_worktree_reservations: [
+    "task_id",
+    "project_id",
+    "worktree_id",
+    "creation",
+    "notice",
+    "created_at",
+  ],
   image_blobs: ["hash", "media_type", "bytes", "data"],
   conversation_images: ["conversation_id", "image_id", "blob_hash", "created_at"],
   ime_learning: ["name", "content"],
@@ -490,6 +498,12 @@ const expectedIndexes: {
   { table: "worktrees", columns: ["project_id", "path"], unique: false, partial: false },
   {
     table: "worktree_preparations",
+    columns: ["worktree_id"],
+    unique: true,
+    partial: false,
+  },
+  {
+    table: "scheduled_task_worktree_reservations",
     columns: ["worktree_id"],
     unique: true,
     partial: false,

@@ -83,7 +83,7 @@ it.each([
   {
     keys: ["Enter"],
     body: true,
-    notice: "GitHub から取得できなかったので、手元の既定ブランチから作りました",
+    notice: "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました",
   },
   { keys: ["l", "Enter"], body: false, notice: null },
 ])(
@@ -276,10 +276,10 @@ it("始める応答を待つあいだは、ボタンをもう一度クリック�
 it.each([
   { notice: null, messages: ["worktree chat-20261206-1530 を作り始め、その中で会話を始めました"] },
   {
-    notice: "GitHub から取得できなかったので、手元の既定ブランチから作りました",
+    notice: "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました",
     messages: [
       "worktree chat-20261206-1530 を作り始め、その中で会話を始めました",
-      "GitHub から取得できなかったので、手元の既定ブランチから作りました",
+      "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました",
     ],
   },
 ])(

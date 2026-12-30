@@ -1920,7 +1920,7 @@ describe("worktree API", () => {
         ...row("notice", { unpushedCount: existing ? 1 : 0 }),
         notice:
           !existing && !fetchWorks
-            ? "GitHub から取得できなかったので、手元の既定ブランチから作りました"
+            ? "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました"
             : null,
       });
       expect(fake.head(created.path)).toBe(
@@ -1947,7 +1947,7 @@ describe("worktree API", () => {
       head: mode === "remote" ? remoteHead : localHead,
       notice:
         mode === "fallback"
-          ? "GitHub から取得できなかったので、手元の既定ブランチから作りました"
+          ? "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました"
           : null,
       branch: "from-default",
     });

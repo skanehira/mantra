@@ -491,6 +491,13 @@
       "when": 1798150000000,
       "tag": "0069_conversation_done_work",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "6",
+      "when": 1798151000000,
+      "tag": "0070_scheduled_task_worktree_reservations",
+      "breakpoints": true
     }
   ]
 }

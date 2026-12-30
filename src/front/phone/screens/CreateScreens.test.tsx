@@ -98,7 +98,7 @@ it("既定ブランチを取得できずに手元から worktree を作って会
   const { services } = appServices("/projects/p1", {
     startConversation: vi.fn(async () => ({
       conversation: snapshot({ id: "c7" }).conversation,
-      notice: "GitHub から取得できなかったので、手元の既定ブランチから作りました",
+      notice: "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました",
     })),
   });
   await openStart(services);
@@ -108,7 +108,7 @@ it("既定ブランチを取得できずに手元から worktree を作って会
   });
 
   expect(screen.getByRole("alert").textContent).toBe(
-    "GitHub から取得できなかったので、手元の既定ブランチから作りました",
+    "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました",
   );
 });
 
@@ -151,9 +151,9 @@ it.each([
     label: "新しい worktree (注意の文あり)",
     workspace: "new_worktree",
     worktree: { id: "w1", name: "try-cache", branch: "try-cache" },
-    notice: "GitHub から取得できなかったので、手元の既定ブランチから作りました",
+    notice: "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました",
     message:
-      "worktree try-cache を作り始め、その中で会話を始めました。GitHub から取得できなかったので、手元の既定ブランチから作りました",
+      "worktree try-cache を作り始め、その中で会話を始めました。GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました",
   },
 ])(
   "$label で始める応答を待つあいだに戻ると、届いても会話の画面へ移らず、メッセージに「$message」を出す",

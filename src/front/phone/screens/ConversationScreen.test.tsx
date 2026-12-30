@@ -8422,7 +8422,7 @@ describe("worktree の準備の表示", () => {
     ).toBeNull();
   });
   it("既定ブランチを取得できなかった会話では、記録が無いあいだ本文の末尾に注意の行を出し、最初の指示が届くと消す", async () => {
-    const notice = "GitHub から取得できなかったので、手元の既定ブランチから作りました";
+    const notice = "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました";
     const fixture = conversationFixture(
       {
         ...snapshot(),
@@ -8438,6 +8438,44 @@ describe("worktree の準備の表示", () => {
     await open(fixture);
     expect(screen.getByText(notice)).toBeTruthy();
     await act(async () => fixture.stores.get("c1")!.receiveEvent(userMessage(1, "最初の指示")));
+    expect(screen.queryByText(notice)).toBeNull();
+  });
+  it("定期タスクの配達で始めた会話では、記録があっても本文の末尾に注意の行を出し、会話を終了すると消す", async () => {
+    const notice = "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました";
+    const scheduleEvent = {
+      type: "user_message",
+      payload: { text: "定期タスクの指示", images: [], origin: "schedule" },
+      seq: 1,
+      createdAt: 1000,
+    } as Event;
+    const shown = conversationFixture(
+      {
+        ...snapshot(),
+        worktreePreparation: preparation({
+          state: "ready",
+          phase: null,
+          finishedAt: 200_000,
+          notice,
+        }),
+      },
+      [scheduleEvent],
+    );
+    await open(shown);
+    expect(screen.getByText(notice)).toBeTruthy();
+    cleanup();
+    const ended = conversationFixture(
+      {
+        ...snapshot({ ended: true }),
+        worktreePreparation: preparation({
+          state: "ready",
+          phase: null,
+          finishedAt: 200_000,
+          notice,
+        }),
+      },
+      [scheduleEvent],
+    );
+    await open(ended);
     expect(screen.queryByText(notice)).toBeNull();
   });
 });

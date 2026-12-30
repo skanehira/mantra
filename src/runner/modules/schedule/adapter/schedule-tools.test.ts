@@ -131,6 +131,19 @@ function fixture(options: { models?: AgentPort["models"] } = {}) {
       timeZone: TZ,
       changed: () => {},
       log: () => {},
+      worktree: {
+        git: {} as never,
+        activity: {} as never,
+        now: () => clock.now(),
+        id: () => "worktree",
+        fetchDeadline: () => AbortSignal.timeout(5_000),
+        directoryIdentity: () => null,
+        reserveDirectory: async () => null,
+        withDirectory: async () => null,
+        removeEmptyDirectory: async () => {},
+        checkoutIdentity: () => null,
+        log: () => {},
+      },
     });
   })();
   registerScheduleTools(registry, {

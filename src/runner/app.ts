@@ -483,6 +483,12 @@ export async function startRunnerApp(options: {
         }),
     });
     const implementationStore = createImplementationStore(database.sqlite);
+    const git = options.git?.() ?? createRunnerGitPorts();
+    const restoringActivity = createWorktreeActivity(database.directories.state);
+    const fetchDeadline = () => AbortSignal.timeout(5_000);
+    const worktreeGit = git.implementation ?? createImplementationGit(createGitCli());
+    const scheduleLog = (message: string, error?: unknown) =>
+      log({ level: "warn", component: "runner.schedule", message, error });
     const schedule = createScheduleService({
       runtime,
       repo: createScheduleRepository(database.sqlite, {
@@ -494,7 +500,20 @@ export async function startRunnerApp(options: {
       id: ulid,
       timeZone: options.timeZone ?? systemTimeZone(),
       changed: () => changes.publish({ kind: "schedule" }),
-      log: (message, error) => log({ level: "warn", component: "runner.schedule", message, error }),
+      log: scheduleLog,
+      worktree: {
+        git: worktreeGit,
+        activity: restoringActivity,
+        now: () => clock.now(),
+        id: ulid,
+        fetchDeadline,
+        directoryIdentity: physicalDirectory,
+        reserveDirectory: reserveWorktreeDirectory,
+        withDirectory: withWorktreeDirectory,
+        removeEmptyDirectory: removeEmptyOwnedWorktreeDirectory,
+        checkoutIdentity,
+        log: scheduleLog,
+      },
     });
     runtime.runOptions.registerHarness(harness);
     runtime.runOptions.registerInstructions(questionGuidance);
@@ -569,7 +588,6 @@ export async function startRunnerApp(options: {
           ...(signal.reason === "api_error" && signal.detail ? { error: signal.detail } : {}),
         });
     });
-    const git = options.git?.() ?? createRunnerGitPorts();
     const improvementGit =
       git.improvement ??
       createImprovementGit({
@@ -729,8 +747,6 @@ export async function startRunnerApp(options: {
       appRepository,
       sleep,
     });
-    const restoringActivity = createWorktreeActivity(database.directories.state);
-    const fetchDeadline = () => AbortSignal.timeout(5_000);
     runtime.registerWorktreeRestorer((id) =>
       restoreWorktree(id, {
         store,
@@ -902,7 +918,7 @@ export async function startRunnerApp(options: {
           error,
         }),
     });
-    const implementationGit = git.implementation ?? createImplementationGit(createGitCli());
+    const implementationGit = worktreeGit;
     const worktreeDeps = {
       runtime,
       git: implementationGit,

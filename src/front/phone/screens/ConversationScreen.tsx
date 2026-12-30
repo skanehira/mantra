@@ -3090,8 +3090,14 @@ function ConversationView({
     preparation && preparation.state !== "ready"
       ? worktreePreparationCardStatus(preparation.state)
       : null;
+  const firstEvent = store.events[0];
+  const scheduleStarted =
+    firstEvent?.type === "user_message" && firstEvent.payload.origin === "schedule";
   const preparationNotice =
-    preparation?.state === "ready" && preparation.notice && store.events.length === 0
+    !data.conversation.ended &&
+    preparation?.state === "ready" &&
+    preparation.notice &&
+    (store.events.length === 0 || scheduleStarted)
       ? preparation.notice
       : null;
   const working = store.working();

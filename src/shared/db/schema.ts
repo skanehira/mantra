@@ -1074,4 +1074,28 @@ export const scheduledTaskInvolvements = sqliteTable(
   ],
 );
 
+export const scheduledTaskWorktreeReservations = sqliteTable(
+  "scheduled_task_worktree_reservations",
+  {
+    taskId: text("task_id")
+      .primaryKey()
+      .references(() => scheduledTasks.id, { onDelete: "cascade" }),
+    projectId: text("project_id").notNull(),
+    worktreeId: text("worktree_id").notNull(),
+    creation: text("creation", { mode: "json" })
+      .$type<{
+        directory: string;
+        startCommit: string;
+        lockReason?: string;
+        checkout?: string;
+      }>()
+      .notNull(),
+    notice: text("notice"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("scheduled_task_worktree_reservations_worktree_id_unique").on(table.worktreeId),
+  ],
+);
+
 export type ImprovementSkipReasonRow = ImprovementSkipReason;

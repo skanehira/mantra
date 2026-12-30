@@ -1848,11 +1848,14 @@ export class ConversationSession {
         main: true,
       });
     }
+    const firstEvent = this.events[0];
+    const scheduleStarted =
+      firstEvent?.type === "user_message" && firstEvent.payload.origin === "schedule";
     const preparationNotice: LineInfo[] =
       !data.conversation.ended &&
       preparation?.state === "ready" &&
       preparation.notice &&
-      this.events.length === 0
+      (this.events.length === 0 || scheduleStarted)
         ? [{ kind: "note", text: preparation.notice, tone: "muted" }]
         : [];
     this.setTail("queue", [...preparationPrefix, ...queued, ...preparationNotice]);

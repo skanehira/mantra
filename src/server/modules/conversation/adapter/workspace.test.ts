@@ -257,7 +257,7 @@ it("既定ブランチを取得できなかったときは応答の notice を�
   const prepared = await f.waitReady(response.body.conversation.id);
   expect(prepared).toMatchObject({
     state: "ready",
-    notice: "GitHub から取得できなかったので、手元の既定ブランチから作りました",
+    notice: "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました",
   });
   const snapshot = await f.request<{
     worktreePreparation: { state: string; notice: string | null };
@@ -265,7 +265,7 @@ it("既定ブランチを取得できなかったときは応答の notice を�
   expect(snapshot.body.worktreePreparation).toMatchObject({
     state: "ready",
     phase: null,
-    notice: "GitHub から取得できなかったので、手元の既定ブランチから作りました",
+    notice: "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました",
   });
 });
 

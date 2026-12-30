@@ -21,6 +21,9 @@ import {
   type DeliveryStamp,
   type RetentionLimits,
 } from "../domain/retention";
+import type { ReservationCreation } from "../../conversation/usecase/worktree-conversation";
+import type { ConversationWorktree } from "../../conversation/usecase/worktree-conversation";
+import type { ScheduleWorktreeReservation } from "../usecase/deliver-worktree";
 
 type TaskRow = {
   id: string;
@@ -59,6 +62,25 @@ type ProjectRow = {
   id: string;
   name: string;
   path: string;
+  defaultBranch: string;
+  removedAt: number | null;
+};
+
+type ReservationRow = {
+  taskId: string;
+  projectId: string;
+  worktreeId: string;
+  creation: string;
+  notice: string | null;
+  createdAt: number;
+};
+
+type WorktreeRow = {
+  id: string;
+  projectId: string;
+  path: string;
+  branch: string;
+  origin: "user" | "flow";
   removedAt: number | null;
 };
 
@@ -104,7 +126,9 @@ export function createScheduleRepository(
   const projectRow = (id: string | null): ProjectRow | undefined => {
     if (id === null) return undefined;
     return sqlite
-      .prepare("SELECT id, name, path, removed_at AS removedAt FROM projects WHERE id = ?")
+      .prepare(
+        "SELECT id, name, path, default_branch AS defaultBranch, removed_at AS removedAt FROM projects WHERE id = ?",
+      )
       .get(id) as ProjectRow | undefined;
   };
   const projectResolved = (id: string): ResolvedAgent | null => {
@@ -315,6 +339,128 @@ export function createScheduleRepository(
     };
   };
 
+  const reservation = (taskId: string): ScheduleWorktreeReservation | null => {
+    const row = sqlite
+      .prepare(
+        `SELECT task_id AS taskId, project_id AS projectId, worktree_id AS worktreeId,
+                creation, notice, created_at AS createdAt
+         FROM scheduled_task_worktree_reservations WHERE task_id = ?`,
+      )
+      .get(taskId) as ReservationRow | undefined;
+    if (!row) return null;
+    return { ...row, creation: JSON.parse(row.creation) as ReservationCreation };
+  };
+
+  const reserveWorktree = (input: {
+    taskId: string;
+    projectId: string;
+    path: string;
+    branch: string;
+    worktreeId: string;
+    creation: ReservationCreation;
+    notice: string | null;
+    createdAt: number;
+  }): boolean =>
+    sqlite
+      .transaction(() => {
+        if (
+          sqlite
+            .prepare("SELECT 1 FROM scheduled_task_worktree_reservations WHERE task_id = ?")
+            .get(input.taskId)
+        )
+          return false;
+        if (
+          sqlite
+            .prepare(
+              "SELECT 1 FROM worktrees WHERE project_id = ? AND path = ? AND removed_at IS NULL",
+            )
+            .get(input.projectId, input.path)
+        )
+          return false;
+        sqlite
+          .prepare(
+            `INSERT INTO worktrees (id, project_id, path, branch, branch_created, origin, keep_after_conversation)
+             VALUES (?, ?, ?, ?, 1, 'user', 0)`,
+          )
+          .run(input.worktreeId, input.projectId, input.path, input.branch);
+        sqlite
+          .prepare(
+            `INSERT INTO scheduled_task_worktree_reservations
+               (task_id, project_id, worktree_id, creation, notice, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            input.taskId,
+            input.projectId,
+            input.worktreeId,
+            JSON.stringify(input.creation),
+            input.notice,
+            input.createdAt,
+          );
+        return true;
+      })
+      .immediate();
+
+  const updateReservationCreation = (taskId: string, creation: ReservationCreation): void => {
+    sqlite
+      .prepare("UPDATE scheduled_task_worktree_reservations SET creation = ? WHERE task_id = ?")
+      .run(JSON.stringify(creation), taskId);
+  };
+
+  const abandonReservation = (taskId: string, worktreeId: string | null, when: number): void => {
+    sqlite
+      .transaction(() => {
+        sqlite
+          .prepare("DELETE FROM scheduled_task_worktree_reservations WHERE task_id = ?")
+          .run(taskId);
+        if (worktreeId)
+          sqlite
+            .prepare("UPDATE worktrees SET removed_at = ? WHERE id = ? AND removed_at IS NULL")
+            .run(when, worktreeId);
+      })
+      .immediate();
+  };
+
+  const deleteReservation = (taskId: string): void => {
+    sqlite
+      .prepare("DELETE FROM scheduled_task_worktree_reservations WHERE task_id = ?")
+      .run(taskId);
+  };
+
+  const worktrees = (projectId: string): ConversationWorktree[] =>
+    sqlite
+      .prepare(
+        `SELECT id, project_id AS projectId, path, branch, origin, removed_at AS removedAt
+         FROM worktrees WHERE project_id = ? ORDER BY rowid`,
+      )
+      .all(projectId) as WorktreeRow[];
+
+  const worktree = (id: string): ConversationWorktree | null => {
+    const row = sqlite
+      .prepare(
+        `SELECT id, project_id AS projectId, path, branch, origin, removed_at AS removedAt
+         FROM worktrees WHERE id = ?`,
+      )
+      .get(id) as WorktreeRow | undefined;
+    return row ?? null;
+  };
+
+  const insertWorktreePreparation = (input: {
+    conversationId: string;
+    worktreeId: string;
+    startedAt: number;
+    finishedAt: number;
+    notice: string;
+  }): void => {
+    sqlite
+      .prepare(
+        `INSERT INTO worktree_preparations
+           (conversation_id, worktree_id, state, phase, started_at, finished_at, error, notice)
+         VALUES (?, ?, 'ready', NULL, ?, ?, NULL, ?)`,
+      )
+      .run(input.conversationId, input.worktreeId, input.startedAt, input.finishedAt, input.notice);
+  };
+
   return {
     get,
     list,
@@ -418,6 +564,14 @@ export function createScheduleRepository(
     conversation: conversationRow,
     project: projectRow,
     projectResolved,
+    reservation,
+    reserveWorktree,
+    updateReservationCreation,
+    abandonReservation,
+    deleteReservation,
+    worktrees,
+    worktree,
+    insertWorktreePreparation,
     transaction<T>(operation: () => T): T {
       return sqlite.transaction(operation)();
     },

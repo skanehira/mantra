@@ -178,11 +178,11 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` の `inbox_notification_markers:` で始まるキー | 画面のサーバー | 待機中の通知の契機を再起動後も照合する (`features/inbox.md`「通知を出す条件」) |
 | `settings` のキー `inbox_notification_sequence` | 画面のサーバー | 表示通知の最後の発行番号 (`features/inbox.md`「通知の文面」) |
 | `settings` のほかのキー、`projects`、`workspaces` | 画面のサーバー | 開発者の操作 |
-| `worktrees` の行の作成 (`origin = user`) | 画面のサーバー、ランナー | 画面のサーバーは開発者が作った worktree と、一覧で外から見つけた worktree、会話を始めるときに予約した worktree を登録する。ランナーは再作成、CLI の会話の引き継ぎ、設計からの実装の開始、AI が作る新しい会話の開始で登録する |
-| `worktree_preparations` | 画面のサーバー、ランナー | ランナーが会話の作成と同じ取引で行を足す。画面のサーバーが状態・段階・失敗の理由・注意の文を書き、作り直しと起動時の付け替えを行う (`features/worktree-preparation.md`) |
+| `worktrees` の行の作成 (`origin = user`) | 画面のサーバー、ランナー | 画面のサーバーは開発者が作った worktree と、一覧で外から見つけた worktree、会話を始めるときに予約した worktree を登録する。ランナーは再作成、CLI の会話の引き継ぎ、設計からの実装の開始、AI が作る新しい会話の開始、定期タスクの配達での新しい会話の開始で登録する |
+| `worktree_preparations` | 画面のサーバー、ランナー | ランナーが会話の作成と同じ取引で行を足す。定期タスクの配達で取得に失敗したときは、ランナーが会話と同じ取引で状態 `ready`・注意の文の行を足す。画面のサーバーが状態・段階・失敗の理由・注意の文を書き、作り直しと起動時の付け替えを行う (`features/worktree-preparation.md`、`features/scheduled-tasks.md`「配達先」) |
 | `design_completions` | ランナー | 設計の完了、作成予約と実装先を記録する。設計の会話を削除したときは外部キーにより対応も消える |
 | `conversation_creations` | ランナー | AI が新しい会話を作る依頼の予約、作った会話と元の会話の対応を記録する。元の会話を削除したときは外部キーにより対応も消え、作った会話を削除しても記録は残る (`features/conversation-creation.md`) |
-| `scheduled_tasks`、`scheduled_task_deliveries`、`scheduled_task_involvements` | ランナー | 定期タスクの管理の操作と配達と会話の削除による紐付けの解除を 1 つの列で行うのはランナーである。画面のサーバーは読み取り、変更はランナーの口へ渡す (`features/scheduled-tasks.md`) |
+| `scheduled_tasks`、`scheduled_task_deliveries`、`scheduled_task_involvements`、`scheduled_task_worktree_reservations` | ランナー | 定期タスクの管理の操作と配達と会話の削除による紐付けの解除を 1 つの列で行うのはランナーである。新しい会話を作る配達で使う worktree の予約も書く。画面のサーバーは読み取り、変更はランナーの口へ渡す (`features/scheduled-tasks.md`) |
 | `scheduled_tasks.edit_conversation_id` | ランナー | 定期タスクの編集の会話の作成と紐付け、会話を消したときの解除と起動時の修復を書くのはランナーである。画面のサーバーは読み取り、変更はランナーの口へ渡す (`features/scheduled-task-chat.md`) |
 | `worktrees.keep_after_conversation` | ランナー | CLI の会話から引き継ぐ worktree に付け、会話の確定と同時に書く (`features/conversation-resume.md`「CLI の会話を開く」) |
 | `cli_session_imports` | ランナー、画面のサーバー | ランナーが試行と成功の記録を書く。画面のサーバーは、会話の削除と同時に対応行のリンクを外す |
@@ -198,7 +198,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 - `drafts` の `text`、`images`、`updated_at`、`updated_by`、`timeline_anchors`。ランナーは、取り消した指示の復帰では、画面から送られた版と保存済みの版が一致する下書きだけを更新する
 - `conversations` の `cwd` と `worktree_id`。worktree の削除では、画面のサーバーが `cwd` が消した worktree のパスのときだけ書く。消した worktree を作り直したときはランナーが書き、`worktree_id` が空で `cwd` がプロジェクトのディレクトリのときだけ書く (`features/worktree-terminal.md`)
 - `worktrees` の `removed_at`。どちらのプロセスも、`removed_at` が空のときだけ書く (`features/worktree-terminal.md`「書くプロセス」)
-- `worktree_preparations`。ランナーが会話の作成と同じ取引で行を足し、画面のサーバーがその行の状態・段階・失敗の理由・注意の文を書く。作り直しで `failed` から `preparing` に戻すのも画面のサーバーである。ランナーは行を足すだけで、同じ `worktree_id` の行があれば既存の会話を返す (`features/worktree-preparation.md`)
+- `worktree_preparations`。ランナーが会話の作成と同じ取引で行を足し、画面のサーバーがその行の状態・段階・失敗の理由・注意の文を書く。作り直しで `failed` から `preparing` に戻すのも画面のサーバーである。定期タスクの配達で取得に失敗したときは、ランナーが会話と同じ取引で状態 `ready`・注意の文の行を足す (作り直しの対象にしない)。ランナーは行を足すだけで、同じ `worktree_id` の行があれば既存の会話を返す (`features/worktree-preparation.md`、`features/scheduled-tasks.md`「配達先」)
 - `conversations` の `removed_worktree_id`。画面のサーバーは、worktree を消して会話を移すときに、`cwd` が消した worktree のパスのときだけ入れる。ランナーは、作り直した worktree へ会話を戻すときに空にする。スレッドを分岐する前に作り直せなかったときは、元の会話の値をスレッドに写す (`features/worktree-terminal.md`「消した worktree を作り直す」)
 - `conversations` の `stage`、`stage_changed_at`、`stage_manual`。ランナーは AI の知らせと設計の完了と開発者の入力による戻しで書く。画面のサーバーは、開発者が `:status` でステータスを変えたときと、完了・取り下げの操作で書く。完了・取り下げの操作は `stage` と `stage_changed_at` を書き、`stage_manual` を真にする。取り下げのあとに遅れて届いた AI の知らせと設計の完了は受け付けない (`features/conversation-stage.md`「AI が知らせる工程」「開発者がステータスを変える」)
 - `conversation_stage_events` の行の追加。ランナーは工程を求め直して変わったときに足し、画面のサーバーは完了・取り下げの操作で工程を変えたときと、開発者が `:status` でステータスを変えて求めた工程が変わったときに足す。どちらも行を足すだけで、既存の行を書き換えない

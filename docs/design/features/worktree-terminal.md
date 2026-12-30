@@ -54,7 +54,7 @@
 
 ### この機能の前提
 
-- worktree の作成と削除、ターミナルは、画面のサーバーが行う。消した worktree の作り直しと、CLI 履歴の引き継ぎに必要な worktree の作成は、ランナーが行う。いずれも「作る場所と名前」と「消す」の規則に従う (`features/conversation-resume.md`)。会話を始めるときの worktree の作成は裏で行い、作成中の会話の操作は `features/worktree-preparation.md` に従う
+- worktree の作成と削除、ターミナルは、画面のサーバーが行う。消した worktree の作り直しと、CLI 履歴の引き継ぎに必要な worktree の作成、定期タスクの配達で新しい会話を作るときの worktree の作成は、ランナーが行う。いずれも「作る場所と名前」と「消す」の規則に従う (`features/conversation-resume.md`、`features/scheduled-tasks.md`「新しい会話の作成と最初の指示の配達」)。会話を始めるときの worktree の作成は裏で行い、作成中の会話の操作は `features/worktree-preparation.md` に従う
 - 擬似端末は `node-pty`、画面の端末は xterm.js で作る。`node-pty` はビルドの成果物に入れず、`node_modules` から読み込む。導入のあとの実行権限の付与は DESIGN.md「既知の制約」参照
 - 分割ウィンドウ、y / n の確認と、キーの割り当ての変え方は `features/buffer-ui.md` に従う
 - ターミナルの Normal モードは、入力のモードと同じ端末の表示の上で、Vim と同じキーで操作する (`features/buffer-ui.md`「ウィンドウの作り分け」)。キー・カーソル・選択の決まりは `features/buffer-ui.md`「ターミナルの Normal モード」が正本である
@@ -73,12 +73,13 @@
 | 会話を始めるときに名前を省いて作る worktree (`features/conversation.md` の `new_worktree`) | `chat-<YYYYMMDD-HHMM>` (作った時刻)。同じ名前の worktree かブランチがあれば、`-<k>` (k は 2 から、空いている最小の数) を付ける | 名前と同じ | 本書 |
 | 設計から実装へ引き渡すときの worktree (設計の会話が worktree で作業していないときだけ作る) | 上と同じ自動の名前で、既存のブランチは使わない | 名前と同じ | `features/design-implementation.md`「作成と配達の順」 |
 | AI が新しい会話を作るときの worktree | 上と同じ自動の名前で、既存のブランチは使わない | 名前と同じ | `features/conversation-creation.md`「作成と配達の順」 |
+| 定期タスクが新しい会話を作るときの worktree | 上と同じ自動の名前で、既存のブランチは使わない | 名前と同じ | `features/scheduled-tasks.md`「配達先」 |
 
 - 名前を指定して作るとき、名前は 1〜60 字で、英数字と `.`、`_`、`-` だけを使う。先頭は英数字とし、`.lock` で終わる名前と `main` は使えない
 - `mantra` と `sukuna` も使えない。アプリが改善案の反映のときに作る PR 用のブランチ (`mantra/improve-<改善案の id>`。`features/improvements.md`「基準を直す案の反映」) と、既存のブランチ (`sukuna/issue-*` など) があると、同じ名前のブランチを git が作れないためである
 - 設計から実装に移るときは、設計の会話が worktree で作業していればその worktree とブランチを引き継ぎ、新しく作らない。そうでないときは手元の既定ブランチの `base_commit` から作る。AI が新しい会話を作るときは、手元の既定ブランチ (`refs/heads/<既定ブランチ>`) の先端から作る。どちらも `git fetch` と `origin/<既定ブランチ>` は使わず、取得の失敗のメッセージ (`notice`) も出さない
-- 会話を始めるときに worktree を作る (`new_worktree`) 場合は、`git fetch origin <既定ブランチ>` のあと `origin/<既定ブランチ>` から作り、取得に失敗したら手元の既定ブランチから作る
-- 取得に失敗したときの注意の文「GitHub から取得できなかったので、手元の既定ブランチから作りました」は、作成が終わったあとに会話へ出す (`features/worktree-preparation.md`「進み具合と注意」)
+- 会話を始めるときに worktree を作る (`new_worktree`) 場合と、定期タスクが新しい会話を作るときは、`git fetch origin <既定ブランチ>` のあと `origin/<既定ブランチ>` から作り、取得に失敗するか 5 秒を超えたら手元の既定ブランチから作る。定期タスクでは、取得に失敗したときに会話の本文の末尾に注意の行を出し、会話と同じ取引で `worktree_preparations` の行 (状態 `ready`、注意の文) を保存する (`features/scheduled-tasks.md`「配達先」)
+- 取得に失敗したときの注意の文「GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました」は、作成が終わったあとに会話へ出す (`features/worktree-preparation.md`「進み具合と注意」)。定期タスクでは会話の本文の末尾に出す
 - 指定できる既定ブランチは `features/project-settings.md`「設定の項目」に従う
 - 名前を指定して作るとき、同じ名前のブランチがあり、どの worktree でも開かれていなければ、そのブランチで作る。このとき `worktrees.branch_created` を偽にし、ブランチはアプリが作ったものとして扱わない。ブランチを新しく作ったときは真にする。既存のブランチを使うときは fetch を行わず、`notice` は `null` にする
 - 本書の作る処理は、作った後に依存の導入などのコマンドを自分で実行しない。`git worktree add` が実行するリポジトリのフック (post-checkout など) は、そのまま実行される
@@ -240,7 +241,7 @@ worktree が消えた会話に開発者が何かを送ると、ランナーは�
 
 ### 書くプロセス
 
-`worktrees` の行は、画面のサーバーが作る。サーバーは一覧で見つけたアプリの外で作った worktree も `origin = user` で登録する。ランナーは、消した worktree の復元と CLI 履歴の引き継ぎで `origin = user` の行を作る。引き継ぐときの登録と保護は `features/conversation-resume.md`「CLI の会話を開く」に従う。
+`worktrees` の行は、画面のサーバーが作る。サーバーは一覧で見つけたアプリの外で作った worktree も `origin = user` で登録する。ランナーは、消した worktree の復元と CLI 履歴の引き継ぎと定期タスクの配達で新しい会話を作るときに `origin = user` の行を作る。引き継ぐときの登録と保護は `features/conversation-resume.md`「CLI の会話を開く」に従う。
 
 - 消した worktree を作り直すランナーは、`git worktree add` の前に `worktrees` の行を足す。add に失敗したら、その行の `removed_at` に時刻を入れる。一覧が、作っている途中の worktree を、アプリが作っていない worktree として記録しないためである
 - 行を足すときは、一意の制約 `worktrees (project_id, path)` (`removed_at` が空の行だけ。DESIGN.md「データスキーマ」) に頼る。一覧を 2 つの端末から同時に開いても、同じ worktree の行は 1 つになる

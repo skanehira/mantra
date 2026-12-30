@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -17,6 +17,9 @@ import {
   projects,
   scheduledTaskDeliveries,
   scheduledTasks,
+  scheduledTaskWorktreeReservations,
+  worktreePreparations,
+  worktrees,
   workspaces,
 } from "../../../shared/db/schema";
 import {
@@ -31,6 +34,8 @@ import { ScriptedAgent } from "../conversation/adapter/scripted-agent";
 import { RunnerLink } from "../../../server/runner-link";
 import { testEnvironment } from "../../../test/directories";
 import { FakeGit } from "../../../test/fake-git";
+import { fakeImplementationGit } from "../../../test/fake-implementation-git";
+import { worktreeGitDirectory } from "../../../shared/workspace/git-registration";
 import { ManualClock } from "../../../test/manual-clock";
 import { registeredCommands } from "../../../test/registered-commands";
 import { cleanupConsumedConversations } from "../conversation/adapter/cleanup-conversations";
@@ -95,7 +100,7 @@ async function scheduleFixture(
       environment: testEnvironment(home),
       agent,
       appRepository: join(home, "app"),
-      git: () => fake.runnerPorts(),
+      git: () => ({ ...fake.runnerPorts(), implementation: fakeImplementationGit(fake, home) }),
       clock,
       timeZone: TZ,
       ...(retention ? { scheduleRetention: retention } : {}),
@@ -122,6 +127,8 @@ async function scheduleFixture(
   };
   home = createTempHome();
   fake = new FakeGit();
+  fake.init(home, { files: { "README.md": "# shop\n" } });
+  fake.addRemote(home);
   opened = openMigratedDatabase(home);
   clock.time = T0;
   opened.db
@@ -194,6 +201,23 @@ async function scheduleFixture(
   };
   const taskRow = (id: string) =>
     opened.db.select().from(scheduledTasks).where(eq(scheduledTasks.id, id)).get()!;
+  const conversationRow = (id: string) =>
+    opened.db.select().from(conversations).where(eq(conversations.id, id)).get();
+  const worktreeRow = (id: string) =>
+    opened.db.select().from(worktrees).where(eq(worktrees.id, id)).get();
+  const worktreeRows = () => opened.db.select().from(worktrees).all();
+  const reservationRow = (taskId: string) =>
+    opened.db
+      .select()
+      .from(scheduledTaskWorktreeReservations)
+      .where(eq(scheduledTaskWorktreeReservations.taskId, taskId))
+      .get();
+  const preparationRow = (conversationId: string) =>
+    opened.db
+      .select()
+      .from(worktreePreparations)
+      .where(eq(worktreePreparations.conversationId, conversationId))
+      .get();
   const deliveryRows = (id: string) =>
     opened.db
       .select()
@@ -241,6 +265,9 @@ async function scheduleFixture(
     get opened() {
       return opened;
     },
+    get fake() {
+      return fake;
+    },
     get runner() {
       return runner;
     },
@@ -256,6 +283,11 @@ async function scheduleFixture(
     seedConversation,
     createTask,
     taskRow,
+    conversationRow,
+    worktreeRow,
+    worktreeRows,
+    reservationRow,
+    preparationRow,
     deliveryRows,
     release,
     async restart(nextScript?: AgentScript) {
@@ -354,12 +386,25 @@ describe("定期タスクの配達", () => {
       .from(conversations)
       .where(eq(conversations.id, conversationId))
       .get()!;
+    const worktree = f.worktreeRow(conversation.worktreeId!)!;
     expect(conversation).toMatchObject({
       kind: "chat",
       title: "デプロイの確認",
-      cwd: f.home,
+      cwd: worktree.path,
+      worktreeId: worktree.id,
     });
-    expect(conversation.worktreeId).toBeNull();
+    expect(worktree).toMatchObject({
+      projectId: "p",
+      branchCreated: true,
+      origin: "user",
+      keepAfterConversation: false,
+      removedAt: null,
+    });
+    expect(f.fake.worktreePaths(f.home)).toContain(worktree.path);
+    expect(f.fake.branches(f.home)).toContain(worktree.branch);
+    expect(f.reservationRow(task.id)).toBeUndefined();
+    const listed = (await f.fake.worktreePort().list(f.home))._unsafeUnwrap();
+    expect(listed.find((entry) => entry.path === worktree.path)?.locked).toBeNull();
     await f.clock.advance(24 * 60 * 60 * 1000);
     await f.settle();
     const afterSecond = f.taskRow(task.id);
@@ -396,6 +441,356 @@ describe("定期タスクの配達", () => {
       "デプロイの確認 · 2026-12-28 09:00",
     ]);
     expect(f.taskRow(task.id).targetConversationId).toBeNull();
+    const rows = deliveries.map((delivery) => f.conversationRow(delivery.conversationId)!);
+    expect(new Set(rows.map((row) => row.cwd)).size).toBe(2);
+    for (const row of rows) {
+      expect(row.worktreeId).toBeTruthy();
+      expect(f.worktreeRow(row.worktreeId!)?.path).toBe(row.cwd);
+      expect(f.fake.worktreePaths(f.home)).toContain(row.cwd);
+    }
+  });
+});
+
+describe("定期タスクの新しい会話の worktree", () => {
+  const notice = "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました";
+  const relock = (path: string, creation: { lockReason?: string }) => {
+    const admin = worktreeGitDirectory(path)!;
+    writeFileSync(join(admin, "locked"), `${creation.lockReason}\n`);
+    writeFileSync(join(admin, "index"), "");
+  };
+
+  it("新しい会話を作る配達で worktree を作れないときは、会話も記録も残さず、理由を残して次の管理の操作で試し直す", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ target: { kind: "new_once", projectId: "p" } });
+    f.fake.failNext("add", "fatal: worktree を作れませんでした");
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    expect(f.deliveryRows(task.id)).toHaveLength(0);
+    expect(f.db.select().from(conversations).all()).toHaveLength(0);
+    expect(f.taskRow(task.id)).toMatchObject({
+      status: "active",
+      revision: 2,
+      lastError: "fatal: worktree を作れませんでした",
+      nextRunAt: Date.parse("2026-12-27T09:00:00+09:00"),
+    });
+    expect(f.reservationRow(task.id)).toBeUndefined();
+    expect(f.worktreeRows().every((row) => row.removedAt !== null)).toBe(true);
+    expect(f.fake.worktreePaths(f.home)).toEqual([f.home]);
+    expect(f.fake.branches(f.home)).toEqual(["main"]);
+    const edited = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
+      expected_revision: 2,
+      title: "デプロイの確認 2",
+    });
+    expect(edited.status).toBe(200);
+    await f.settle();
+    expect(f.deliveryRows(task.id)).toHaveLength(1);
+    expect(f.taskRow(task.id).lastError).toBeNull();
+    const conversation = f.conversationRow(f.taskRow(task.id).targetConversationId!)!;
+    expect(f.fake.worktreePaths(f.home)).toContain(conversation.cwd);
+  });
+
+  it("照合できない worktree を残したときは理由に場所を添え、次の配達で予約どおりの実体なら同じ worktree で作成を再開する", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ target: { kind: "new_once", projectId: "p" } });
+    let reservedPath = "";
+    f.fake.after("add", (_cwd, path) => {
+      reservedPath = path as string;
+      f.fake.edit(reservedPath, "src/a.ts");
+    });
+    const originalStart = f.runner.runtime.start;
+    f.runner.runtime.start = async () => {
+      throw new Error("AI の実行を開けませんでした。");
+    };
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    const failed = f.taskRow(task.id);
+    expect(failed.lastError).toBe(`AI の実行を開けませんでした。 場所: ${reservedPath}`);
+    expect(failed.status).toBe("active");
+    expect(f.deliveryRows(task.id)).toHaveLength(0);
+    expect(f.db.select().from(conversations).all()).toHaveLength(0);
+    const reservation = f.reservationRow(task.id)!;
+    expect(reservation.projectId).toBe("p");
+    const reservedWorktree = f.worktreeRow(reservation.worktreeId)!;
+    expect(reservedWorktree.removedAt).toBeNull();
+    expect(f.fake.worktreePaths(f.home)).toContain(reservedPath);
+    const listed = (await f.fake.worktreePort().list(f.home))._unsafeUnwrap();
+    expect(listed.find((entry) => entry.path === reservedPath)?.locked).toBeNull();
+    f.runner.runtime.start = originalStart;
+    const edited = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
+      expected_revision: failed.revision,
+      title: "再開する",
+    });
+    expect(edited.status).toBe(200);
+    await f.settle();
+    expect(f.deliveryRows(task.id)).toHaveLength(1);
+    const conversation = f.conversationRow(f.deliveryRows(task.id)[0]!.conversationId)!;
+    expect(conversation).toMatchObject({
+      cwd: reservedPath,
+      worktreeId: reservedWorktree.id,
+      title: "再開する",
+    });
+    expect(f.reservationRow(task.id)).toBeUndefined();
+    expect(f.worktreeRow(reservedWorktree.id)?.removedAt).toBeNull();
+    const afterResume = (await f.fake.worktreePort().list(f.home))._unsafeUnwrap();
+    expect(afterResume.find((entry) => entry.path === reservedPath)?.locked).toBeNull();
+  });
+
+  it("予約と実体が合わないときは配達せず、予約を残して理由に場所を添える", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ target: { kind: "new_once", projectId: "p" } });
+    let mismatchPath = "";
+    f.fake.after("add", (_cwd, path) => {
+      mismatchPath = path as string;
+      f.fake.edit(mismatchPath, "src/a.ts");
+    });
+    const originalStart = f.runner.runtime.start;
+    f.runner.runtime.start = async () => {
+      throw new Error("AI の実行を開けませんでした。");
+    };
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    f.fake.removeWorktree(mismatchPath);
+    mkdirSync(mismatchPath, { recursive: true });
+    f.runner.runtime.start = originalStart;
+    const edited = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
+      expected_revision: f.taskRow(task.id).revision,
+      title: "合わない実体",
+    });
+    expect(edited.status).toBe(200);
+    await f.settle();
+    expect(f.deliveryRows(task.id)).toHaveLength(0);
+    expect(f.taskRow(task.id).lastError).toContain(
+      `予約した worktree の作成先 ${mismatchPath} に別のファイルがあります。`,
+    );
+    expect(f.reservationRow(task.id)).toBeDefined();
+  });
+
+  it("予約どおりの実体もブランチも無いときは予約を取り下げて作り直す", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ target: { kind: "new_once", projectId: "p" } });
+    const oldPath = join(f.home, ".claude", "worktrees", "chat-20260101-0000");
+    f.opened.sqlite
+      .prepare(
+        "INSERT INTO worktrees (id, project_id, path, branch, branch_created, origin, keep_after_conversation) VALUES ('w1','p',?,?,1,'user',0)",
+      )
+      .run(oldPath, "chat-20260101-0000");
+    f.opened.sqlite
+      .prepare(
+        "INSERT INTO scheduled_task_worktree_reservations (task_id, project_id, worktree_id, creation, notice, created_at) VALUES (?, 'p', 'w1', ?, NULL, ?)",
+      )
+      .run(
+        task.id,
+        JSON.stringify({
+          directory: "missing",
+          startCommit: f.fake.branchHead(f.home, "main")!,
+          lockReason: "mantra-schedule-w1",
+        }),
+        T0,
+      );
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    expect(f.deliveryRows(task.id)).toHaveLength(1);
+    const conversation = f.conversationRow(f.deliveryRows(task.id)[0]!.conversationId)!;
+    expect(conversation.worktreeId).not.toBe("w1");
+    expect(f.worktreeRow(conversation.worktreeId!)?.path).toBe(conversation.cwd);
+    expect(f.worktreeRow("w1")?.removedAt).toEqual(expect.any(Number));
+    expect(f.reservationRow(task.id)).toBeUndefined();
+  });
+
+  it("GitHub から既定ブランチを取得できないときは手元の既定ブランチから worktree を作り、会話の注意の行の準備を残す", async () => {
+    const f = await scheduleFixture();
+    f.fake.removeOrigin(f.home);
+    const task = await f.createTask({ target: { kind: "new_once", projectId: "p" } });
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    const conversationId = f.taskRow(task.id).targetConversationId!;
+    const conversation = f.conversationRow(conversationId)!;
+    const worktree = f.worktreeRow(conversation.worktreeId!)!;
+    expect(conversation.cwd).toBe(worktree.path);
+    expect(f.fake.methods()).toContain("fetch");
+    expect(f.preparationRow(conversationId)).toEqual({
+      conversationId,
+      worktreeId: worktree.id,
+      state: "ready",
+      phase: null,
+      startedAt: T0 + 60 * 60 * 1000,
+      finishedAt: T0 + 60 * 60 * 1000,
+      error: null,
+      notice,
+    });
+    expect(JSON.parse(f.events(conversationId)[0]!.payload).origin).toBe("schedule");
+    expect(f.reservationRow(task.id)).toBeUndefined();
+  });
+
+  it("未完了の予約が残っているタスクを削除すると、照合できた worktree とブランチを片付けて予約を消す", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ target: { kind: "new_once", projectId: "p" } });
+    let reservedPath = "";
+    f.fake.after("add", (_cwd, path) => {
+      reservedPath = path as string;
+      f.fake.edit(reservedPath, "src/a.ts");
+    });
+    f.runner.runtime.start = async () => {
+      throw new Error("AI の実行を開けませんでした。");
+    };
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    const reservation = f.reservationRow(task.id)!;
+    f.fake.restore(reservedPath, "src/a.ts");
+    relock(reservedPath, reservation.creation);
+    const removed = await f.call("POST", `/schedule/tasks/${task.id}/delete`, {
+      expected_revision: f.taskRow(task.id).revision,
+    });
+    expect(removed.status).toBe(200);
+    expect(f.reservationRow(task.id)).toBeUndefined();
+    expect(f.worktreeRow(reservation.worktreeId)?.removedAt).toEqual(expect.any(Number));
+    expect(f.fake.worktreePaths(f.home)).toEqual([f.home]);
+    expect(f.fake.branches(f.home)).toEqual(["main"]);
+    expect(f.logs.some((line) => line.includes("片付けられませんでした"))).toBe(false);
+  });
+
+  it("片付けられない worktree は削除でも残して場所をログに残し、予約はタスクと一緒に消える", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ target: { kind: "new_once", projectId: "p" } });
+    let reservedPath = "";
+    f.fake.after("add", (_cwd, path) => {
+      reservedPath = path as string;
+      f.fake.edit(reservedPath, "src/a.ts");
+    });
+    f.runner.runtime.start = async () => {
+      throw new Error("AI の実行を開けませんでした。");
+    };
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    const reservation = f.reservationRow(task.id)!;
+    const removed = await f.call("POST", `/schedule/tasks/${task.id}/delete`, {
+      expected_revision: f.taskRow(task.id).revision,
+    });
+    expect(removed.status).toBe(200);
+    expect(f.reservationRow(task.id)).toBeUndefined();
+    expect(f.worktreeRow(reservation.worktreeId)?.removedAt).toBeNull();
+    expect(f.fake.worktreePaths(f.home)).toContain(reservedPath);
+    expect(f.logs.some((line) => line.includes(reservedPath))).toBe(true);
+    const listed = (await f.fake.worktreePort().list(f.home))._unsafeUnwrap();
+    expect(listed.find((entry) => entry.path === reservedPath)?.locked).toBeNull();
+  });
+
+  it("配達先のプロジェクトを変える編集では未完了の予約の worktree を照合して片付ける", async () => {
+    const f = await scheduleFixture();
+    const p2Path = join(f.home, "p2");
+    mkdirSync(p2Path, { recursive: true });
+    f.fake.init(p2Path, { files: { "README.md": "# notes\n" } });
+    f.fake.addRemote(p2Path);
+    f.db
+      .insert(projects)
+      .values({
+        workspaceId: "w",
+        id: "p2",
+        name: "notes-cli",
+        path: p2Path,
+        defaultBranch: "main",
+      })
+      .run();
+    const task = await f.createTask({ target: { kind: "new_once", projectId: "p" } });
+    let reservedPath = "";
+    f.fake.after("add", (_cwd, path) => {
+      if (!String(path).startsWith(join(f.home, ".claude", "worktrees"))) return;
+      reservedPath = path as string;
+      f.fake.edit(reservedPath, "src/a.ts");
+    });
+    const originalStart = f.runner.runtime.start;
+    f.runner.runtime.start = async () => {
+      throw new Error("AI の実行を開けませんでした。");
+    };
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    const reservation = f.reservationRow(task.id)!;
+    f.fake.restore(reservedPath, "src/a.ts");
+    relock(reservedPath, reservation.creation);
+    f.runner.runtime.start = originalStart;
+    const moved = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
+      expected_revision: f.taskRow(task.id).revision,
+      target: { kind: "new_once", projectId: "p2" },
+    });
+    expect(moved.status).toBe(200);
+    await f.settle();
+    expect(f.reservationRow(task.id)).toBeUndefined();
+    expect(f.worktreeRow(reservation.worktreeId)?.removedAt).toEqual(expect.any(Number));
+    expect(f.fake.worktreePaths(f.home)).toEqual([f.home]);
+    expect(f.fake.branches(f.home)).toEqual(["main"]);
+    expect(f.deliveryRows(task.id)).toHaveLength(1);
+    const conversation = f.conversationRow(f.deliveryRows(task.id)[0]!.conversationId)!;
+    expect(conversation.projectId).toBe("p2");
+    expect(conversation.cwd).toContain(join(p2Path, ".claude", "worktrees"));
+  });
+
+  it("終了したタスクを消す操作でも未完了の予約の worktree を照合して片付ける", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ target: { kind: "new_once", projectId: "p" } });
+    let reservedPath = "";
+    f.fake.after("add", (_cwd, path) => {
+      reservedPath = path as string;
+      f.fake.edit(reservedPath, "src/a.ts");
+    });
+    f.runner.runtime.start = async () => {
+      throw new Error("AI の実行を開けませんでした。");
+    };
+    await f.clock.advance(60 * 60 * 1000);
+    await f.settle();
+    const reservation = f.reservationRow(task.id)!;
+    f.db
+      .update(scheduledTasks)
+      .set({ status: "ended", nextRunAt: null })
+      .where(eq(scheduledTasks.id, task.id))
+      .run();
+    f.fake.restore(reservedPath, "src/a.ts");
+    relock(reservedPath, reservation.creation);
+    const cleared = await f.call("POST", "/schedule/tasks/clear-ended", {});
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.deleted).toBe(1);
+    expect(f.reservationRow(task.id)).toBeUndefined();
+    expect(f.worktreeRow(reservation.worktreeId)?.removedAt).toEqual(expect.any(Number));
+    expect(f.fake.worktreePaths(f.home)).toEqual([f.home]);
+    expect(f.fake.branches(f.home)).toEqual(["main"]);
+  });
+
+  it("配達の確定後に runtime.start が失敗しても確定した配達をやり直さず、worktree を残して次の回は同じ会話へ届ける", async () => {
+    for (const failure of ["throw", "err"] as const) {
+      const f = await scheduleFixture();
+      const task = await f.createTask({ target: { kind: "new_once", projectId: "p" } });
+      const originalStart = f.runner.runtime.start;
+      f.runner.runtime.start = async (...args) => {
+        await originalStart(...args);
+        if (failure === "throw") throw new Error("AI の実行を開けませんでした。");
+        return err({ code: "internal", message: "AI の実行を開けませんでした。" });
+      };
+      await f.clock.advance(60 * 60 * 1000);
+      await f.settle();
+      const delivered = f.deliveryRows(task.id);
+      expect(delivered).toHaveLength(1);
+      const conversationId = delivered[0]!.conversationId;
+      const conversation = f.conversationRow(conversationId)!;
+      const worktree = f.worktreeRow(conversation.worktreeId!)!;
+      expect(f.taskRow(task.id)).toMatchObject({
+        targetConversationId: conversationId,
+        lastDeliveryConversationId: conversationId,
+        lastError: null,
+      });
+      expect(f.reservationRow(task.id)).toBeUndefined();
+      expect(conversation.cwd).toBe(worktree.path);
+      expect(worktree.removedAt).toBeNull();
+      expect(f.fake.worktreePaths(f.home)).toContain(worktree.path);
+      expect(f.fake.branches(f.home)).toContain(worktree.branch);
+      const listed = (await f.fake.worktreePort().list(f.home))._unsafeUnwrap();
+      expect(listed.find((entry) => entry.path === worktree.path)?.locked).toBeNull();
+      f.runner.runtime.start = originalStart;
+      await f.clock.advance(24 * 60 * 60 * 1000);
+      await f.settle();
+      const deliveries = f.deliveryRowsSorted(task.id);
+      expect(deliveries).toHaveLength(2);
+      expect(deliveries[1]!.conversation_id).toBe(conversationId);
+      expect(f.db.select().from(conversations).all()).toHaveLength(1);
+    }
   });
 });
 
@@ -661,6 +1056,10 @@ describe("配達できないときと再試行", () => {
       lastError: "AI の実行を開けませんでした。",
       nextRunAt: Date.parse("2026-12-27T09:00:00+09:00"),
     });
+    expect(f.reservationRow(task.id)).toBeUndefined();
+    expect(f.worktreeRows().every((row) => row.removedAt !== null)).toBe(true);
+    expect(f.fake.worktreePaths(f.home)).toEqual([f.home]);
+    expect(f.fake.branches(f.home)).toEqual(["main"]);
     await f.clock.advance(2 * 60 * 60 * 1000);
     await f.settle();
     expect(f.taskRow(task.id).revision).toBe(2);
@@ -911,6 +1310,8 @@ describe("配達の間隔と状態の操作", () => {
     expect(f.taskRow(task.id).targetConversationId).toBe(first);
     const p2Path = join(f.home, "p2");
     mkdirSync(p2Path, { recursive: true });
+    f.fake.init(p2Path, { files: { "README.md": "# notes\n" } });
+    f.fake.addRemote(p2Path);
     f.db
       .insert(projects)
       .values({
@@ -1681,13 +2082,14 @@ describe("会話の削除による紐付けの解除", () => {
 
   it("会話の削除で紐付けが外れ、revision が 1 増えて schedule_changed を配り、同じ ID の 2 回目は何も書かない", async () => {
     const f = await scheduleFixture();
+    const scheduleNotices = () => f.notices.filter((notice) => notice.kind === "schedule").length;
     const task = await f.createTask({});
+    await eventually(() => scheduleNotices() === 1);
     await f.clock.advance(60 * 60 * 1000);
     await f.settle();
     const conversationId = f.taskRow(task.id).targetConversationId!;
     expect(conversationId).toBeTruthy();
-    await f.waitNotice((notice) => notice.kind === "schedule");
-    const scheduleNotices = () => f.notices.filter((notice) => notice.kind === "schedule").length;
+    await eventually(() => scheduleNotices() === 2);
     const noticesBefore = scheduleNotices();
     const response = await detach(f, [conversationId]);
     expect(response.status).toBe(200);

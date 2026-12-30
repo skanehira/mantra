@@ -99,6 +99,7 @@ export type WorktreeReservationOps = {
     worktreeId: string;
     startCommit: string;
     creation: ReservationCreation;
+    notice?: string | null;
   }): boolean;
   updateCreation(worktreeId: string, creation: ReservationCreation): void;
   abandon(worktreeId: string | null, when: number): void;
@@ -191,6 +192,7 @@ export async function chooseWorktree(
     lockReasonPrefix: string;
     reservation: WorktreeReservationOps;
     duplicateMessage: string;
+    notice?: string | null;
   },
 ): Promise<PreparedWorktree> {
   const { git } = deps;
@@ -233,6 +235,7 @@ export async function chooseWorktree(
       worktreeId,
       startCommit: input.startCommit,
       creation,
+      notice: input.notice ?? null,
     });
     if (!reserved) {
       await deps.removeEmptyDirectory(path, identity);

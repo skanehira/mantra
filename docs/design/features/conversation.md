@@ -341,7 +341,7 @@ Space n は、どの画面でも「会話を始める」のモーダルを開く
 | 送った回答 | あなたの帯に「Q1: <回答>」の形で 1 行ずつ。画像があれば、その下に送った画像を並べる (「画像の並び」) |
 | 許可の確認 | 「許可の確認: <ツール名>(<対象>)」の行と、「許可する」「拒否する」のメニューの行 (1 つのボタンの並び) |
 | 止まったこと | 区切りの行 (状態の表の「会話の末尾に出す行」) |
-| worktree の準備 (`features/worktree-preparation.md`) | 作成中は、本文の末尾に「worktree を作成しています… (<経過>)」の行と段階の行を出す。失敗したときは、失敗の文と「worktree を作り直す」の行を出す。取得の注意があるときは、記録がまだ無いあいだ注意の行を出す |
+| worktree の準備 (`features/worktree-preparation.md`) | 作成中は、本文の末尾に「worktree を作成しています… (<経過>)」の行と段階の行を出す。失敗したときは、失敗の文と「worktree を作り直す」の行を出す。取得の注意があるときは、記録がまだ無いあいだか、定期タスクの配達で始めた会話では会話を終了するまで注意の行を出す |
 | 届く前の指示 | 会話の末尾に「届く前の指示: <1 行目>」の行を書いた順に並べる。最後に「届く前の指示を送る」の行 (AI が作業中でなく、worktree を作成中でも失敗中でもないときだけ)。`origin` が `child_merged` か `command_stopped` か `schedule` の行は並べず、編集・取り消し・今すぐ送るの対象にもしない (`features/merge-approval.md`「元の会話への知らせ」、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
 
 - AI の発言の本文の行は、書きかけも含めて Markdown として整えて出す。行に `markdown` の印を付け、整え方は `features/buffer-ui.md`「行の種類と装飾の持ち方」に従う。記号は選択がかかる行でだけ出す (`features/files.md`「記号を出す行」)
@@ -1248,7 +1248,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 - `worktree` は `{ "id", "name", "branch" }` か null
 - `merge` は、マージ待ちのとき `{ "state": "queued", "position": <位置> }`、マージ中のとき `{ "state": "merging", "startedAt": <時刻>, "phase": "preparing" | "pushing" | "closing_issues", "issue": <番号か null> }`、マージに失敗したとき `{ "state": "failed", "error": "<失敗の文>" }`、マージが済んだとき `{ "state": "merged", "failedIssues": [<番号>] }`、どちらでもなければ null である (`features/merge-approval.md`「マージの進み具合と失敗の記録」)
 - `prMerge` は、PR の自動マージの記録があるとき `{ "state": "creating" | "waiting_ci" | "fixing" | "merging" | "waiting_human", "number": <番号か null>, "reason": "<理由か null>", "cause": "conflict" | "checks_failed" | null }`、無ければ null である (`features/merge-approval.md`「PR の自動マージの状態 (`prMerge`)」)
-- `worktreePreparation` は、worktree を裏で作っている会話の準備の状態である。形と意味は `features/worktree-preparation.md`「進み具合と注意」に従い、準備の行が無い会話では null にする
+- `worktreePreparation` は、worktree の準備の状態 (定期タスクの配達で取得に失敗したときの注意を含む) である。形と意味は `features/worktree-preparation.md`「進み具合と注意」に従い、準備の行が無い会話では null にする
 - `pendingPermission` は `{ "requestId", "seq", "toolName", "summary" }` か null
 - `backgroundWait` は、`conversations.background_wait` (`features/runtime.md`「待っている内訳」) の項目名を camelCase にしたものである。持っているタスクが無ければ null にする
 - `statusLine` はステータス行に出す会話の値を返す。まだ値が無い項目は null にする。`model` はモデルの表示名で、画面が `conversation.agent` と `conversation.apiProvider` からプロバイダー名を添える (`features/status-line.md`「値の集め方」「画面への届け方」)

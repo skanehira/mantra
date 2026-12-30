@@ -40,7 +40,7 @@
 ### この機能の前提
 
 - AI に渡すツールの共通の決まり (入力の検査、`alwaysLoad`、会話 ID の取得) は `features/conversation.md`「AI に渡すツール」に従う
-- 新しい会話と worktree の作成、照合、失敗のときの片付け、最初の指示の配達は、`features/design-implementation.md`「作成と配達の順」「二重作成と失敗を防ぐ」と同じ手順と規則を使う。本書では、違う点と、この機能だけの決まりを書く
+- 新しい会話と worktree の作成、照合、失敗のときの片付け、最初の指示の配達は、`features/design-implementation.md`「作成と配達の順」「二重作成と失敗を防ぐ」と同じ手順と規則を使う。定期タスクの配達で新しい会話を作るときも、同じユースケースを使う (`features/scheduled-tasks.md`「新しい会話の作成と最初の指示の配達」)。本書では、違う点と、この機能だけの決まりを書く
 - worktree の置き場所、名前、起点は `features/worktree-terminal.md`「作る場所と名前」に従う
 - 会話の記録の種類と `origin` は `features/runtime.md`「会話の記録の種類」に従う
 - 会話の完了・取り下げ、削除、worktree の片付けは `features/conversation-lifecycle.md` に従う

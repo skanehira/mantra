@@ -78,6 +78,6 @@ export function worktreePreparingEmptyHint(
 }
 
 export const worktreeFetchNotice =
-  "GitHub から取得できなかったので、手元の既定ブランチから作りました";
+  "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました";
 export const worktreeInterruptedMessage = "worktree の作成が中断されました。作り直してください";
 export const worktreeProjectRemovedMessage = "プロジェクトの登録が解除されました";

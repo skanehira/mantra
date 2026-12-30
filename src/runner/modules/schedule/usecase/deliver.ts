@@ -14,6 +14,12 @@ import {
   type StoredTask,
 } from "../../../../shared/schedule/task";
 import { formatLocalDateTime } from "../../../../shared/schedule/timing";
+import {
+  launchScheduleConversation,
+  prepareScheduleWorktree,
+  type ScheduleWorktreeDependencies,
+  type ScheduleWorktreeRepository,
+} from "./deliver-worktree";
 type TargetConversation = {
   id: string;
   projectId: string;
@@ -23,10 +29,11 @@ type TargetConversation = {
   ended: boolean;
 };
 
-type TargetProject = {
+export type TargetProject = {
   id: string;
   name: string;
   path: string;
+  defaultBranch: string;
   removedAt: number | null;
 };
 
@@ -34,6 +41,7 @@ export type DeliveryRepository = {
   conversation: (id: string | null) => TargetConversation | undefined;
   project: (id: string | null) => TargetProject | undefined;
   projectResolved: (id: string) => ResolvedAgent | null;
+  get: (id: string) => StoredTask | null;
 };
 
 export const conversationClosedReason = "配達先の会話が終了しています";
@@ -68,12 +76,13 @@ export function checkDeliveryTarget(
 
 export type DeliverDependencies = {
   runtime: ConversationRuntime;
-  repo: DeliveryRepository;
+  repo: DeliveryRepository & ScheduleWorktreeRepository;
   models: AgentPort["models"];
   clock: Clock;
   id: () => string;
   timeZone: string;
   log: (message: string, error?: unknown) => void;
+  worktree: ScheduleWorktreeDependencies;
 };
 
 export type DeliverSuccess = {
@@ -138,48 +147,77 @@ export async function deliverTaskInstruction(
       availability.value.apiProviders.find((entry) => entry.id === provider)?.available === true;
     if (!available) return err({ reason: apiProviderKeyMissingMessage[provider] });
   }
+  const targetProject = deps.repo.project(target.projectId);
+  if (!targetProject || targetProject.removedAt !== null)
+    return err({ reason: projectRemovedReason });
   const group = newConversationAgentGroup(task, project);
   const title =
     task.targetKind === "new_once"
       ? task.title
       : `${task.title} · ${formatLocalDateTime(input.deliveredAt, deps.timeZone)}`;
-  let started: Awaited<ReturnType<ConversationRuntime["start"]>>;
-  try {
-    started = await deps.runtime.start(
-      {
-        projectId: target.projectId,
-        kind: "chat",
-        cwd: target.projectPath,
-        title,
-        worktreeId: null,
-        agent: group.agent,
-        apiProvider: group.apiProvider,
-        modelOverride: group.modelOverride,
-      },
-      {
-        message: {
-          text,
-          images: [],
-          origin: "schedule",
-          deliveryContext: { schedule },
-        },
-        acceptance: (targetId) => ({
-          events: [],
-          before: () => input.commit(targetId, {}),
-        }),
-      },
-    );
-  } catch (error) {
-    return err({
-      reason:
-        error instanceof Error && error.message ? error.message : "新しい会話を作れませんでした",
-    });
-  }
-  if (started.isErr())
-    return err({ reason: started.error.message || "新しい会話を作れませんでした" });
+  const prepared = await prepareScheduleWorktree(deps.worktree, deps.repo, task.id, targetProject);
+  if (!prepared.ok) return err({ reason: prepared.reason });
+  const launched = await launchScheduleConversation(deps.worktree, {
+    runtime: deps.runtime,
+    repo: deps.repo,
+    taskId: task.id,
+    project: targetProject,
+    prepared: prepared.prepared,
+    notice: prepared.notice,
+    title,
+    message: {
+      text,
+      images: [],
+      origin: "schedule",
+      deliveryContext: { schedule },
+    },
+    agent: group.agent,
+    apiProvider: group.apiProvider,
+    modelOverride: group.modelOverride,
+    deliveredAt: input.deliveredAt,
+    verify: () => {
+      const current = deps.repo.get(task.id);
+      if (
+        !current ||
+        current.revision !== task.revision ||
+        current.status !== task.status ||
+        current.nextRunAt !== task.nextRunAt ||
+        current.targetProjectId !== task.targetProjectId ||
+        current.targetKind !== task.targetKind ||
+        current.targetConversationId !== task.targetConversationId
+      )
+        return "タスクの状態が変わりました。もう一度お試しください。";
+      const currentProject = deps.repo.project(targetProject.id);
+      if (
+        !currentProject ||
+        currentProject.removedAt !== null ||
+        currentProject.path !== targetProject.path
+      )
+        return projectRemovedReason;
+      const reservation = deps.repo.reservation(task.id);
+      const wt = deps.repo.worktree(prepared.prepared.worktreeId);
+      if (
+        !reservation ||
+        reservation.worktreeId !== prepared.prepared.worktreeId ||
+        reservation.projectId !== targetProject.id ||
+        reservation.creation.directory !== prepared.prepared.creation.directory ||
+        reservation.creation.startCommit !== prepared.prepared.creation.startCommit ||
+        reservation.creation.lockReason !== prepared.prepared.creation.lockReason ||
+        !wt ||
+        wt.removedAt !== null ||
+        wt.projectId !== targetProject.id ||
+        wt.path !== prepared.prepared.path ||
+        wt.branch !== prepared.prepared.branch
+      )
+        return "予約した worktree がありません。作業場所を確認してください。";
+      return null;
+    },
+    commit: (conversationId) => input.commit(conversationId, {}),
+  });
+  if (launched.isErr()) return err({ reason: launched.error.reason });
   return ok({
-    conversationId: started.value.conversationId,
-    conversationTitle: title,
+    conversationId: launched.value.conversationId,
+    conversationTitle: launched.value.conversationTitle,
     queued: false,
   });
 }

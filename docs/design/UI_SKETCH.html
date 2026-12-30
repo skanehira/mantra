@@ -2898,7 +2898,7 @@ function linesOf(v, ctx) {
           { k: "action", t: "worktree を作り直す", act: "retryWorktree", change: "worktree-preparation:作り直しの行" },
           ...(v.worktreeQueued ? [{ k: "queued", t: "届く前の指示: 依存を入れてからテストを流して" }] : []),
         ]
-      : v.empty ? [{ k: "note", t: v.emptyHint || "i で指示を書いて送ると、AI が作業を始めます。" }] : v.mergeApproval ? mergeConvLines(v.mergeState) : v.project === "shop-api" && !v.conv ? CONV : otherConv(convNameOf(v));
+      : v.scheduleNotice ? mk([["you", "定期タスク"], ["text", "定期タスク「デプロイの確認」(id: 01J0000000000000000000000A) から届いた指示です。次の指示を実行してください。\n\nデプロイの状態を確認してください。"], ["ai", "AI"], ["text", "デプロイの状態を確認しています。"], ["note", "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました", { change: "schedule:取得できなかった注意の行", lineStyle: "padding-top:10px" }]]) : v.empty ? [{ k: "note", t: v.emptyHint || "i で指示を書いて送ると、AI が作業を始めます。" }] : v.mergeApproval ? mergeConvLines(v.mergeState) : v.project === "shop-api" && !v.conv ? CONV : otherConv(convNameOf(v));
     case "file": return fileBody(v.file);
     case "grep": return grepOf(ctx.query || "reserve");
     case "search": return !ctx.inSpace("shop-api") ? [{ k: "note", t: "0 件" }] : [
@@ -2935,7 +2935,7 @@ function linesOf(v, ctx) {
   }
 }
 const TABS = ["会話", "設計", "差分"];
-function convNameOf(v) { return (v.created === "source" ? CREATED.source : typeof v.created === "number" ? CREATED.items[v.created].title : undefined) || HANDOFF[v.handoff] || RESUME_CLI.find((session) => session.project === v.project && session.id === v.conv)?.title || PROJECTS.find((p) => p.id === v.project)?.convs[v.conv || 0] || (v.project === "shop-api" && v.conv === 3 ? "注文 CSV の文字化けを直す" : "新しい会話"); }
+function convNameOf(v) { return v.convTitle || (v.created === "source" ? CREATED.source : typeof v.created === "number" ? CREATED.items[v.created].title : undefined) || HANDOFF[v.handoff] || RESUME_CLI.find((session) => session.project === v.project && session.id === v.conv)?.title || PROJECTS.find((p) => p.id === v.project)?.convs[v.conv || 0] || (v.project === "shop-api" && v.conv === 3 ? "注文 CSV の文字化けを直す" : "新しい会話"); }
 const convName = convNameOf;
 const titleOf = (v) => ({
   home: "一覧", project: `プロジェクト ${v.project}`,
@@ -6467,7 +6467,7 @@ function PC() {
         <div className="split-row flex min-h-0 min-w-0 flex-1" style={panesDemo?.ratio ? { flexGrow: panesDemo.ratio } : undefined}>
         <Frame edge={treeOpen ? true : "bare"} change={treeOpen ? undefined : "tree-toggle:ツリーの幅まで広がる"} dark={v.s === "terminal"} title={mainTitle} focused={activePane === "main"} sub={keymap || pref ? null : sub}
           heading={keymap ? <span className="inline-flex items-center gap-3 text-[14px]"><button onClick={back} className="text-muted font-medium hover:underline">‹ 設定</button><span className="text-muted font-normal">/</span>キーの割り当て</span> : null}
-          right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" || v.s === "improvements-progress" || v.s === "schedule" ? null : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : v.scheduleClock ? <span className="relative flex shrink-0 items-center" data-sketch-change="schedule:会話の見出しの時計"><button type="button" aria-label="定期タスク 2 件" className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-raised"><NavGlyph name="clock" size={15} /></button><span role="menu" aria-label="定期タスク" className="absolute right-0 top-8 z-30 w-[18rem] rounded-md border border-line bg-surface py-1 text-[13px] font-normal shadow-lg"><button role="menuitem" className="block w-full px-3 py-2 text-left hover:bg-raised"><span className="block text-ink">デプロイの確認</span><span className="block text-[12px] text-muted">毎日 09:00 · 次 12/28 09:00</span></button><button role="menuitem" className="block w-full px-3 py-2 text-left hover:bg-raised"><span className="block text-ink">見張りの PR チェック</span><span className="block text-[12px] text-muted">15 分ごと · 次 12/27 17:45</span></button></span></span> : null}>
+          right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" || v.s === "improvements-progress" || v.s === "schedule" ? null : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : v.scheduleClock && v.scheduleClockCount === 1 ? <button type="button" aria-label="定期タスク 1 件" data-sketch-change="schedule:会話の見出しの時計" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-raised"><NavGlyph name="clock" size={15} /></button> : v.scheduleClock ? <span className="relative flex shrink-0 items-center" data-sketch-change="schedule:会話の見出しの時計"><button type="button" aria-label="定期タスク 2 件" className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-raised"><NavGlyph name="clock" size={15} /></button><span role="menu" aria-label="定期タスク" className="absolute right-0 top-8 z-30 w-[18rem] rounded-md border border-line bg-surface py-1 text-[13px] font-normal shadow-lg"><button role="menuitem" className="block w-full px-3 py-2 text-left hover:bg-raised"><span className="block text-ink">デプロイの確認</span><span className="block text-[12px] text-muted">毎日 09:00 · 次 12/28 09:00</span></button><button role="menuitem" className="block w-full px-3 py-2 text-left hover:bg-raised"><span className="block text-ink">見張りの PR チェック</span><span className="block text-[12px] text-muted">15 分ごと · 次 12/27 17:45</span></button></span></span> : null}>
           <Boundary scope="ウィンドウ" onReset={() => setCrash(false)} onHome={() => { setCrash(false); open({ s: "home" }); }}>
             {pref ? <Preferences key={space+hist.length+key} {...{v,setConf,act,back,paused,space,improvementError,setMode,spaces}} moveProject={name=>{if(name!==settingConf.ワークスペース)setFieldValue({field:"ワークスペース"},name)}} conf={settingConf}
                 command={()=>onAct("main")("cmd")} returning={prefLast.current==="keymap"} blocked={!!(registration||input)} focusMain={()=>{if(prefLast.current==="keymap")prefLast.current=null;setFocus("main")}}/> : keymap ? <KeymapSettings conf={conf} setConf={setConf} demo={keyDemo} back={back} setMode={setMode} onFocus={() => setFocus("main")} />
@@ -7316,7 +7316,7 @@ function Phone() {
         <div className="flex-1 overflow-auto">{q.trim() ? (PROJECTS.flatMap((p) => rowsOf(p.id)).filter((x) => x.title.includes(q.trim())).map((x) => <SearchRow key={x.project + x.title} x={x} />).concat(PROJECTS.flatMap((p) => rowsOf(p.id)).some((x) => x.title.includes(q.trim())) ? [] : [<p key="none" className="px-4 py-3 text-[13px] text-muted">「{q.trim()}」を含む 会話はありません</p>])) : <p className="px-4 py-3 text-[13px] text-muted">題名と会話の中身から探します</p>}</div>
       </>))}
       {s.p === "chat" && (<>
-        <Bar title={s.x.title} sub={`${s.x.project} · ${s.x.mergeApproval ? "マージ承認" : s.x.sect === "作業中" ? "AI が作業中 · " + s.x.why.split(" · ")[0] : s.x.handoff === "design" ? "設計完了" : s.x.worktreePrep === "preparing" ? "worktree を作成中" : s.x.worktreePrep === "failed" ? "worktree を作成できませんでした" : "返事を待っています"}`} right={<>{s.x.sect === "作業中" && !s.x.mergeApproval && <button className="h-11 px-3 rounded-lg border border-wait text-wait text-[13px] font-bold shrink-0" onClick={() => say("AI を止めました。作業は保存され、指示待ちになります", () => setMsg(null))}>止める</button>}{s.x.scheduleClock && <IconBtn label="定期タスク 2 件" d={ICONS.clock} onClick={() => setSheet("schedule")} tone="text-muted" />}<IconBtn label="この会話" d={ICONS.more} onClick={() => setSheet("more")} /></>} />
+        <Bar title={s.x.title} sub={`${s.x.project} · ${s.x.mergeApproval ? "マージ承認" : s.x.sect === "作業中" ? "AI が作業中 · " + s.x.why.split(" · ")[0] : s.x.handoff === "design" ? "設計完了" : s.x.worktreePrep === "preparing" ? "worktree を作成中" : s.x.worktreePrep === "failed" ? "worktree を作成できませんでした" : "返事を待っています"}`} right={<>{s.x.sect === "作業中" && !s.x.mergeApproval && <button className="h-11 px-3 rounded-lg border border-wait text-wait text-[13px] font-bold shrink-0" onClick={() => say("AI を止めました。作業は保存され、指示待ちになります", () => setMsg(null))}>止める</button>}{s.x.scheduleClock && <IconBtn label={s.x.scheduleClockCount === 1 ? "定期タスク 1 件" : "定期タスク 2 件"} d={ICONS.clock} onClick={() => setSheet("schedule")} tone="text-muted" />}<IconBtn label="この会話" d={ICONS.more} onClick={() => setSheet("more")} /></>} />
         {s.x.mergeApproval ? (
           <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6">
             <div className="space-y-2">
@@ -7561,6 +7561,18 @@ function Phone() {
               <div className="flex items-baseline gap-2"><span className="flex-1 min-w-0 break-words">{t}</span></div>
               <div className="mt-3 flex justify-end gap-1"><button className="h-11 px-2 text-[13px] text-accent font-bold" onClick={() => setQueue((q) => q.filter((_, m) => m !== n))}>取り消す</button></div>
             </div>)}
+          </div>
+        ) : s.x.scheduleNotice ? (
+          <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6">
+            <div className="mx-1 my-2">
+              <div className="text-[12px] text-muted mb-1">定期タスク</div>
+              <p className="whitespace-pre-wrap break-words">定期タスク「デプロイの確認」(id: 01J0000000000000000000000A) から届いた指示です。次の指示を実行してください。</p>
+              <p className="whitespace-pre-wrap break-words mt-2">デプロイの状態を確認してください。</p>
+            </div>
+            <div className="mt-2">
+              <p className="relative pl-2"><span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">•</span>デプロイの状態を確認しています。</p>
+            </div>
+            <p data-sketch-change="schedule:取得できなかった注意の行" className="mt-3 text-[15px] text-muted">GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました</p>
           </div>
         ) : s.x.fresh ? (
           <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6">
@@ -8904,6 +8916,7 @@ const SKETCH_VIEWS = {
   "pc-schedule-task--no-chat": pc({ s: "schedule", id: "st1", conv: "none" }),
   "pc-schedule-new--chat": pc({ s: "schedule", new: true, conv: "messages" }),
   "pc-conv--schedule-clock": pc({ ...CONV_V, scheduleClock: true }),
+  "pc-conv--schedule-worktree-notice": pc({ ...CONV_V, conv: 1, scheduleNotice: true, scheduleClock: true, scheduleClockCount: 1, convTitle: "デプロイの確認" }),
   "pc-home--schedule-mark": pc({ s: "home", scheduleMark: true }),
   "pc-404": pc({ s: "404", tab: 0 }),
   "pc-offline": pc({ s: "home" }, null, { keep: { "pc.offline": true } }),
@@ -9049,6 +9062,7 @@ const SKETCH_VIEWS = {
   "phone-schedule-task--no-conversation": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st1", noConversation: true }]),
   "phone-schedule-task--ai-changed": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st3", aiChanged: true }]),
   "phone-chat--schedule-clock": phone([{ p: "chat", x: { ...LIST[1], scheduleClock: true } }], { once: { "phone.sheet": "schedule" } }),
+  "phone-chat--schedule-worktree-notice": phone([{ p: "chat", x: { ...LIST[1], project: "shop-api", title: "デプロイの確認", scheduleNotice: true, scheduleClock: true, scheduleClockCount: 1 } }]),
   "phone-inbox--schedule-mark": phone([{ p: "inbox" }], { once: { "phone.list": "schedule-mark" } }),
   "doc-screens": { page: "画面一覧" }, "doc-flows": { page: "ユーザーフロー" }, "doc-ops": { page: "操作" }, "doc-policy": { page: "デザイン方針" }, "doc-shell": { page: "アプリシェル" },
 };

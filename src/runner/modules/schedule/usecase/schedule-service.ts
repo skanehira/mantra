@@ -49,6 +49,7 @@ import {
   type DeliverDependencies,
   type DeliveryRepository,
 } from "./deliver";
+import { discardScheduleWorktree, type ScheduleWorktreeRepository } from "./deliver-worktree";
 
 export const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
@@ -92,33 +93,33 @@ export type EditTaskInput = {
   actorConversationId?: string;
 };
 
-export type ScheduleServiceRepository = DeliveryRepository & {
-  get(id: string): StoredTask | null;
-  list(): StoredTask[];
-  insert(task: StoredTask): void;
-  update(task: StoredTask): void;
-  remove(id: string): boolean;
-  clearEnded(): number;
-  addInvolvement(taskId: string, conversationId: string): void;
-  addDelivery(input: {
-    taskId: string;
-    occurrenceAt: number;
-    deliveredAt: number;
-    conversationId: string;
-    prompt: string;
-  }): number;
-  pruneDeliveries(taskId: string, now: number): boolean;
-  dueTasks(now: number): StoredTask[];
-  timerCandidate(): number | null;
-  retryTargets(conversationId: string): StoredTask[];
-  tasksTargetingConversations(conversationIds: string[]): StoredTask[];
-  tasksEditingConversations(conversationIds: string[]): StoredTask[];
-  tasksWithMissingTargetConversation(): StoredTask[];
-  tasksWithMissingEditConversation(): StoredTask[];
-  editTasksForConversation(conversationId: string): StoredTask[];
-  taskView(task: StoredTask): ScheduleTaskView;
-  transaction<T>(operation: () => T): T;
-};
+export type ScheduleServiceRepository = DeliveryRepository &
+  ScheduleWorktreeRepository & {
+    list(): StoredTask[];
+    insert(task: StoredTask): void;
+    update(task: StoredTask): void;
+    remove(id: string): boolean;
+    clearEnded(): number;
+    addInvolvement(taskId: string, conversationId: string): void;
+    addDelivery(input: {
+      taskId: string;
+      occurrenceAt: number;
+      deliveredAt: number;
+      conversationId: string;
+      prompt: string;
+    }): number;
+    pruneDeliveries(taskId: string, now: number): boolean;
+    dueTasks(now: number): StoredTask[];
+    timerCandidate(): number | null;
+    retryTargets(conversationId: string): StoredTask[];
+    tasksTargetingConversations(conversationIds: string[]): StoredTask[];
+    tasksEditingConversations(conversationIds: string[]): StoredTask[];
+    tasksWithMissingTargetConversation(): StoredTask[];
+    tasksWithMissingEditConversation(): StoredTask[];
+    editTasksForConversation(conversationId: string): StoredTask[];
+    taskView(task: StoredTask): ScheduleTaskView;
+    transaction<T>(operation: () => T): T;
+  };
 
 export type ScheduleServiceDependencies = Omit<DeliverDependencies, "repo"> & {
   repo: ScheduleServiceRepository;
@@ -675,6 +676,8 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
         );
       const updated = await applyEdit(task, input, now);
       if (updated.isErr()) return err(updated.error);
+      if (updated.value.targetProjectId !== task.targetProjectId)
+        await discardScheduleWorktree(deps.worktree, repo, task.id);
       repo.transaction(() => {
         repo.update(updated.value);
         if (input.actorConversationId)
@@ -793,7 +796,7 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
     id: string,
     input: { expectedRevision?: number },
   ): Promise<Result<{ id: string; deleted: true }, ScheduleServiceError>> {
-    return enqueue(() => {
+    return enqueue(async () => {
       const task = repo.get(id);
       if (!task) return err(fail(404, "not_found", scheduleMessages.notFound));
       if (input.expectedRevision !== undefined && task.revision !== input.expectedRevision)
@@ -802,6 +805,7 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
             reason: "revision_mismatch",
           }),
         );
+      await discardScheduleWorktree(deps.worktree, repo, task.id);
       repo.remove(id);
       notify();
       scheduleTimer();
@@ -810,7 +814,10 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
   }
 
   async function clearEnded(): Promise<Result<{ deleted: number }, ScheduleServiceError>> {
-    return enqueue(() => {
+    return enqueue(async () => {
+      for (const task of repo.list()) {
+        if (task.status === "ended") await discardScheduleWorktree(deps.worktree, repo, task.id);
+      }
       const deleted = repo.clearEnded();
       if (deleted > 0) notify();
       scheduleTimer();

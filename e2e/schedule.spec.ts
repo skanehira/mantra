@@ -73,7 +73,7 @@ test("（US-103）左のツリーから定期タスクを開き、題名・指�
   await capture(page, "一覧に並んだ作った定期タスク");
 });
 
-test("（US-103）時刻になると、プロジェクトに作った会話に「定期タスク」の札の指示が届き、会話の AI がその指示を読んで作業を始める", async ({
+test("（US-103）時刻になると、プロジェクトの新しい worktree で作った会話に「定期タスク」の札の指示が届き、会話の AI がその指示を読んで作業を始める", async ({
   page,
 }) => {
   await page.goto("/");
@@ -121,7 +121,10 @@ test("（US-103）時刻になると、プロジェクトに作った会話に�
     timeout: 15_000,
   });
   await expect(conversation.getByText("定期タスク", { exact: true }).first()).toBeVisible();
-  await capture(page, "時刻が来て作った会話に定期タスクの指示が届き、AI が作業を始めた状態");
+  await capture(
+    page,
+    "時刻が来て worktree で作った会話に定期タスクの指示が届き、AI が作業を始めた状態",
+  );
 });
 
 test("（US-103）会話で AI に頼むと、AI が schedule_create で定期タスクを作り、会話の見出しの時計からそのタスクの詳細を開ける", async ({
