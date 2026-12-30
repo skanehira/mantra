@@ -417,6 +417,7 @@ describe("ランナーの会話の知らせから inbox の changed を出すか
         },
         loadSwitcher: () =>
           ok({ snapshot: { projects: [] }, workspaces: [], conversations: new Map() }),
+        loadDoneWork: () => ok(new Map()),
       };
       const hub = new WsHub(database.sqlite, {
         inbox: { repository, resetTime: () => "" },

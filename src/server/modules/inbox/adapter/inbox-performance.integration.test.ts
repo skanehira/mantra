@@ -11,13 +11,18 @@ import * as schema from "../../../../shared/db/schema";
 import { directoriesIn } from "../../../../test/directories";
 import { WsHub } from "../../../ws-hub";
 import { createProgressRepository } from "../../conversation/adapter/progress-repository";
-import { taskDurations, treeProgress } from "../../conversation/usecase/conversation-progress";
+import { treeProgress } from "../../conversation/usecase/conversation-progress";
 import type { InboxDependencies, InboxRepositoryPort, InboxSnapshot } from "../domain/ports";
 import { buildInbox } from "../usecase/build-inbox";
 import { createInboxRepository } from "./inbox-repository";
 
 const copyPath = process.env.MANTRA_STORAGE_COPY;
 const fixedNow = 1_700_000_000_000;
+
+type LegacyTaskDurations = (
+  requests: readonly { conversationId: string; completedAt: number; lastSeq: number }[],
+  deps: { repository: unknown },
+) => Map<string, number | null>;
 
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
@@ -76,12 +81,12 @@ function contentBytes(value: unknown): number {
 
 function createEventReadCounter(sqlite: Database.Database) {
   let capture: EventReadCapture | null = null;
-  const inboxEventSql =
-    /from\s+"conversation_events"\s+where\s+conversation_events\.rowid\s+IN\s*\(/i;
+  const readsConversationEvents = (sqlText: string) =>
+    /\bfrom\s+"?([A-Za-z_]+)"?/i.exec(sqlText)?.[1] === "conversation_events";
   function wrapStatement(statement: Database.Statement, sqlText: string) {
     let columnNames: string[] | null = null;
     const record = (args: unknown[], result: unknown) => {
-      if (capture === null || !inboxEventSql.test(sqlText)) return;
+      if (capture === null || !readsConversationEvents(sqlText)) return;
       capture.sql ??= sqlText;
       capture.params ??= args;
       const rows = result === undefined ? [] : Array.isArray(result) ? result : [result];
@@ -378,13 +383,18 @@ async function measure(run: () => Promise<void>, warmup: number, count: number) 
 
 describe.skipIf(!copyPath)("実データの写しでの一覧の読み込みと通知の再計算", () => {
   it("終了したチャットのイベントを読まずに一覧を組み立て、性能とデータ量の基準を満たす", async () => {
+    const projectId = await withCopy("pick", async (opened) =>
+      mostConversationsProjectId(opened.sqlite),
+    );
+
     const fullNotifications = await withCopy("full-events", async (opened) => {
       const db = drizzle(opened.sqlite, { schema });
       const base = createInboxRepository(() => db);
       const repository: InboxRepositoryPort = {
-        load: (projectId, options) =>
-          base.load(projectId, options).map((snapshot) => withAllEvents(opened.sqlite, snapshot)),
+        load: (id, options) =>
+          base.load(id, options).map((snapshot) => withAllEvents(opened.sqlite, snapshot)),
         loadSwitcher: () => base.loadSwitcher(),
+        loadDoneWork: (ids) => base.loadDoneWork(ids),
       };
       let nextId = 0;
       const hub = new WsHub(opened.sqlite, {
@@ -392,7 +402,7 @@ describe.skipIf(!copyPath)("実データの写しでの一覧の読み込みと�
         now: () => fixedNow,
         id: () => String(++nextId),
       });
-      hub.inbox([], [mostConversationsProjectId(opened.sqlite)]);
+      hub.inbox([], [projectId]);
       const snapshot = collectNotificationSnapshot(opened.sqlite);
       const json = JSON.stringify(snapshot);
       return { json, hash: sha256(json) };
@@ -404,27 +414,51 @@ describe.skipIf(!copyPath)("実データの写しでの一覧の読み込みと�
       const repository = createInboxRepository(() => db);
       const progressRepository = createProgressRepository(db, counter.sqlite);
       const progressDeps = { repository: progressRepository };
+      const progressModule =
+        (await import("../../conversation/usecase/conversation-progress")) as unknown as {
+          taskDurations?: LegacyTaskDurations;
+        };
+      const legacyTaskDurations = progressModule.taskDurations;
       const deps: InboxDependencies = {
         repository,
         resetTime: () => "12:34",
         progress: (ids) => treeProgress(ids, progressDeps),
-        taskDurations: (requests) => taskDurations(requests, progressDeps),
       };
-      const projectId = mostConversationsProjectId(opened.sqlite);
+      if (legacyTaskDurations !== undefined) {
+        (deps as unknown as { taskDurations: unknown }).taskDurations = (
+          requests: readonly unknown[],
+        ) =>
+          legacyTaskDurations(
+            requests as readonly {
+              conversationId: string;
+              completedAt: number;
+              lastSeq: number;
+            }[],
+            progressDeps,
+          );
+      }
       const runAll = async () => {
         const snapshot = repository.load()._unsafeUnwrap();
         await buildInbox(snapshot, deps, { allClosed: false });
+      };
+      const runAllClosed = async () => {
+        const snapshot = repository.load()._unsafeUnwrap();
+        await buildInbox(snapshot, deps, { allClosed: true });
       };
       const runProject = async () => {
         const snapshot = repository.load(projectId)._unsafeUnwrap();
         await buildInbox(snapshot, deps, { projectId, allClosed: false });
       };
       const allTiming = await measure(runAll, 1, 5);
+      const allClosedTiming = await measure(runAllClosed, 1, 5);
       const projectTiming = await measure(runProject, 1, 5);
       const expected = expectedReadableConversations(opened.sqlite);
       counter.start();
       await runAll();
       const allCapture = counter.stop();
+      counter.start();
+      await runAllClosed();
+      const allClosedCapture = counter.stop();
       counter.start();
       await runProject();
       const projectCapture = counter.stop();
@@ -442,103 +476,131 @@ describe.skipIf(!copyPath)("実データの写しでの一覧の読み込みと�
       const allResponse = await buildInbox(repository.load()._unsafeUnwrap(), deps, {
         allClosed: false,
       });
+      const allClosedResponse = await buildInbox(repository.load()._unsafeUnwrap(), deps, {
+        allClosed: true,
+      });
+      const projectResponse = await buildInbox(repository.load(projectId)._unsafeUnwrap(), deps, {
+        projectId,
+        allClosed: false,
+      });
       const allFullResponse = await buildInbox(
         withAllEvents(opened.sqlite, repository.load()._unsafeUnwrap()),
         deps,
         { allClosed: false },
       );
-      const projectResponse = await buildInbox(repository.load(projectId)._unsafeUnwrap(), deps, {
-        projectId,
-        allClosed: false,
-      });
+      const allClosedFullResponse = await buildInbox(
+        withAllEvents(opened.sqlite, repository.load()._unsafeUnwrap()),
+        deps,
+        { allClosed: true },
+      );
       const projectFullResponse = await buildInbox(
         withAllEvents(opened.sqlite, repository.load(projectId)._unsafeUnwrap()),
         deps,
         { projectId, allClosed: false },
       );
       const allJson = JSON.stringify(allResponse);
+      const allClosedJson = JSON.stringify(allClosedResponse);
       const projectJson = JSON.stringify(projectResponse);
+      const expectedKeys = expectedInboxEventKeys(opened.sqlite, expected.readable);
+      const expectedProjectKeys = expectedInboxEventKeys(
+        opened.sqlite,
+        expected.readable,
+        projectId,
+      );
       return {
+        usesLegacyTaskDurations: legacyTaskDurations !== undefined,
         projectId,
         all: allTiming,
+        allClosed: allClosedTiming,
         project: projectTiming,
         rowsRead: {
-          all: rowsReadSummary(
-            allCapture,
-            expected,
-            expectedInboxEventKeys(opened.sqlite, expected.readable),
-          ),
-          project: rowsReadSummary(
-            projectCapture,
-            expected,
-            expectedInboxEventKeys(opened.sqlite, expected.readable, projectId),
-          ),
+          all: rowsReadSummary(allCapture, expected, expectedKeys),
+          allClosed: rowsReadSummary(allClosedCapture, expected, expectedKeys),
+          project: rowsReadSummary(projectCapture, expected, expectedProjectKeys),
         },
         explain,
         usesIndex,
-        responseHash: { all: sha256(allJson), project: sha256(projectJson) },
+        responseHash: {
+          all: sha256(allJson),
+          allClosed: sha256(allClosedJson),
+          project: sha256(projectJson),
+        },
         responseMatchesFullEvents: {
           all: allJson === JSON.stringify(allFullResponse),
+          allClosed: allClosedJson === JSON.stringify(allClosedFullResponse),
           project: projectJson === JSON.stringify(projectFullResponse),
         },
       };
     });
 
-    const normalNotifications = await withCopy("notification", async (opened) => {
-      const db = drizzle(opened.sqlite, { schema });
-      const repository = createInboxRepository(() => db);
-      let nextId = 0;
-      const hub = new WsHub(opened.sqlite, {
-        inbox: { repository, resetTime: () => "12:34" },
-        now: () => fixedNow,
-        id: () => String(++nextId),
+    const measureNotification = () =>
+      withCopy("notification", async (opened) => {
+        const db = drizzle(opened.sqlite, { schema });
+        const repository = createInboxRepository(() => db);
+        let nextId = 0;
+        const hub = new WsHub(opened.sqlite, {
+          inbox: { repository, resetTime: () => "12:34" },
+          now: () => fixedNow,
+          id: () => String(++nextId),
+        });
+        const start = performance.now();
+        hub.inbox([], [board.projectId]);
+        const value = performance.now() - start;
+        const snapshot = collectNotificationSnapshot(opened.sqlite);
+        const json = JSON.stringify(snapshot);
+        return { value, json, hash: sha256(json) };
       });
-      const start = performance.now();
-      hub.inbox([], [board.projectId]);
-      const value = performance.now() - start;
-      const snapshot = collectNotificationSnapshot(opened.sqlite);
-      const json = JSON.stringify(snapshot);
-      return { value, json, hash: sha256(json) };
-    });
+    await measureNotification();
+    const notificationValues: number[] = [];
+    let notificationHash = "";
+    let notificationJson = "";
+    for (let index = 0; index < 5; index++) {
+      const measured = await measureNotification();
+      notificationValues.push(measured.value);
+      notificationHash = measured.hash;
+      notificationJson = measured.json;
+    }
 
     const result = {
       projectId: board.projectId,
+      usesLegacyTaskDurations: board.usesLegacyTaskDurations,
       all: board.all,
+      allClosed: board.allClosed,
       project: board.project,
       notification: {
-        value: normalNotifications.value,
-        median: normalNotifications.value,
-        p95: normalNotifications.value,
+        values: notificationValues,
+        median: median(notificationValues),
+        p95: percentile(notificationValues, 0.95),
       },
       rowsRead: board.rowsRead,
       explain: board.explain,
       usesIndex: board.usesIndex,
       responseHash: board.responseHash,
       responseMatchesFullEvents: board.responseMatchesFullEvents,
-      notificationHash: normalNotifications.hash,
-      notificationsMatchFullEvents: normalNotifications.json === fullNotifications.json,
+      notificationHash,
+      notificationsMatchFullEvents: notificationJson === fullNotifications.json,
     };
     console.log(`INBOX_PERFORMANCE ${JSON.stringify(result)}`);
 
-    expect(result.rowsRead.all).toMatchObject({
-      endedChatRows: 0,
-      unexpectedRows: 0,
-      duplicateTypeRows: 0,
-      missingRows: 0,
-      extraRows: 0,
-      matchesExpected: true,
-    });
-    expect(result.rowsRead.project).toMatchObject({
-      endedChatRows: 0,
-      unexpectedRows: 0,
-      duplicateTypeRows: 0,
-      missingRows: 0,
-      extraRows: 0,
-      matchesExpected: true,
-    });
     expect(result.rowsRead.all.count).toBeGreaterThan(0);
     expect(result.usesIndex).toBe(true);
-    expect(result.responseMatchesFullEvents).toEqual({ all: true, project: true });
+    expect(result.responseMatchesFullEvents).toEqual({ all: true, allClosed: true, project: true });
     expect(result.notificationsMatchFullEvents).toBe(true);
-  }, 300_000);
+    if (!result.usesLegacyTaskDurations) {
+      for (const rowsRead of [
+        result.rowsRead.all,
+        result.rowsRead.allClosed,
+        result.rowsRead.project,
+      ]) {
+        expect(rowsRead).toMatchObject({
+          endedChatRows: 0,
+          unexpectedRows: 0,
+          duplicateTypeRows: 0,
+          missingRows: 0,
+          extraRows: 0,
+          matchesExpected: true,
+        });
+      }
+    }
+  }, 600_000);
 });

@@ -436,6 +436,14 @@ export const conversationWork = sqliteTable("conversation_work", {
   growingSince: integer("growing_since"),
 });
 
+export const conversationDoneWork = sqliteTable("conversation_done_work", {
+  conversationId: text("conversation_id")
+    .primaryKey()
+    .references(() => conversations.id, { onDelete: "cascade" }),
+  completedAt: integer("completed_at").notNull(),
+  workDurationMs: integer("work_duration_ms"),
+});
+
 export const timelineReports = sqliteTable(
   "timeline_reports",
   {

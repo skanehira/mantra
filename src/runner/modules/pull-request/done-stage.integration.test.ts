@@ -11,6 +11,7 @@ import {
   openMigratedDatabase,
   removeTempHome,
 } from "../../../shared/db/test-helpers";
+import { conversationEvents, timelineEntries } from "../../../shared/db/schema";
 import type { ConversationEvent } from "../../../shared/events";
 import type { LogEntry } from "../../../shared/log";
 import { createGitCli } from "../../../shared/workspace/git-cli";
@@ -82,6 +83,10 @@ async function setup(options: { gitDeadline?: () => AbortSignal; agentRules?: un
     idle,
     stageNotices,
     stageLogs: () => logs.filter((entry) => entry.component === "runner.stage"),
+    doneWorkLogs: () =>
+      logs.filter(
+        (entry) => entry.message === "完了のカードの作業にかかった時間を保存できませんでした。",
+      ),
     directory: (name: string) => {
       const path = join(home, name);
       mkdirSync(path);
@@ -123,6 +128,18 @@ async function setup(options: { gitDeadline?: () => AbortSignal; agentRules?: un
       database.sqlite.prepare("SELECT stage FROM conversations WHERE id = ?").get(id) as {
         stage: string | null;
       },
+    stageChangedAt: (id: string) =>
+      (
+        database.sqlite
+          .prepare("SELECT stage_changed_at AS at FROM conversations WHERE id = ?")
+          .get(id) as { at: number }
+      ).at,
+    doneWork: (id: string) =>
+      database.sqlite
+        .prepare(
+          "SELECT completed_at AS completedAt, work_duration_ms AS workDurationMs FROM conversation_done_work WHERE conversation_id = ?",
+        )
+        .get(id) as { completedAt: number; workDurationMs: number | null } | undefined,
     events: (id: string) =>
       database.sqlite
         .prepare(
@@ -225,6 +242,72 @@ describe("完了の知らせの受け付け", () => {
     await expect.poll(() => f.runner.runtime.store.get(thread)?.runState).toBe("stopped");
   });
 
+  it("AI の完了の知らせで終了したときの作業にかかった時間を保存し、設計完了からの完了でも新しい完了の時刻で上書きする", async () => {
+    const f = await setup();
+    const id = await f.start();
+    f.database.db
+      .insert(timelineEntries)
+      .values([
+        {
+          conversationId: id,
+          phase: 1,
+          seq: 1,
+          at: 1_000,
+          toolUseId: "call-1",
+          ops: [{ op: "add", id: "a", title: "調べる", status: "in_progress" }],
+        },
+        {
+          conversationId: id,
+          phase: 1,
+          seq: 2,
+          at: 5_000,
+          toolUseId: "call-2",
+          ops: [{ op: "update", id: "a", status: "completed" }],
+        },
+      ])
+      .run();
+    f.database.db
+      .insert(conversationEvents)
+      .values([
+        {
+          conversationId: id,
+          seq: 1,
+          type: "assistant_text",
+          payload: { text: "作業", parent_tool_use_id: null },
+          createdAt: 1_000,
+        },
+        {
+          conversationId: id,
+          seq: 2,
+          type: "turn_end",
+          payload: { subtype: "success" },
+          createdAt: 5_000,
+        },
+      ])
+      .run();
+
+    expect(await f.report(id, "done")).toEqual(recorded);
+    expect(f.doneWork(id)).toEqual({
+      completedAt: f.stageChangedAt(id),
+      workDurationMs: 4_000,
+    });
+
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage = 'design_completed', stage_changed_at = 1000, stage_manual = 0 WHERE id = ?",
+      )
+      .run(id);
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversation_done_work SET completed_at = 1000, work_duration_ms = 1 WHERE conversation_id = ?",
+      )
+      .run(id);
+    expect(await f.report(id, "done")).toEqual(recorded);
+    const updatedAt = f.stageChangedAt(id);
+    expect(updatedAt).not.toBe(1_000);
+    expect(f.doneWork(id)).toEqual({ completedAt: updatedAt, workDurationMs: 4_000 });
+  });
+
   it("（US-093）会話が worktree を使わずプロジェクトの clone で作業しているときは、未コミットの変更があっても、AI の完了の知らせが記録される", async () => {
     const f = await setup();
     const clone = f.repository("clone");
@@ -280,6 +363,30 @@ describe("完了の知らせの受け付け", () => {
     expect(await f.report(id, "done")).toEqual(recorded);
 
     expect(f.stage(id)).toEqual({ stage: "done" });
+  });
+
+  it("AI の完了の知らせで作業にかかった時間を計算できないときは、理由をログに残して値を保存せず、完了の知らせは成功させる", async () => {
+    const f = await setup();
+    const id = await f.start();
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES (?, ?, ?, ?, ?)",
+      )
+      .run(id, 1, "assistant_text", "{invalid", 1_000);
+
+    expect(await f.report(id, "done")).toEqual(recorded);
+
+    expect(f.stage(id)).toEqual({ stage: "done" });
+    expect(f.doneWork(id)).toBeUndefined();
+    expect(f.doneWorkLogs()).toEqual([
+      {
+        level: "error",
+        component: "runner.agent",
+        conversation_id: id,
+        message: "完了のカードの作業にかかった時間を保存できませんでした。",
+        error: expect.any(Error),
+      },
+    ]);
   });
 
   it.each(["発言", "質問への回答"] as const)(

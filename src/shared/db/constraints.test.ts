@@ -102,6 +102,9 @@ function seedConversationChildren(
   sqlite
     .prepare("INSERT INTO questions (id, conversation_id, seq, kind, text) VALUES (?, ?, ?, ?, ?)")
     .run(`question-${suffix}`, conversationId, 1, "text", "質問");
+  sqlite
+    .prepare("INSERT INTO conversation_done_work (conversation_id, completed_at) VALUES (?, ?)")
+    .run(conversationId, 1);
 }
 
 const conversationChildTables = [
@@ -111,6 +114,7 @@ const conversationChildTables = [
   "pending_answers",
   "stock_items",
   "questions",
+  "conversation_done_work",
 ];
 
 describe("データベースの制約", () => {

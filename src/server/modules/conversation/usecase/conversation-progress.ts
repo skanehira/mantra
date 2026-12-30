@@ -9,14 +9,8 @@ import type {
   ProgressDependencies,
   ProgressError,
   ProgressEvent,
-  ProgressRepositoryPort,
-  TaskDurationRequest,
 } from "../domain/progress-port";
-import {
-  replayTaskSpans,
-  replayTimeline,
-  sumLeafTaskDurations,
-} from "../../../../shared/progress/timeline-replay";
+import { replayTimeline } from "../../../../shared/progress/timeline-replay";
 import { buildTimelineComments } from "./timeline-comments";
 
 export async function conversationProgress(
@@ -114,69 +108,4 @@ export function treeProgress(
   for (const [id, { completed, task, startedAt }] of summaries.value)
     progress.set(id, { progress: completed * 100, task, startedAt });
   return progress;
-}
-
-const durationCaches = new WeakMap<ProgressRepositoryPort, Map<string, number | null>>();
-const durationCacheLimit = 200;
-
-function durationKey({ conversationId, completedAt, lastSeq }: TaskDurationRequest): string {
-  return `${conversationId}:${completedAt}:${lastSeq}`;
-}
-
-function durationCache(repository: ProgressRepositoryPort): Map<string, number | null> {
-  let cache = durationCaches.get(repository);
-  if (!cache) {
-    cache = new Map();
-    durationCaches.set(repository, cache);
-  }
-  return cache;
-}
-
-export function taskDurations(
-  requests: readonly TaskDurationRequest[],
-  deps: ProgressDependencies,
-): Map<string, number | null> {
-  if (!requests.length) return new Map();
-  const cache = durationCache(deps.repository);
-  const resolved = new Map<string, number | null>();
-  const misses: TaskDurationRequest[] = [];
-  for (const request of requests) {
-    const key = durationKey(request);
-    if (cache.has(key)) resolved.set(key, cache.get(key) ?? null);
-    else misses.push(request);
-  }
-  if (misses.length) {
-    const ids = [...new Set(misses.map(({ conversationId }) => conversationId))];
-    const read = deps.repository.readTimelineSnapshot((reader) => ({
-      plans: reader.plans(ids),
-      events: reader.events(ids),
-    }));
-    if (read.isErr()) {
-      for (const request of misses) resolved.set(durationKey(request), null);
-    } else {
-      for (const request of misses) {
-        const journal = read.value.plans.get(request.conversationId);
-        const events = read.value.events.get(request.conversationId) ?? [];
-        const value =
-          journal === undefined
-            ? null
-            : sumLeafTaskDurations(
-                replayTaskSpans(journal),
-                request.completedAt,
-                normalizedRecords(events),
-              );
-        const key = durationKey(request);
-        resolved.set(key, value);
-        cache.set(key, value);
-        while (cache.size > durationCacheLimit) {
-          const oldest = cache.keys().next().value;
-          if (oldest === undefined) break;
-          cache.delete(oldest);
-        }
-      }
-    }
-  }
-  return new Map(
-    requests.map((request) => [request.conversationId, resolved.get(durationKey(request)) ?? null]),
-  );
 }

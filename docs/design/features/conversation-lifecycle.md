@@ -149,7 +149,7 @@ Space f と `:find <語>` で開くモーダルの状態を、ブラウザのタ
 - 終了した会話とは、工程が `done`・`design_completed`・`withdrawn` の会話である (工程の決め方は `features/conversation-stage.md`「会話の工程の決め方」)。終了した会話は左のツリーには出さず、一覧のボードには工程の分類によらず完了のカラムに出す (BR-030。一覧とツリーの作りは `features/inbox.md`「ボードのカラム」、工程の分類は `features/conversation-stage.md`「会話の工程の決め方」)
 - 完了 (`done`・`design_completed`) は、依頼した作業を終えたか設計を完了した状態である。教訓の抽出と自動削除の対象になる。取り下げ (`withdrawn`) は、途中で止めた会話を置く状態である。教訓の抽出と自動削除の対象にならない。どちらも、動いている AI とスレッドを止め、通知を取り下げ、マージ待ちの行を消し、worktree を条件に従って片付ける
 - 設計の完了は締めくくりではない。設計と実装の会話は独立して終えられる。AI が作った会話も元の会話から独立して終えられる。終了した相手をリンクで開いても、続きを送るまで終了したままにする。削除時の対応は `features/design-implementation.md`「会話の対応とリンク」と `features/conversation-creation.md`「元の会話のリンク」に従う
-- 終了で変わるのは、工程 (`done`・`design_completed`・`withdrawn`) と `stage_changed_at`・`stage_manual`、`conversation_merge_approvals` (`merged_at` がある行は残す)・`conversation_merge_queue`・`conversation_pr_merges`・`worktree_preparations` の行、通知、worktree である。`run_state` は変えない。完了・取り下げの操作では、`stage` と `stage_changed_at` と `stage_manual` を画面のサーバーが書く。AI の知らせ・設計の完了・マージの操作・入力で工程を戻すときはランナーが書く (`features/runtime.md`「書くプロセスの分担」)
+- 終了で変わるのは、工程 (`done`・`design_completed`・`withdrawn`) と `stage_changed_at`・`stage_manual`、`conversation_done_work` (求めた作業にかかった時間。完了の時刻が空の会話には作らない)、`conversation_merge_approvals` (`merged_at` がある行は残す)・`conversation_merge_queue`・`conversation_pr_merges`・`worktree_preparations` の行、通知、worktree である。`run_state` は変えない。完了・取り下げの操作では、`stage` と `stage_changed_at` と `stage_manual` を画面のサーバーが書く。AI の知らせ・設計の完了・マージの操作・入力で工程を戻すときはランナーが書く (`features/runtime.md`「書くプロセスの分担」)
 - スレッドを終えるときと、スレッドに返信して元の会話の工程を応答に戻すときは、これまでどおりスレッドの `closed_at` で表す。スレッドを終える操作は `features/stock-thread.md` が持つ
 - 画面は UI_SKETCH.html の `pc-conv--end` (完了・取り下げの確認)、`pc-home--end` (一覧のカードの `dd` から出した確認)、`pc-search` (会話検索の fuzzy finder) を手本にする
 - 会話検索の fuzzy finder は :resume と同じモーダルで、検索欄・候補の一覧・プレビューを持つ (`features/conversation-resume.md`「状態機械: 会話を探すモーダル」「プレビューを読む」)。プレビューは読み取り用の描画を使い、ウィンドウとして登録しない
@@ -245,8 +245,8 @@ Space f と `:find <語>` で開くモーダルの状態を、ブラウザのタ
 2. ランナーで会話の終了を予約する。止める指定なしで AI が作業中なら 409 にする。止める指定があれば、AI を止めて実行を手放す
 3. 会話の予約を取ってからスレッドの一覧を読み、1 件ずつ終了を予約する。動いている AI は止める。スレッドの `closed_at` は変えない (BR-097)
 4. ランナーは会話とスレッドの利用枠の戻りを待つタイマーを一時停止する。予約の期限は `features/stock-thread.md`「終了の予約に使う内部の口」に従う
-5. 画面のサーバーはトランザクション内で予約を確認する。`stage` を `done`、`stage_changed_at` をその時刻、`stage_manual` を真にし、工程の移り変わりの記録を足す (きっかけ `manual`)。`conversation_merge_approvals` の `merged_at` が空の行、`conversation_merge_queue`、`conversation_pr_merges`、`worktree_preparations` の行を消す。その時点で未取り下げの通知 ID を保存する。列の行を消したときは、同じプロジェクトで列に並んでいる会話に `merge` の知らせを出す
-6. 予約を解く (`/conversations/:id/release/complete`)。ランナーは会話の工程が完了 (`done`・`design_completed`) であることを確かめ、合図 `conversationCompleted` を出す。拾う列が、この合図を受けて会話とスレッドを足す (`features/lessons.md`「拾う列」)
+5. 画面のサーバーはトランザクション内で予約を確認する。`stage` を `done`、`stage_changed_at` をその時刻、`stage_manual` を真にし、工程の移り変わりの記録を足す (きっかけ `manual`)。`conversation_merge_approvals` の `merged_at` が空の行、`conversation_merge_queue`、`conversation_pr_merges`、`worktree_preparations` の行を消す。`conversation_done_work` の行を求めた作業にかかった時間で保存する (`features/inbox.md`「完了のカードの作業にかかった時間」)。その時点で未取り下げの通知 ID を保存する。列の行を消したときは、同じプロジェクトで列に並んでいる会話に `merge` の知らせを出す
+6. 予約を解く (`/conversations/:id/release/complete`)。ランナーは会話の工程が完了 (`done`・`design_completed`) であることを確かめ、合図 `conversationCompleted` を出す。同じ完了の時刻の `conversation_done_work` の行は画面のサーバーが保存済みなので、ランナーは書かない。拾う列が、この合図を受けて会話とスレッドを足す (`features/lessons.md`「拾う列」)
 7. 配信の `inbox` へ、この会話の id を入れた `changed` を送る。一覧・ツリー・プロジェクトの画面が読み直す (`features/runtime.md`「配信 (`/ws`)」)
 8. 取り下げる通知は保存した ID のものに限る (`features/inbox.md`「ほかの端末の通知を消す」)。処理に失敗した場合も完了の時刻を返す。再試行では同じ ID を使い、起動したときと、同じ会話の終了の操作・知らせのときに試し直す
 9. 会話の worktree を消す (「終了した会話の worktree を消す」)。結果を応答の `worktree` に入れる。消せなくても、完了のことは取り消さない
@@ -254,7 +254,7 @@ Space f と `:find <語>` で開くモーダルの状態を、ブラウザのタ
 - ランナーにつながらなければ 503 を返し、工程を書かない
 - ストック、送る前の回答、書きかけ、届く前の指示、質問の一覧には触れない (BR-029、BR-097)
 - 取り下げの会話でも完了にできる。そのときも同じ手順で `done` にし、完了の後処理をする
-- AI の `done` の知らせ、設計の完了 (`complete_design`)、マージの操作、PR がすべて merge されて工程が `done` か `design_completed` になったときも、完了として扱う。画面のサーバーは、ランナーから工程の知らせを受けたときと、求め直した工程が完了になったときに、通知の取り下げを試し、工程が完了 (`done`・`design_completed`) なら worktree を片付ける。ランナーは、工程が完了になったとき (AI の `done`・設計の完了・マージの操作・PR の確認で完了になったときと、画面のサーバーからの予約の解除で完了のとき) に、その会話のスレッドを止め、合図 `conversationCompleted` を出す
+- AI の `done` の知らせ、設計の完了 (`complete_design`)、マージの操作、PR がすべて merge されて工程が `done` か `design_completed` になったときも、完了として扱う。画面のサーバーは、ランナーから工程の知らせを受けたときと、求め直した工程が完了になったときに、通知の取り下げを試し、工程が完了 (`done`・`design_completed`) なら worktree を片付ける。ランナーは、工程が完了になったときに、その会話のスレッドを止め、合図 `conversationCompleted` を出す。工程が完了になるのは、AI の `done`・設計の完了・マージの操作・PR の確認で完了になったときと、画面のサーバーからの予約の解除で完了のときである。工程を終了に書く操作のあとで会話の行を読み直し、求め直した工程が終了していれば、`conversation_done_work` の行を求めて保存する (同じ完了の時刻の行があれば書かない) (`features/inbox.md`「完了のカードの作業にかかった時間」)
 - 設計完了の会話では、実装の会話が worktree を引き継いでいれば、その会話が worktree を作業ディレクトリにしているので条件 2 (`shared`) で残る。実装の会話を作らないときや、実装の会話がプロジェクトのルートで始まるとき (`dev-impl`) は、ほかに worktree を使う会話が無いので、条件に従って消す。設計の完了と実装の会話の作成は同じトランザクションで確定するので、引き継ぐときは片付ける時点で実装の会話が worktree を作業ディレクトリにしている。順は `features/design-implementation.md`「作成と配達の順」に従う
 
 決定: 設計完了の会話でも、worktree を消す条件をそのまま当てる。実装の会話が引き継いでいれば `shared` で残す
@@ -269,7 +269,7 @@ Space f と `:find <語>` で開くモーダルの状態を、ブラウザのタ
 2. ランナーで会話の終了を予約する。止める指定なしで AI が作業中なら 409 にする。止める指定があれば、AI を止めて実行を手放す
 3. 会話の予約を取ってからスレッドの一覧を読み、1 件ずつ終了を予約する。動いている AI は止める。スレッドの `closed_at` は変えない (BR-097)
 4. ランナーは会話とスレッドの利用枠の戻りを待つタイマーを一時停止する
-5. 画面のサーバーはトランザクション内で予約を確認する。`stage` を `withdrawn`、`stage_changed_at` をその時刻、`stage_manual` を真にし、工程の移り変わりの記録を足す (きっかけ `manual`、工程 `withdrawn`)。`conversation_merge_approvals` の `merged_at` が空の行、`conversation_merge_queue`、`conversation_pr_merges`、`worktree_preparations` の行を消す。その時点で未取り下げの通知 ID を保存する。列の行を消したときは、同じプロジェクトで列に並んでいる会話に `merge` の知らせを出す
+5. 画面のサーバーはトランザクション内で予約を確認する。`stage` を `withdrawn`、`stage_changed_at` をその時刻、`stage_manual` を真にし、工程の移り変わりの記録を足す (きっかけ `manual`、工程 `withdrawn`)。`conversation_merge_approvals` の `merged_at` が空の行、`conversation_merge_queue`、`conversation_pr_merges`、`worktree_preparations` の行を消す。`conversation_done_work` の行も保存する (値は完了と同じく、求めた作業にかかった時間)。その時点で未取り下げの通知 ID を保存する。列の行を消したときは、同じプロジェクトで列に並んでいる会話に `merge` の知らせを出す
 6. 予約を解く (`/conversations/:id/release/complete`)。ランナーは工程が完了でないので、合図を出さない。拾う列に足さない
 7. 配信の `inbox` へ、この会話の id を入れた `changed` を送る
 8. 取り下げる通知は保存した ID のものに限る。処理に失敗した場合も取り下げの時刻を返す。再試行では同じ ID を使い、起動したときと、同じ会話の終了の操作・知らせのときに試し直す

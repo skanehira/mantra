@@ -422,6 +422,13 @@ it("取り下げた会話を一覧の完了に載せ、ツリーからは外し�
     { ids: ["chat", "thread"], present: [{ id: "chat" }, { id: "thread" }] },
   ]);
   expect(f.inboxChanges).toEqual([["chat"]]);
+  expect(
+    f.sqlite
+      .prepare(
+        "SELECT completed_at AS completedAt, work_duration_ms AS workDurationMs FROM conversation_done_work WHERE conversation_id='chat'",
+      )
+      .get(),
+  ).toEqual({ completedAt: closedAt, workDurationMs: null });
   expect(f.sqlite.prepare("SELECT id,dismissed_at FROM notifications ORDER BY id").all()).toEqual([
     { id: "chat", dismissed_at: closedAt },
     { id: "thread", dismissed_at: closedAt },
@@ -555,6 +562,13 @@ it("完了にするとランナーが完了の合図を出し、取り下げで�
     await f.request("POST", "/conversations/complete-chat/complete", { stopIfWorking: false }),
   ).toEqual({ status: 200, body: { stageChangedAt: closedAt, worktree: null } });
   expect(completed).toEqual(["complete-chat"]);
+  expect(
+    f.sqlite
+      .prepare(
+        "SELECT completed_at AS completedAt, work_duration_ms AS workDurationMs FROM conversation_done_work WHERE conversation_id='complete-chat'",
+      )
+      .get(),
+  ).toEqual({ completedAt: closedAt, workDurationMs: null });
   expect(
     await f.request("POST", "/conversations/withdraw-chat/withdraw", { stopIfWorking: false }),
   ).toEqual({ status: 200, body: { stageChangedAt: closedAt, worktree: null } });

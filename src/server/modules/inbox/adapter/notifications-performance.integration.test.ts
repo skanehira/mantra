@@ -143,6 +143,7 @@ describe.skipIf(!copyPath)("実データの写しでの通知の再計算の回�
           return base.load(projectId, options);
         },
         loadSwitcher: () => base.loadSwitcher(),
+        loadDoneWork: (ids) => base.loadDoneWork(ids),
       };
       let nextId = 0;
       const hub = new WsHub(opened.sqlite, {

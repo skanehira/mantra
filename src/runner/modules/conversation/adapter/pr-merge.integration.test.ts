@@ -495,6 +495,18 @@ describe("PR を出して CI がパスしたらマージする結合テスト", 
       .toEqual({ stage: "done" });
     expect(f.mergeCalls()).toEqual([`pr merge ${f.url} --squash`]);
     expect(f.row("c")).toBeUndefined();
+    const changedAt = (
+      f.database.sqlite
+        .prepare("SELECT stage_changed_at AS at FROM conversations WHERE id='c'")
+        .get() as { at: number }
+    ).at;
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT completed_at AS completedAt, work_duration_ms AS workDurationMs FROM conversation_done_work WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ completedAt: changedAt, workDurationMs: null });
     const approval = f.database.sqlite
       .prepare(
         "SELECT merged_at AS mergedAt, merge_failed_issues AS failed, cleanup_requested_at AS cleanupRequestedAt FROM conversation_merge_approvals WHERE conversation_id='c'",

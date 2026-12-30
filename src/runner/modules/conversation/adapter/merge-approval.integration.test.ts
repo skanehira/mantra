@@ -517,6 +517,18 @@ describe("マージ承認とローカルでのマージの結合テスト", () =
         )
         .get(),
     ).toEqual({ stage: "done", changedAt: expect.any(Number), manual: 0 });
+    const changedAt = (
+      f.database.sqlite
+        .prepare("SELECT stage_changed_at AS at FROM conversations WHERE id='c'")
+        .get() as { at: number }
+    ).at;
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT completed_at AS completedAt, work_duration_ms AS workDurationMs FROM conversation_done_work WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ completedAt: changedAt, workDurationMs: null });
     expect(f.events("c")).toEqual([
       { seq: 1, stage: "done", trigger: "merge", at: expect.any(Number) },
     ]);

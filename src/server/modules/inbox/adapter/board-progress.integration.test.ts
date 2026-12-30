@@ -13,13 +13,12 @@ import {
   timelineSummaries,
 } from "../../../../shared/db/schema";
 import { ulid } from "ulid";
-import { asc, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import * as schema from "../../../../shared/db/schema";
-import type { ProgressEvent } from "../../../../shared/progress/events";
 import { ManualClock } from "../../../../test/manual-clock";
 import { readRecordedTimelinePlans } from "../../../../shared/progress/sqlite-timeline";
 import { replayTimeline } from "../../../../shared/progress/timeline-replay";
+import { backfillDoneWork } from "../../../../shared/progress/done-work";
 import {
   createTempHome,
   openMigratedDatabase,
@@ -29,6 +28,7 @@ import {
 import { inboxResponseSchema } from "../../../../shared/inbox/schema";
 import { createApp } from "../../../app";
 import { createProgressRepository } from "../../conversation/adapter/progress-repository";
+import { createLifecycleRepository } from "../../conversation/adapter/lifecycle-repository";
 import { incomingWith } from "../../identity/test-support";
 import { createInboxRepository } from "./inbox-repository";
 
@@ -338,6 +338,19 @@ it("（US-002）完了のカードの作業にかかった時間は、タイム�
       ]),
     ])
     .run();
+  expect(backfillDoneWork(database.sqlite)).toEqual({ saved: 5 });
+  expect(
+    database.sqlite
+      .prepare(
+        "SELECT conversation_id AS id, completed_at AS completedAt, work_duration_ms AS workDurationMs FROM conversation_done_work ORDER BY conversation_id",
+      )
+      .all(),
+  ).toEqual(
+    expect.arrayContaining([
+      { id: withTimeline, completedAt: doneAt, workDurationMs: 31 * minute },
+      { id: withoutTimeline, completedAt: closedAt, workDurationMs: null },
+    ]),
+  );
   const board = inboxResponseSchema.parse(
     await (await boardApp().request("/api/inbox", {}, incomingWith("127.0.0.1", 1234))).json(),
   );
@@ -609,7 +622,7 @@ it("（US-069）更新前に計画を立てていた会話は、更新したあ�
   ]);
 });
 
-it("同じ一覧を続けて取得したときは完了のカードの会話の記録を読み直さず、表示しない完了のカードの記録は読まない", async () => {
+it("同じ一覧を続けて取得しても closed=all で広げても、完了のカードのために終了したチャットのイベントを読まない", async () => {
   const minute = 60_000;
   const base = 1_700_000_000_000;
   const shown = ulid(base + 2_000);
@@ -697,160 +710,279 @@ it("同じ一覧を続けて取得したときは完了のカードの会話の�
       },
     ])
     .run();
-  const baseRepository = createProgressRepository(database.db, database.sqlite);
-  const eventReads: string[][] = [];
-  const app = createApp({
-    build: "test",
-    inbox: {
-      repository: createInboxRepository(() => database.db),
-      resetTime: () => "",
-      closedShown: 1,
-    },
-    progress: {
-      repository: {
-        ...baseRepository,
-        readTimelineSnapshot: (read) =>
-          baseRepository.readTimelineSnapshot((reader) =>
-            read({
-              ...reader,
-              events: (ids) => {
-                eventReads.push([...ids]);
-                return reader.events(ids);
-              },
-            }),
-          ),
-      },
-    },
-  });
-  const first = inboxResponseSchema.parse(
-    await (await app.request("/api/inbox", {}, incomingWith("127.0.0.1", 1234))).json(),
-  );
-  const firstCards = first.columns.find(({ name }) => name === "done")?.cards ?? [];
-  expect(firstCards.map(({ id, workDurationMs }) => [id, workDurationMs])).toEqual([[shown, 2000]]);
-  const second = inboxResponseSchema.parse(
-    await (await app.request("/api/inbox", {}, incomingWith("127.0.0.1", 1234))).json(),
-  );
-  expect({
-    reads: eventReads,
-    second: (second.columns.find(({ name }) => name === "done")?.cards ?? []).map(
-      ({ id, workDurationMs }) => [id, workDurationMs],
-    ),
-  }).toEqual({ reads: [[shown]], second: [[shown, 2000]] });
-  database.db.update(conversations).set({ lastSeq: 3 }).where(eq(conversations.id, shown)).run();
-  const third = inboxResponseSchema.parse(
-    await (await app.request("/api/inbox", {}, incomingWith("127.0.0.1", 1234))).json(),
-  );
-  expect({
-    reads: eventReads,
-    third: (third.columns.find(({ name }) => name === "done")?.cards ?? []).map(
-      ({ id, workDurationMs }) => [id, workDurationMs],
-    ),
-  }).toEqual({ reads: [[shown], [shown]], third: [[shown, 2000]] });
-});
-
-it("完了のカードの作業にかかった時間の記録の読み込みが、全件を読んだときと同じ結果になる", () => {
-  const base = 1_700_000_000_000;
-  const first = ulid(base);
-  const second = ulid(base + 1_000);
-  database.db
-    .insert(conversations)
-    .values([
-      {
-        id: first,
-        projectId: "p",
-        kind: "chat",
-        cwd: "/p",
-        runState: "idle",
-        stage: "done",
-        stageChangedAt: base + 10_000,
-        stageManual: true,
-      },
-      {
-        id: second,
-        projectId: "p",
-        kind: "chat",
-        cwd: "/p",
-        runState: "idle",
-        stage: "done",
-        stageChangedAt: base + 20_000,
-        stageManual: true,
-      },
-    ])
-    .run();
-  const event = (conversationId: string, seq: number, type: string, payload: unknown) => ({
-    conversationId,
-    seq,
-    type,
-    payload,
-    createdAt: base + seq * 100,
-    ...(seq === 2 ? { sdkUuid: `sdk-${conversationId}-${seq}` } : {}),
-  });
-  database.db
-    .insert(conversationEvents)
-    .values([
-      event(second, 3, "turn_end", { subtype: "success" }),
-      event(first, 2, "assistant_text", { text: "応答", parent_tool_use_id: null }),
-      event(second, 1, "user_message", { origin: "developer", text: "依頼" }),
-      event(first, 1, "user_message", { origin: "developer", text: "最初" }),
-      event(first, 3, "stopped", { reason: "user" }),
-    ])
-    .run();
-  database.db
-    .insert(timelineEntries)
-    .values([
-      {
-        conversationId: first,
-        phase: 1,
-        seq: 1,
-        at: base,
-        toolUseId: "call-1",
-        ops: [{ op: "add", id: "a", title: "調べる", status: "in_progress" }],
-      },
-      {
-        conversationId: second,
-        phase: 1,
-        seq: 1,
-        at: base + 1_000,
-        toolUseId: "call-2",
-        ops: [{ op: "add", id: "b", title: "実装", status: "in_progress" }],
-      },
-    ])
-    .run();
-
-  const prepared: string[] = [];
+  database.sqlite
+    .prepare(
+      "INSERT INTO conversation_done_work (conversation_id, completed_at, work_duration_ms) VALUES (?, ?, ?)",
+    )
+    .run(shown, base + 20 * minute, 2_000);
+  database.sqlite
+    .prepare(
+      "INSERT INTO conversation_done_work (conversation_id, completed_at, work_duration_ms) VALUES (?, ?, ?)",
+    )
+    .run(hidden, base + 10 * minute, 3_000);
+  let eventReads = 0;
   const counting = new Proxy(database.sqlite, {
     get(target, property) {
       if (property === "prepare") {
         return (sqlText: string) => {
-          prepared.push(sqlText);
-          return target.prepare(sqlText);
+          const statement = target.prepare(sqlText);
+          if (!/from\s+"?conversation_events"?/i.test(sqlText)) return statement;
+          return new Proxy(statement, {
+            get(stmtTarget, stmtProperty) {
+              if (stmtProperty === "all" || stmtProperty === "get") {
+                return (...args: unknown[]) => {
+                  const method = stmtTarget[stmtProperty] as unknown as (
+                    ...methodArgs: unknown[]
+                  ) => unknown;
+                  const result = method.apply(stmtTarget, args);
+                  eventReads +=
+                    result === undefined ? 0 : Array.isArray(result) ? result.length : 1;
+                  return result;
+                };
+              }
+              const value = Reflect.get(stmtTarget, stmtProperty, stmtTarget);
+              return typeof value === "function" ? value.bind(stmtTarget) : value;
+            },
+          });
         };
       }
       const value = Reflect.get(target, property, target);
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  const repository = createProgressRepository(drizzle(counting, { schema }), counting);
-  const expected = new Map<string, ProgressEvent[]>();
-  for (const row of database.db
-    .select()
-    .from(conversationEvents)
-    .where(inArray(conversationEvents.conversationId, [first, second]))
-    .orderBy(asc(conversationEvents.conversationId), asc(conversationEvents.seq))
-    .all()) {
-    const list = expected.get(row.conversationId) ?? [];
-    list.push({ seq: row.seq, type: row.type, payload: row.payload, createdAt: row.createdAt });
-    expected.set(row.conversationId, list);
-  }
+  const app = createApp({
+    build: "test",
+    inbox: {
+      repository: createInboxRepository(() => drizzle(counting, { schema })),
+      resetTime: () => "",
+      closedShown: 1,
+    },
+  });
+  const readDoneCards = async (path: string) => {
+    const body = inboxResponseSchema.parse(
+      await (await app.request(path, {}, incomingWith("127.0.0.1", 1234))).json(),
+    );
+    return (body.columns.find(({ name }) => name === "done")?.cards ?? []).map(
+      ({ id, workDurationMs }) => [id, workDurationMs],
+    );
+  };
+  expect(await readDoneCards("/api/inbox")).toEqual([[shown, 2_000]]);
+  expect(await readDoneCards("/api/inbox")).toEqual([[shown, 2_000]]);
+  expect(await readDoneCards("/api/inbox?closed=all")).toEqual([
+    [shown, 2_000],
+    [hidden, 3_000],
+  ]);
+  expect(eventReads).toBe(0);
+});
 
-  const read = repository.readTimelineSnapshot((reader) =>
-    reader.events([second, first, "missing"]),
+it("終了したときの保存と一覧の取得", async () => {
+  const minute = 60_000;
+  const base = 1_700_000_000_000;
+  const completed = ulid(base);
+  const mismatch = ulid(base + 1);
+  const empty = ulid(base + 2);
+  const missing = ulid(base + 3);
+  const broken = ulid(base + 4);
+  const noTime = ulid(base + 5);
+  database.db
+    .insert(conversations)
+    .values([
+      {
+        id: completed,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "idle",
+        stage: "implement",
+        stageChangedAt: base + 1_000,
+      },
+      {
+        id: mismatch,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "idle",
+        stage: "done",
+        stageChangedAt: base + 20 * minute,
+        stageManual: true,
+      },
+      {
+        id: empty,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "idle",
+        stage: "done",
+        stageChangedAt: base + 30 * minute,
+        stageManual: true,
+      },
+      {
+        id: missing,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "idle",
+        stage: "done",
+        stageChangedAt: base + 40 * minute,
+        stageManual: true,
+      },
+      {
+        id: broken,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "idle",
+        stage: "implement",
+        stageChangedAt: base + 1_000,
+      },
+      {
+        id: noTime,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "idle",
+        stage: "done",
+        stageChangedAt: null,
+        stageManual: true,
+      },
+    ])
+    .run();
+  database.db
+    .insert(timelineEntries)
+    .values([
+      {
+        conversationId: completed,
+        phase: 1,
+        seq: 1,
+        at: base + minute,
+        toolUseId: "call-1",
+        ops: [{ op: "add", id: "a", title: "調べる", status: "in_progress" }],
+      },
+      {
+        conversationId: completed,
+        phase: 1,
+        seq: 2,
+        at: base + 5 * minute,
+        toolUseId: "call-2",
+        ops: [{ op: "update", id: "a", status: "completed" }],
+      },
+    ])
+    .run();
+  database.db
+    .insert(conversationEvents)
+    .values([
+      {
+        conversationId: completed,
+        seq: 1,
+        type: "user_message",
+        payload: { origin: "developer", text: "依頼" },
+        createdAt: base + minute,
+      },
+      {
+        conversationId: completed,
+        seq: 2,
+        type: "turn_end",
+        payload: { subtype: "success" },
+        createdAt: base + 5 * minute,
+      },
+    ])
+    .run();
+  database.sqlite
+    .prepare(
+      "INSERT INTO conversation_done_work (conversation_id, completed_at, work_duration_ms) VALUES (?, ?, ?)",
+    )
+    .run(mismatch, base + 10 * minute, 999);
+  database.sqlite
+    .prepare(
+      "INSERT INTO conversation_done_work (conversation_id, completed_at, work_duration_ms) VALUES (?, ?, ?)",
+    )
+    .run(empty, base + 30 * minute, null);
+  database.sqlite
+    .prepare(
+      "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .run(broken, 1, "user_message", "{invalid", base + 1_000);
+  const logs: { conversationId: string; message: string }[] = [];
+  const repository = createLifecycleRepository(
+    () => database,
+    (conversationId, message) => logs.push({ conversationId, message }),
   );
-  expect(read._unsafeUnwrap()).toEqual(expected);
-  expect(prepared.filter((sql) => /conversation_events/i.test(sql))).toHaveLength(1);
+  const complete = (id: string, at: number) =>
+    repository.transaction(() => repository.end(id, { at, stage: "done", conversationIds: [id] }));
 
-  prepared.length = 0;
-  const empty = repository.readTimelineSnapshot((reader) => reader.events([]));
-  expect(empty._unsafeUnwrap()).toEqual(new Map());
-  expect(prepared).toEqual([]);
+  complete(completed, base + 10 * minute);
+  expect(
+    database.sqlite
+      .prepare(
+        "SELECT completed_at AS completedAt, work_duration_ms AS workDurationMs FROM conversation_done_work WHERE conversation_id = ?",
+      )
+      .get(completed),
+  ).toEqual({ completedAt: base + 10 * minute, workDurationMs: 4 * minute });
+
+  complete(broken, base + 10 * minute);
+  expect(logs).toEqual([
+    { conversationId: broken, message: "完了のカードの作業にかかった時間を保存できませんでした。" },
+  ]);
+  expect(
+    database.sqlite
+      .prepare("SELECT 1 FROM conversation_done_work WHERE conversation_id = ?")
+      .get(broken),
+  ).toBeUndefined();
+
+  const board = inboxResponseSchema.parse(
+    await (await boardApp().request("/api/inbox", {}, incomingWith("127.0.0.1", 1234))).json(),
+  );
+  const durations = Object.fromEntries(
+    (board.columns.find(({ name }) => name === "done")?.cards ?? []).map((card) => [
+      card.id,
+      card.workDurationMs,
+    ]),
+  );
+  expect(durations).toEqual({
+    [completed]: 4 * minute,
+    [mismatch]: 20 * minute - 1,
+    [empty]: 30 * minute - 2,
+    [missing]: 40 * minute - 3,
+    [broken]: 10 * minute - 4,
+    [noTime]: null,
+  });
+
+  database.db
+    .insert(conversationEvents)
+    .values([
+      {
+        conversationId: completed,
+        seq: 3,
+        type: "user_message",
+        payload: { origin: "developer", text: "続き" },
+        createdAt: base + 50 * minute,
+      },
+      {
+        conversationId: completed,
+        seq: 4,
+        type: "turn_end",
+        payload: { subtype: "success" },
+        createdAt: base + 60 * minute,
+      },
+    ])
+    .run();
+  database.db
+    .insert(timelineEntries)
+    .values({
+      conversationId: completed,
+      phase: 1,
+      seq: 3,
+      at: base + 50 * minute,
+      toolUseId: "call-3",
+      ops: [{ op: "update", id: "a", status: "in_progress" }],
+    })
+    .run();
+  complete(completed, base + 60 * minute);
+  expect(
+    database.sqlite
+      .prepare(
+        "SELECT completed_at AS completedAt, work_duration_ms AS workDurationMs FROM conversation_done_work WHERE conversation_id = ?",
+      )
+      .get(completed),
+  ).toEqual({ completedAt: base + 60 * minute, workDurationMs: 14 * minute });
 });

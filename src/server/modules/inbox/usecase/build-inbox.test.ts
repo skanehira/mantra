@@ -1,4 +1,4 @@
-import { err } from "neverthrow";
+import { err, ok } from "neverthrow";
 import { describe, expect, it } from "vite-plus/test";
 import type { InboxCard, InboxResponse } from "../../../../shared/inbox/schema";
 import type { InboxConversation, InboxDependencies, InboxProject } from "../domain/ports";
@@ -9,6 +9,7 @@ const deps: InboxDependencies = {
   repository: {
     load: () => err({ code: "internal", message: "使わない" }),
     loadSwitcher: () => err({ code: "internal", message: "使わない" }),
+    loadDoneWork: () => ok(new Map()),
   },
   resetTime: () => "12:34",
 };

@@ -1,6 +1,9 @@
 import { asc, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/better-sqlite3";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vite-plus/test";
+import * as schema from "../../../../shared/db/schema";
 import {
+  conversationDoneWork,
   conversationEvents,
   conversationMergeApprovals,
   conversationPrMerges,
@@ -263,4 +266,69 @@ it("終了してマージ中の例外の会話の行・カード・通知の判�
   };
   expect(readings(loaded)).toEqual(readings(full));
   expect(readings(loaded).row?.status).toBe("最後の応答");
+});
+
+it("会話の識別子を渡したときだけ conversation_done_work の行を読み、行が無い会話は含めない", () => {
+  addConversation({
+    id: "ended",
+    kind: "chat",
+    stage: "done",
+    stageManual: true,
+    stageChangedAt: 1_000,
+  });
+  addConversation({
+    id: "no-row",
+    kind: "chat",
+    stage: "done",
+    stageManual: true,
+    stageChangedAt: 2_000,
+  });
+  opened.db
+    .insert(conversationDoneWork)
+    .values({ conversationId: "ended", completedAt: 1_000, workDurationMs: 500 })
+    .run();
+  const repository = createInboxRepository(() => opened.db);
+
+  expect(repository.loadDoneWork(["ended", "no-row"])._unsafeUnwrap()).toEqual(
+    new Map([["ended", { completedAt: 1_000, workDurationMs: 500 }]]),
+  );
+  expect(repository.loadDoneWork([])._unsafeUnwrap()).toEqual(new Map());
+});
+
+it("一覧の取得・切り替えの窓・終了したチャットを含めない取得では conversation_done_work を読まない", () => {
+  addConversation({
+    id: "ended",
+    kind: "chat",
+    stage: "done",
+    stageManual: true,
+    stageChangedAt: 1_000,
+  });
+  opened.db
+    .insert(conversationDoneWork)
+    .values({ conversationId: "ended", completedAt: 1_000, workDurationMs: 500 })
+    .run();
+  const prepared: string[] = [];
+  const counting = new Proxy(opened.sqlite, {
+    get(target, property) {
+      if (property === "prepare") {
+        return (sqlText: string) => {
+          prepared.push(sqlText);
+          return target.prepare(sqlText);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const repository = createInboxRepository(() => drizzle(counting, { schema }));
+  const doneWorkReads = () =>
+    prepared.filter((sqlText) => sqlText.includes("conversation_done_work")).length;
+
+  repository.load()._unsafeUnwrap();
+  repository.load(undefined, { includeClosedStandaloneChats: false })._unsafeUnwrap();
+  repository.loadSwitcher()._unsafeUnwrap();
+  expect(doneWorkReads()).toBe(0);
+
+  repository.loadDoneWork(["ended"])._unsafeUnwrap();
+  expect(doneWorkReads()).toBe(1);
 });

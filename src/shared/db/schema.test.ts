@@ -362,6 +362,7 @@ const expectedColumns: Record<string, string[]> = {
     "content_z",
   ],
   conversation_work: ["conversation_id", "work_time_ms", "growing_since"],
+  conversation_done_work: ["conversation_id", "completed_at", "work_duration_ms"],
   timeline_imports: ["conversation_id", "journal", "reports", "comments"],
   timeline_reports: ["conversation_id", "through_seq", "created_at", "text", "recap"],
   timeline_entries: ["conversation_id", "phase", "seq", "at", "tool_use_id", "agent_id", "ops"],

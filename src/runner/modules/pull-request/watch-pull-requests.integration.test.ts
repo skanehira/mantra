@@ -5,6 +5,7 @@ import { incomingWith } from "../../../server/modules/identity/test-support";
 import { createInboxRepository } from "../../../server/modules/inbox/adapter/inbox-repository";
 import { WsHub } from "../../../server/ws-hub";
 import { inboxResponseSchema } from "../../../shared/inbox/schema";
+import { recordDoneWork } from "../../../shared/progress/done-work";
 import { ScriptedGh } from "../../../shared/gh/scripted-gh";
 import type { GhScript } from "../../../shared/gh-script";
 import { createGhPullRequests } from "./adapter/gh-pull-requests";
@@ -48,6 +49,8 @@ function setup(responses: GhScript["responses"], existingHome?: string) {
     gh: createGhPullRequests(gh),
     now: () => at,
     changed: (id) => changes.push(id),
+    completed: (id) => recordDoneWork(database.sqlite, id),
+    saveDoneWork: (id) => recordDoneWork(database.sqlite, id),
     log: () => {},
   });
   const app = createApp({
@@ -76,6 +79,8 @@ function setup(responses: GhScript["responses"], existingHome?: string) {
       gh: createGhPullRequests(fakeGh),
       now: () => at,
       changed: (id) => changes.push(id),
+      completed: (id) => recordDoneWork(database.sqlite, id),
+      saveDoneWork: (id) => recordDoneWork(database.sqlite, id),
       log: () => {},
     });
     return { gh: fakeGh, watch: nextWatch };
@@ -437,6 +442,11 @@ describe("PR の確認の結合テスト", () => {
     });
     await f.watch.idle();
     f.watch.reportConversationStage({ conversationId: "c", stage: "done" });
+    expect(
+      f.database.sqlite
+        .prepare("SELECT 1 FROM conversation_done_work WHERE conversation_id = 'c'")
+        .get(),
+    ).toBeUndefined();
     expect(await f.card("done", "c")).toBeNull();
     expect(await f.card("urgent", "c")).toMatchObject({
       sign: "instruction",
@@ -467,6 +477,13 @@ describe("PR の確認の結合テスト", () => {
       { seq: 1, stage: "pr", trigger: "pull_request", at: 1000 },
       { seq: 2, stage: "done", trigger: "pull_request", at: 61_000 },
     ]);
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT completed_at AS completedAt, work_duration_ms AS workDurationMs FROM conversation_done_work WHERE conversation_id = 'c'",
+        )
+        .get(),
+    ).toEqual({ completedAt: 1000, workDurationMs: null });
   });
 
   it("（US-093）PR の CI が実行中のまま AI が番を終えると、カードは実装中のカラムに待ちの記号で残り、通知も出ない。CI が失敗すると、次の確認で要対応に移り通知が 1 件記録される", async () => {

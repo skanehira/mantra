@@ -29,6 +29,7 @@ import {
   type StagePullRequest,
 } from "../../../../shared/activity/stage";
 import { conversationEndedSql } from "../../../../shared/activity/stage-sql";
+import { recordDoneWork } from "../../../../shared/progress/done-work";
 import type {
   ConversationRecord,
   LifecycleRepository,
@@ -98,7 +99,10 @@ function pullRequestsFor(
   }));
 }
 
-export function createLifecycleRepository(database: () => OpenedDatabase): LifecycleRepository {
+export function createLifecycleRepository(
+  database: () => OpenedDatabase,
+  log?: (conversationId: string, message: string, error: unknown) => void,
+): LifecycleRepository {
   const conversation = (id: string) => {
     const row = database()
       .db.select(conversationFields)
@@ -253,6 +257,11 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
         .set({ stage, stageChangedAt: at, stageManual: true })
         .where(eq(conversations.id, id))
         .run();
+      try {
+        recordDoneWork(database().sqlite, id);
+      } catch (error) {
+        log?.(id, "完了のカードの作業にかかった時間を保存できませんでした。", error);
+      }
       const lastEvent = db
         .select({ stage: conversationStageEvents.stage })
         .from(conversationStageEvents)

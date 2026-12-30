@@ -6,7 +6,7 @@ import type { PrMergeStatus } from "../../../../shared/conversation/pr-merge-sta
 import type { WorkTime } from "../../../../shared/activity/work-time";
 import type { ColumnName } from "../../../../shared/inbox/schema";
 import type { Result } from "neverthrow";
-import type { ProgressEvent, TaskDurationRequest } from "../../../../shared/progress/events";
+import type { ProgressEvent } from "../../../../shared/progress/events";
 import type { Agent } from "../../../../shared/agent";
 import type { WorktreePreparationState } from "../../../../shared/workspace/worktree-preparation";
 import type { ScheduleTaskSummary } from "../../../../shared/schedule/task";
@@ -40,6 +40,7 @@ export type InboxConversation = {
   scheduleTasks?: ScheduleTaskSummary[];
   scheduleTaskCount?: number;
 };
+export type InboxDoneWork = { completedAt: number; workDurationMs: number | null };
 export type InboxPullRequest = {
   url: string;
   number: number;
@@ -73,6 +74,7 @@ export interface InboxRepositoryPort {
     options?: { workspaceId?: string; includeClosedStandaloneChats?: boolean },
   ): Result<InboxSnapshot, InboxError>;
   loadSwitcher(): Result<SwitcherSources, InboxError>;
+  loadDoneWork(conversationIds: readonly string[]): Result<Map<string, InboxDoneWork>, InboxError>;
 }
 export type InboxTerminal = {
   id: string;
@@ -86,7 +88,6 @@ export type InboxDependencies = {
   terminals?: () => InboxTerminal[];
   resetTime(at: number): string;
   progress?: (conversationIds: readonly string[]) => ReadonlyMap<string, CardProgress>;
-  taskDurations?: (requests: readonly TaskDurationRequest[]) => ReadonlyMap<string, number | null>;
   closedShown?: number;
   notifications?: {
     list(limit: number, workspaceId?: string): NotificationItem[];

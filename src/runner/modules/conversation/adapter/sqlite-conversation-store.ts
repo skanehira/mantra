@@ -24,6 +24,7 @@ import {
   type StagePullRequest,
 } from "../../../../shared/activity/stage";
 import { chatCompletedSql, conversationEndedSql } from "../../../../shared/activity/stage-sql";
+import { recordDoneWork } from "../../../../shared/progress/done-work";
 import {
   applyWorkTimeEvent,
   workTimeOf,
@@ -1329,6 +1330,9 @@ export class SqliteConversationStore implements ConversationStore {
         "UPDATE conversations SET stage = ?, stage_changed_at = ?, stage_manual = 0 WHERE id = ?",
       )
       .run(stage, at, id);
+  }
+  saveDoneWork(id: string): void {
+    recordDoneWork(this.sqlite, id);
   }
   latestStopSeq(id: string): number | null {
     const stop = this.sqlite

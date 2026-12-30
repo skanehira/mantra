@@ -150,6 +150,7 @@ flowchart LR
 | E2E | `vp run e2e` |
 | コマンド行のシェルコマンドの E2E (zsh の補完と実行結果の確認) | `MANTRA_E2E_SHELL=zsh vp run e2e e2e/command-shell.spec.ts` |
 | 本番の起動 | `PORT=<port> vp run prod` (`MANTRA_BUILD_OUT_DIR=.mantra-prod/dist` を付けた `vp build` のあとに `scripts/prod.mjs` が 2 つのプロセスを起動する。`features/operations.md`「起動」) |
+| 完了のカードの作業にかかった時間の移行 (main にマージして新しい版を起動したあとに 1 回だけ実行する) | `vp run backfill:done-work` (`features/inbox.md`「完了のカードの作業にかかった時間」) |
 | 自動の更新の TLA+ モデルの検査 | `docs/design/verification/auto-update/README.md` の手順 (`full.cfg` と壊した 4 つの cfg) |
 | worktree の準備の TLA+ モデルの検査 | `docs/design/verification/worktree-preparation/README.md` の手順 (`full.cfg` と壊した 4 つの cfg) |
 | マージが済んだときの片付けの TLA+ モデルの検査 | `docs/design/verification/merge-cleanup/README.md` の手順 (`full.cfg` と壊した 4 つの cfg) |
@@ -224,6 +225,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `conversation_stage_events` | `conversation_id`、`seq`、`stage`、`trigger`、`at` | 会話の工程の移り変わり。`stage` は `reply` / `design` / `design_review` / `implement` / `impl_review` / `merge_approval` / `done` / `pending` / `design_completed` / `withdrawn` / `pr` / `merged`、`trigger` は `report` / `manual` / `pull_request` / `reopen` / `input` / `merge` (`reopen` はもう出さず、保存済みの行だけが残る) (`features/conversation-stage.md`「工程の移り変わりの記録」) |
 | `conversation_events` | `conversation_id`、`seq`、`type`、`payload`、`sdk_uuid`、`created_at`、`content_z` | 会話のイベントの記録。画面はこの記録を表示する。`content_z` は `tool_result` の本文を zstd (水準 3) で圧縮した BLOB である (`features/runtime.md`「会話の記録の種類」) |
 | `conversation_work` | `conversation_id`、`work_time_ms`、`growing_since` | 会話の作業時間の確定分と、いま増えている区間の始まりの時刻。ランナーが会話の記録を保存するたびに更新し、画面のサーバーが読む (`features/work-monitor.md`「作業の状況の求め方」) |
+| `conversation_done_work` | `conversation_id`、`completed_at`、`work_duration_ms` | 終了した会話の完了のカードの作業にかかった時間。会話の識別子を主キーとし、求めたときの完了の時刻 (`conversations.stage_changed_at`) を持つ。工程を終了に変える処理 (画面のサーバーとランナー) が終了したときに求め、移行のコマンドが既存の終了した会話の分を求める。画面のサーバーの一覧の取得が読む (`features/inbox.md`「完了のカードの作業にかかった時間」) |
 | `timeline_reports` | `conversation_id`、`through_seq`、`created_at`、`text`、`recap` | 定期レポート。末尾の記録番号、保存時刻 (Unix 時刻のミリ秒)、Markdown の本文と、同じ呼び出しで作った会話の概要を持つ。`recap` は JSON の文字列で、概要の無い行は null (`features/work-monitor.md`「概要と定期レポートの生成」) |
 | `timeline_imports` | `conversation_id`、`journal`、`reports`、`comments` | 旧版から移行した計画の操作・報告・相談。3 列には JSON の配列を保存する |
 | `timeline_entries` | `conversation_id`、`phase`、`seq`、`at`、`tool_use_id`、`agent_id`、`ops` | 会話の計画に当てる操作の記録。1 行が、計画ツールの成功した呼び出し 1 件か、引き継いだ操作 1 件である。タイムラインの木はこの表だけから作る (`features/work-monitor.md`「計画の持ち方」) |
@@ -292,6 +294,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - `task_categories` は `(conversation_id, task_id)` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。ランナーだけが書き、画面のサーバーは読むだけである
 - `conversation_work` は `conversation_id` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。`work_time_ms` は作業時間の確定分、`growing_since` はいま増えている区間の始まりの時刻 (増えていないときは空) である。ランナーだけが書き、画面のサーバーは読むだけである。会話を作るときに行を作り、会話を消すと行も消える。既存の会話の行は、ランナーの起動時に会話の記録から作る (`features/work-monitor.md`「作業の状況の求め方」)
 - 会話の作成と記録の保存は、会話ストアの作成と追加の処理を通り、そこで `conversation_work` の行を作り更新する。CLI 履歴の引き継ぎも同じ処理で発言を保存する
+- `conversation_done_work` は `conversation_id` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。`completed_at` は求めたときの完了の時刻 (`conversations.stage_changed_at`)、`work_duration_ms` は子の無いタスクの作業時間の合計 (ミリ秒) で、時間の分かるタスクが無いときは空である。工程を終了に変える処理 (画面のサーバーの完了と取り下げ、ランナーの完了の知らせと工程の知らせと設計の完了とマージと PR の確認) が、`kind` が `chat` で終了した会話について終了したときに書く。会話の識別子を主キーにして上書きし、同じ完了の時刻の行があれば書かない。既存の終了した会話の行は、main にマージして新しい版を起動したあとに 1 回だけ実行する移行のコマンドが書く (下の「完了のカードの作業にかかった時間を保存する移行」)。画面のサーバーの一覧の取得は、完了のカードの会話の識別子でこの表を読み、完了の時刻が一致する行だけを使う。会話の記録は読まない
 - `stats_tasks` は `(conversation_id, task_id)` を、`stats_subagent_rounds` は `(conversation_id, start_seq)` を主キーにし、どちらも会話への外部キーに `ON DELETE CASCADE` を付け、`ended_at` に索引を付ける。`stats_conversations` は `conversation_id` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。3 つの表はランナーだけが書き、画面のサーバーは読むだけである
 - 統計の集計の行は、会話 1 つを 1 つのトランザクションで、その会話の前の行を消してから入れ直し、`stats_conversations` の指紋を書き換える。会話を消すと行と指紋も消える (`features/stats.md`「統計の集計」)
 - `lesson_failures` は `conversation_id` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。ランナーだけが書き、画面のサーバーは読まない
@@ -313,7 +316,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - `worktrees (project_id, path)` で、削除済みの worktree も検索する。
 - 判断待ち・指示待ちの通知の重複を確認するときは `notifications (target_kind, target_id, created_at)` で絞り込む。マージ承認待ちの通知の 1 回だけの判定は、`settings` の `inbox_notification_markers:<プロジェクト ID>` の `merge_approval:<会話の ID>` の記録で行い、`notifications` の時刻照合を使わない (`features/inbox.md`「通知を出す条件」)。未解除の通知は `notifications (created_at, id)` を逆順に読み、表示する件数まで取る。
 - 一覧の状態や最後の発言を求めるために、会話のイベントのうち、種類ごとの最新の 1 件、`stopped` の全件、サブエージェントでない AI の発言 (`parent_tool_use_id` が無い `assistant_text`) の最新の 1 件だけを読む。種類ごとの最新の 1 件は、サブエージェントの記録 (`parent_tool_use_id` がある記録と、`subagent_started`・`subagent_ended`) を除いて選ぶ。会話の本文に出ない記録で、未読と最後にしたことが変わらないようにするためである (`features/subagent.md`「会話の本文での扱い」)。索引で新しい順に読み、サブエージェントの記録を飛ばした最初の 1 件を選ぶ。飛ばす行は、最後の会話の AI の記録より後のサブエージェントの記録だけである。一覧の決まり (`features/inbox.md`) が使うのはこれらだけだからである。全件を読むと、イベントの行数に比例して一覧の取得が遅くなる。`conversation_events (conversation_id, type, seq)` は、種類ごとの最新の 1 件と `stopped` を、会話ごとに索引で引くために使う
-- 一覧の読み込みで会話のイベントを読む会話と読まない会話は `features/inbox.md`「一覧のイベントを読む会話」に従う。スレッドでないチャットのうち終了したもののイベントは、終了してマージ中の例外の会話を除き、一覧のカードと通知の判定に使わないので読まない。完了のカードの作業にかかった時間のために読む会話のイベントは、完了のカードの会話だけにする。生の接続の SQL で `conversation_id`・`seq`・`type`・`payload`・`created_at` を読む (`features/inbox.md`「完了のカードの作業にかかった時間」)。どちらも既存の索引だけを使い、新しい索引やマイグレーションは足さない
+- 一覧の読み込みで会話のイベントを読む会話と読まない会話は `features/inbox.md`「一覧のイベントを読む会話」に従う。スレッドでないチャットのうち終了したもののイベントは、終了してマージ中の例外の会話を除き、一覧のカードと通知の判定に使わないので読まない。完了のカードの作業にかかった時間は、終了したときに求めて `conversation_done_work` に保存し、一覧の読み込みでは保存した値を読む。会話の記録は、終了したときと移行のコマンドで、求める会話 1 件について生の接続の SQL で `conversation_id`・`seq`・`type`・`payload`・`created_at` を読む (`features/inbox.md`「完了のカードの作業にかかった時間」)。どちらも既存の索引だけを使い、新しい索引は足さない。マイグレーションは `conversation_done_work` を足すだけにする
 - 一覧に計画の進捗を出すときは、対象の会話の `timeline_summaries` の行だけを読む。計画の操作の記録と会話の記録は読まない。一覧の取得の時間が、会話の記録や計画の操作の数で増えないようにするためである (`features/work-monitor.md`「計画の持ち方」)
 - `projects.workspace_id` は既定値を持たない列で、登録中の行は必ず値を持つ。所属先を消したときの解除済みの行だけが空になる。決まった既定のワークスペースは持たない (`features/workspaces.md`「ワークスペースの削除」)
 - `projects.sort_order` を足す移行では、既存の行を登録順 (`rowid`) の値で埋める。新しく登録する行は解除済みを含む全行の最大値の次にし、解除した行の値は残す。同じ値の行は登録順 (`rowid`) で並べる。色の位置は並びではなく、応答に含めるプロジェクトを登録順 (`rowid`) に並べた位置とする (`features/ordering.md`「並び順の保存と読み出し」)
@@ -324,7 +327,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
   - 登録中のプロジェクトがあれば、そのワークスペースは名前「デフォルト」のまま、ふつうのワークスペースとして残す。ほかと同じく、空にすれば削除できる
 - 所属先の削除には「トランザクション境界」を適用する
 - 一意の制約: `workspaces (name)`、`projects (path)`、`worktrees (project_id, path)` (`removed_at` が空のときだけ)、`conversation_events (conversation_id, sdk_uuid)` (値があるときだけ。Agent SDK の同じメッセージを二重に保存しない)
-- 外部キー: 親を消すと子も消す関係にだけ張り、`ON DELETE CASCADE` とする。対象は会話とそのイベント、報告、タイムラインの記録、書きかけ、届く前の指示、送る前の回答、ストック、質問、結びついた PR である。マージ承認の記録、マージ待ちの列の記録、PR の自動マージの記録、工程の移り変わりの記録、worktree の準備の記録、配達の記録と関わった会話の記録も対象である。残す参照 (`stock_items.thread_conversation_id`、`conversations.worktree_id`、`scheduled_task_deliveries.conversation_id`) には張らない。指す先が無いときの表示は、各機能設計書が決める
+- 外部キー: 親を消すと子も消す関係にだけ張り、`ON DELETE CASCADE` とする。対象は会話とそのイベント、報告、タイムラインの記録、書きかけ、届く前の指示、送る前の回答、ストック、質問、結びついた PR、完了のカードの作業にかかった時間の記録である。マージ承認の記録、マージ待ちの列の記録、PR の自動マージの記録、工程の移り変わりの記録、worktree の準備の記録、配達の記録と関わった会話の記録も対象である。残す参照 (`stock_items.thread_conversation_id`、`conversations.worktree_id`、`scheduled_task_deliveries.conversation_id`) には張らない。指す先が無いときの表示は、各機能設計書が決める
 - マイグレーション: Drizzle Kit で SQL を生成してリポジトリに置き、両方のプロセスが起動時に未適用の分を当てる。当てるあいだだけ排他のロックを取り、動いているあいだはロックを持たない。画面のサーバーの入れ替えを、動いているランナーが待たせないためである (BR-069)
 
 ### 設計から実装への引き継ぎ
@@ -474,6 +477,19 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 - 差分の移行が必要かは、未反映の案の `branch` と `base_commit` が空でないことで判定する。起動時の後始末と 5 分おきの確認で、移行が必要なリポジトリを移行する。`base_commit` が空で `branch` だけが残っている案は、旧いブランチの削除待ちとしてブランチを消す
 - 旧いブランチの差分にバイナリのファイルがある案は、内容を文字として保存できないので移行を失敗にしてランナーのログに残す。その案は却下できる
 
+### 完了のカードの作業にかかった時間を保存する移行
+
+この移行は、完了のカードの作業にかかった時間を終了したときに保存する表を足し、既存の終了した会話の値を作る。マイグレーションは `vp run prod` を起動し直す更新で当てる (`features/operations.md`「更新」)。値の保存は、main にマージして新しい版の画面のサーバーとランナーを動かしてから、`vp run backfill:done-work` を 1 回だけ実行して行う (`features/inbox.md`「完了のカードの作業にかかった時間」)。
+
+1. マイグレーションで表 `conversation_done_work` を足す。列は `conversation_id` (主キー)、`completed_at`、`work_duration_ms` である
+2. 新しい版を起動したあと、`vp run backfill:done-work` を 1 回実行する。コマンドはマイグレーションを当ててから、終了したチャット (解除したプロジェクトの会話も含む) のうち、行が無いか `completed_at` が現在の会話の完了の時刻と一致しないものを、会話ごとに計算して保存する。完了の時刻が空の会話は飛ばす
+3. コマンドは何度実行しても同じ結果になり、完了の時刻が一致する行がある会話は飛ばす。途中で止まったときは、もう一度実行すると残りを保存する
+
+- コマンドを実行する前は、一覧の取得が、保存した値の無い完了のカードについて、タイムラインが無いときと同じに、会話を作った時刻から完了の時刻までの時間を出す
+- コマンドは 1 会話ごとに 1 つのトランザクションで、会話の行を読み直し、終了していることと完了の時刻を確かめてから保存する。読んだときと変わっていれば飛ばす。終えた件数をログに出す。失敗したときは理由をログに出して終了コード 1 で終わる
+- コマンドの実装は `src/server/backfill-done-work.ts` に置く。`package.json` の `backfill:done-work` が `vp build` のあとにビルドの成果物 (`dist/server/backfill-done-work.js`) を動かす
+- 実装の確認と計測では、複製に対してコマンドを実行する。本番のデータベースには、main にマージしたあとに 1 回だけ実行する
+
 ### トランザクション境界
 
 | 操作 | 1 つのトランザクションに入れる書き込み |
@@ -495,7 +511,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | PR を出して CI がパスしたらマージする操作を始める・再開する | `conversation_pr_merges` の行を入れるか書き換える (`state` を `creating` にし、`url`・`number`・`waiting_kind`・`reason`・`fix_head_commit` を空にし、`auto_fixes` を 0 にし、`ci_since` を今にする)。再開で開いている PR があるときは `state` を `waiting_ci` にし、`ci_since` を今にし、`auto_fixes` を 0 にし、`waiting_kind` と `reason` を空にする (`features/merge-approval.md`「PR を出して CI がパスしたらマージする」) |
 | PR の自動マージの状態を更新し、完了する | PR の確認で `conversation_pr_merges` の `state`・`waiting_kind`・`reason`・`auto_fixes`・`fix_head_commit`・`ci_since` を更新する。PR が merge 済みならトランザクションで PR の行を merged にし、`conversation_merge_approvals.merged_at` と `cleanup_requested_at` を書き、`conversations` の `stage` を `done` にし (`stage_changed_at` を書き、`stage_manual` を外す)、`conversation_stage_events` を足す (きっかけは `merge`)。記録のあと知らせ `merge_completed` を出す。続けて issue を閉じ、閉じられなかった番号を `merge_failed_issues` に書き (無ければ空配列)、`conversation_pr_merges` の行を消す (`features/merge-approval.md`「PR を出して CI がパスしたらマージする」) |
 | マージの操作で既定ブランチへ squash merge し、origin があれば push し、承認の記録と工程を書く | ランナーが承認の行と worktree の状態を確かめ、`git merge-tree` と `git commit-tree` でコミットを作り、コミットの SHA を `conversation_merge_approvals.merge_commit` に書く。既定ブランチの worktree を進め、origin があれば依存をそろえてから push し、失敗したら origin の既定ブランチを取り込んでやり直す。push の失敗の文にはフックの出力の要点を添える。トランザクションで時刻を `merged_at` と `cleanup_requested_at` に書き、`conversations` の `stage` を `done` にし、`conversation_stage_events` を足す。記録のあと知らせ `merge_completed` を出す。issue を閉じ終わったら閉じられなかった番号を `merge_failed_issues` に書き、`conversation_merge_queue` の行を消す。コンフリクトしたときは工程を `implement` に戻し、承認の行を消し、列の行に `resolving_since` を入れる (`features/merge-approval.md`) |
-| 会話を完了にする・取り下げる | `conversations` の `stage`・`stage_changed_at`・`stage_manual` の更新、求め直した工程が変わったときの `conversation_stage_events` への追加、`conversation_merge_approvals` の `merged_at` が空の行と `conversation_merge_queue` と `conversation_pr_merges` と `worktree_preparations` の行の削除、取り下げる通知の ID の `settings` への保存 (`features/conversation-lifecycle.md`「完了にする」「取り下げる」) |
+| 会話を完了にする・取り下げる | `conversations` の `stage`・`stage_changed_at`・`stage_manual` の更新、求め直した工程が変わったときの `conversation_stage_events` への追加、`conversation_merge_approvals` の `merged_at` が空の行と `conversation_merge_queue` と `conversation_pr_merges` と `worktree_preparations` の行の削除、取り下げる通知の ID の `settings` への保存、`conversation_done_work` の行の保存 (求めた作業にかかった時間。同じ完了の時刻の行があれば書かない) (`features/conversation-lifecycle.md`「完了にする」「取り下げる」、`features/inbox.md`「完了のカードの作業にかかった時間」) |
 | 完了か設計完了か取り下げかペンディングかマージ承認の会話への開発者の入力で工程を戻す | 会話の記録に書いた入力と同じトランザクションで、`conversations` の `stage` を `reply` (保存した工程が `merge_approval` なら `implement`) にし、`stage_changed_at` を書き、`stage_manual` を外す。`done`・`design_completed`・`withdrawn` から戻すときは `conversation_merge_approvals` の `merged_at` が空の行と `conversation_pr_merges` を消し、`cleanup_requested_at` を空にする。`merge_approval` から戻すときは `conversation_merge_approvals` の行を消す。どちらのときも `conversation_merge_queue` の行を消し、工程の移り変わりの記録を足す。PR の自動マージの記録があり開いている PR があるときは、工程と承認の行と列の行の更新・削除を行わず、`conversation_pr_merges` の `auto_fixes` を 0 に戻し、待ちを消して `state` が `merging` でなければ `waiting_ci` にする。開いている PR が無いときは、PR の自動マージの記録を削除する (`features/conversation-stage.md`「完了か設計完了か取り下げかペンディングかマージ承認の会話への開発者の入力」、`features/merge-approval.md`「PR を出して CI がパスしたらマージする」) |
 | 拾った候補を保存する | `lesson_candidates` の追加、`lesson_scans` の読んだ位置の更新、`lesson_failures` の行の削除 (`features/lessons.md`「拾う AI」) |
 | 会話から教訓を拾えなかったとき | `lesson_failures` の行の追加か更新。`failures` を 1 増やし、`gave_up_at` が空のとき、初めて上限に達したか要求が拒否されたら `gave_up_at` を書き、`last_*` と `last_seq` を書き換える (`features/lessons.md`「失敗の記録と再試行」) |
@@ -522,6 +538,8 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | 定期タスクを `new_once` で作った会話に配達する | 指示の受け付け (`user_message` の追加か `queued_instructions` への追加)、`scheduled_task_deliveries` の追加と保持の上限での削除、`scheduled_tasks` の `last_delivery_conversation_id`・`last_delivered_at`・`last_occurrence_at`・`next_run_at`・`status`・`revision`・`last_error` を空にする更新・`history_pruned` の更新 (`features/scheduled-tasks.md`) |
 | 会話の削除による紐付けの解除 | `scheduled_tasks` の `target_conversation_id` と、会話が原因のときの `last_error` を空にする更新と `revision`・`updated_at` の更新。その会話を `edit_conversation_id` に持つタスクの `edit_conversation_id` も空にする (`revision` は進めない) (`features/scheduled-tasks.md`「会話の削除による紐付けの解除」、`features/scheduled-task-chat.md`) |
 | 定期タスクを新しい会話に配達する | 会話の行 (`kind` は `chat`、`worktree_id` は空、`agent` と `api_provider` と `model_override` はタスクの組か配達時点のプロジェクトの実効値)、最初の指示の `user_message`、`scheduled_task_deliveries` の追加と保持の上限での削除、`scheduled_tasks` の `new_once` のときの `target_conversation_id`・`last_delivery_conversation_id`・`last_delivered_at`・`last_occurrence_at`・`next_run_at`・`status`・`revision`・`last_error` を空にする更新・`history_pruned` の更新 (`features/scheduled-tasks.md`) |
+
+- ランナーが工程を終了に書く操作 (AI の完了の知らせと工程の知らせ、設計の完了、PR の自動マージ、マージの操作、PR の確認で完了になること) では、トランザクションのあとに会話の行を読み直し、求め直した工程が終了していれば `conversation_done_work` の行を書く (同じ完了の時刻の行があれば書かない) (`features/inbox.md`「完了のカードの作業にかかった時間」)
 
 ## API 一覧
 

@@ -869,7 +869,7 @@ issue ごとの木の立て方と、止まったときの記録は `features/con
 | 長い題名の親タスクを用意し、右のウィンドウを狭めたときと広げたときのタスク名の表示を確かめる | テスト | `e2e/agent-scripts/conversation.json`, `e2e/work-monitor.spec.ts` | 足す |
 | 続きの依頼、相談の前置き、止める操作 | UI | `src/front/lib/work-actions.ts` | 足す |
 | タスクが初めて進行中になった時刻と最後に完了になった時刻を、木を再生するときの変更から求め、API のタスクに足す | 共有 | `src/shared/progress/timeline-replay.ts`, `src/shared/progress/schema.ts` | 足す |
-| 進捗の API のタスクに、会話の記録から求めた `workTimeMs` と `growingSince` を足す。完了のカードのタスクの時間の合計も、会話の記録から求めたタスクの作業時間で求める | ユースケース | `src/server/modules/conversation/usecase/conversation-progress.ts` | 足す |
+| 進捗の API のタスクに、会話の記録から求めた `workTimeMs` と `growingSince` を足す。完了のカードのタスクの時間の合計も、会話の記録から求めたタスクの作業時間で求める | ユースケース / 共有 | `src/server/modules/conversation/usecase/conversation-progress.ts`, `src/shared/progress/done-work.ts` | 足す |
 | タイムラインを表示しているあいだ、作業時間の増え方が変わる記録で進捗の API を読み直す (PC とスマホ) | UI | `src/front/lib/conversation/work-monitor.tsx`, `src/front/phone/screens/ReadScreens.tsx` | 足す |
 | タスクにかかった時間の文 (タスクの状態と確定分と増えている区間の始まりと今の時刻とランナーとつながっているかから、`—` か経過の文を返す純粋な関数) | UI | `src/front/lib/timeline-lines.ts` | 足す |
 | タスクの一覧の「時間」の列 (右寄せ) と、タスクの詳細の「時間」の行 | UI | `src/front/components/timeline-pane.tsx`, `src/front/components/task-detail-pane.tsx` | 足す |

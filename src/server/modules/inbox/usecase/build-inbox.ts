@@ -87,11 +87,6 @@ export async function buildInbox(
     card.tree = { task: read.task, startedAt: read.startedAt };
   }
   const completionTime = (card: InboxCard): number | null => card.stageChangedAt;
-  const conversationSeq = new Map(
-    snapshot.projects.flatMap((project) =>
-      project.conversations.map((conversation) => [conversation.id, conversation.lastSeq] as const),
-    ),
-  );
   const doneConversations = new Map(
     placed.flatMap((entry) =>
       entry.column === "done" && entry.conversationId !== null
@@ -116,24 +111,28 @@ export async function buildInbox(
           ? cards.slice(0, deps.closedShown ?? CLOSED_SHOWN)
           : cards;
       if (name === "done") {
-        const requests = shown.flatMap((card) => {
+        const requested = shown.flatMap((card) => {
           const conversationId = doneConversations.get(card);
-          const completedAt = completionTime(card);
-          if (card.sign !== "done" || conversationId === undefined || completedAt === null)
-            return [];
-          return [
-            { conversationId, completedAt, lastSeq: conversationSeq.get(conversationId) ?? 0 },
-          ];
+          return card.sign === "done" &&
+            conversationId !== undefined &&
+            completionTime(card) !== null
+            ? [conversationId]
+            : [];
         });
-        const durations = deps.taskDurations?.(requests);
+        const loaded = requested.length === 0 ? null : deps.repository.loadDoneWork(requested);
+        const saved = loaded?.isOk() ? loaded.value : new Map();
         for (const card of shown) {
           const conversationId = doneConversations.get(card);
           const completedAt = completionTime(card);
           if (card.sign !== "done" || conversationId === undefined || completedAt === null)
             continue;
-          const fromTasks = durations?.get(conversationId) ?? null;
-          if (fromTasks !== null) {
-            card.workDurationMs = fromTasks;
+          const doneWork = saved.get(conversationId);
+          if (
+            doneWork !== undefined &&
+            doneWork.completedAt === completedAt &&
+            doneWork.workDurationMs !== null
+          ) {
+            card.workDurationMs = doneWork.workDurationMs;
             continue;
           }
           const createdAt = conversationCreatedAt(conversationId);

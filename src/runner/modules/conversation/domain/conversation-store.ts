@@ -245,6 +245,7 @@ export interface ConversationStore extends WorktreeRestoreStore {
     id: string,
   ): { stage: ConversationStage | null; closedAt: number | null } | null;
   saveConversationStage(id: string, stage: ConversationStage, at: number): void;
+  saveDoneWork(id: string): void;
   latestStopSeq(id: string): number | null;
   append(id: string, event: ConversationEvent, now: number): StoredEvent | null;
   stageAccepted(instruction: AcceptedInstruction): void;

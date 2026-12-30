@@ -26,6 +26,7 @@ export type WatchPullRequestsDependencies = {
   now(): number;
   changed(conversationId: string): void;
   completed?(conversationId: string): void;
+  saveDoneWork?(conversationId: string): void;
   log(message: string, error?: unknown): void;
   intervalMs?: number;
 };
@@ -353,6 +354,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
         return done("recorded");
       });
       if (outcome.completed) deps.completed?.(conversationId);
+      if (!outcome.completed || deps.completed === undefined) deps.saveDoneWork?.(conversationId);
       return outcome.result;
     },
     developerInputRecorded(conversationId, input) {

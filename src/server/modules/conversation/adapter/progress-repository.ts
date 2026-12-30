@@ -6,12 +6,8 @@ import {
   conversationEvents,
   conversationPullRequests,
 } from "../../../../shared/db/schema";
-import {
-  readTimeline,
-  readTimelinePlans,
-  readTimelineSummaries,
-} from "../../../../shared/progress/sqlite-timeline";
-import type { ProgressError, ProgressEvent, ProgressRepositoryPort } from "../domain/progress-port";
+import { readTimeline, readTimelineSummaries } from "../../../../shared/progress/sqlite-timeline";
+import type { ProgressError, ProgressRepositoryPort } from "../domain/progress-port";
 
 export function createProgressRepository(
   db: OpenedDatabase["db"],
@@ -61,31 +57,6 @@ export function createProgressRepository(
             read({
               timeline: (id) => readTimeline(connection, id),
               summaries: (ids) => readTimelineSummaries(connection, ids),
-              plans: (ids) => readTimelinePlans(connection, ids),
-              events: (ids) => {
-                const events = new Map<string, ProgressEvent[]>();
-                if (!ids.length) return events;
-                const rows = connection
-                  .prepare(
-                    `SELECT conversation_id AS conversationId, seq, type, payload, created_at AS createdAt
-                     FROM conversation_events
-                     WHERE conversation_id IN (${ids.map(() => "?").join(", ")})
-                     ORDER BY conversation_id, seq`,
-                  )
-                  .all(...ids) as {
-                  conversationId: string;
-                  seq: number;
-                  type: string;
-                  payload: string;
-                  createdAt: number;
-                }[];
-                for (const { conversationId, ...event } of rows) {
-                  const list = events.get(conversationId) ?? [];
-                  list.push({ ...event, payload: JSON.parse(event.payload) });
-                  events.set(conversationId, list);
-                }
-                return events;
-              },
             }),
           ),
         failure,

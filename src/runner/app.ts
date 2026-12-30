@@ -789,6 +789,7 @@ export async function startRunnerApp(options: {
       now: () => clock.now(),
       changed: (id) => runtime.partsChanged(id, ["pull_requests"]),
       completed: (id) => runtime.conversationCompleted(id),
+      saveDoneWork: (id) => runtime.saveDoneWork(id),
       log: (message, error) =>
         log({ level: "warn", component: "runner.pull_request", message, error }),
     });

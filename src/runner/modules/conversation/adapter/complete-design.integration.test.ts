@@ -321,6 +321,18 @@ describe("設計の完了と実装への引き継ぎ", () => {
     expect(
       f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id=?").get(designId),
     ).toEqual({ stage: "design_completed" });
+    const designChangedAt = (
+      f.database.sqlite
+        .prepare("SELECT stage_changed_at AS at FROM conversations WHERE id=?")
+        .get(designId) as { at: number }
+    ).at;
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT completed_at AS completedAt, work_duration_ms AS workDurationMs FROM conversation_done_work WHERE conversation_id=?",
+        )
+        .get(designId),
+    ).toEqual({ completedAt: designChangedAt, workDurationMs: null });
     expect(
       f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id=?").get(targetId),
     ).toEqual({ stage: "implement" });

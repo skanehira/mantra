@@ -795,7 +795,15 @@ export class ConversationRuntime {
   partsChanged(id: string, parts: ConversationPart[]): void {
     this.signal({ type: "parts", conversationId: id, parts });
   }
+  saveDoneWork(id: string): void {
+    try {
+      this.store.saveDoneWork(id);
+    } catch (error) {
+      this.log(id, "完了のカードの作業にかかった時間を保存できませんでした。", error);
+    }
+  }
   conversationCompleted(id: string): void {
+    this.saveDoneWork(id);
     for (const thread of this.store.list()) {
       if (thread.kind !== "thread" || thread.parentConversationId !== id) continue;
       if (!activeStates.includes(thread.runState)) continue;

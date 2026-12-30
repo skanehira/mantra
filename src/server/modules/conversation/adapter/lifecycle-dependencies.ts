@@ -37,7 +37,15 @@ export function createLifecycleDependencies(options: {
   serial?: LifecycleDependencies["serial"];
 }): LifecycleDependencies {
   const running = new Map<string, Promise<unknown>>();
-  const repository = createLifecycleRepository(options.database);
+  const repository = createLifecycleRepository(options.database, (conversationId, message, error) =>
+    options.log({
+      level: "warn",
+      component: "server.conversation",
+      conversation_id: conversationId,
+      message,
+      error,
+    }),
+  );
   const worktrees = options.worktrees;
   const serial: LifecycleDependencies["serial"] = async (id, run) => {
     if (options.serial) return options.serial(id, run);

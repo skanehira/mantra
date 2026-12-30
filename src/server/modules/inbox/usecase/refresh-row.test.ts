@@ -10,6 +10,7 @@ const deps: InboxDependencies = {
   repository: {
     load: () => err({ code: "internal", message: "使わない" }),
     loadSwitcher: () => err({ code: "internal", message: "使わない" }),
+    loadDoneWork: () => err({ code: "internal", message: "使わない" }),
   },
   resetTime: () => "",
 };

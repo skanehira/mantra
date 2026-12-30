@@ -1,6 +1,7 @@
+import type Database from "better-sqlite3";
 import { backgroundWaitSchema } from "../../../../shared/activity/background-wait";
 import { and, asc, count, eq, getTableColumns, inArray, isNull, sql, type SQL } from "drizzle-orm";
-import { ok } from "neverthrow";
+import { ok, Result } from "neverthrow";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
   projects,
@@ -23,7 +24,7 @@ import { mergeStatusFromRow } from "../../../../shared/conversation/merge-status
 import { conversationEndedSql } from "../../../../shared/activity/stage-sql";
 import { prMergeStatusFromRow } from "../../../../shared/conversation/pr-merge-status";
 import { basename } from "node:path";
-import type { InboxRepositoryPort } from "../domain/ports";
+import type { InboxError, InboxRepositoryPort } from "../domain/ports";
 import { groupBy } from "../domain/project-relations";
 import { awaitingDecision } from "../../../../shared/conversation/sqlite-question";
 import {
@@ -36,6 +37,39 @@ import {
   storedTimingSchema,
 } from "../../../../shared/schedule/timing";
 import type { ScheduleTaskSummary } from "../../../../shared/schedule/task";
+
+type Sqlite = OpenedDatabase["sqlite"];
+const doneWorkStatements = new WeakMap<Sqlite, Map<number, Database.Statement>>();
+const doneWorkChunkSize = 500;
+
+function readDoneWork(
+  sqlite: Sqlite,
+  conversationIds: readonly string[],
+): Map<string, { completedAt: number; workDurationMs: number | null }> {
+  const rows: { conversationId: string; completedAt: number; workDurationMs: number | null }[] = [];
+  for (let offset = 0; offset < conversationIds.length; offset += doneWorkChunkSize) {
+    const ids = conversationIds.slice(offset, offset + doneWorkChunkSize);
+    let statements = doneWorkStatements.get(sqlite);
+    if (statements === undefined) {
+      statements = new Map();
+      doneWorkStatements.set(sqlite, statements);
+    }
+    let statement = statements.get(ids.length);
+    if (statement === undefined) {
+      statement = sqlite.prepare(
+        `SELECT conversation_id AS conversationId, completed_at AS completedAt, work_duration_ms AS workDurationMs FROM conversation_done_work WHERE conversation_id IN (${ids.map(() => "?").join(", ")})`,
+      );
+      statements.set(ids.length, statement);
+    }
+    rows.push(...(statement.all(...ids) as typeof rows));
+  }
+  return new Map(
+    rows.map((row) => [
+      row.conversationId,
+      { completedAt: row.completedAt, workDurationMs: row.workDurationMs },
+    ]),
+  );
+}
 
 export function createInboxRepository(database: () => OpenedDatabase["db"]): InboxRepositoryPort {
   function loadSnapshot(
@@ -312,6 +346,20 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
       return includeClosedStandaloneChats
         ? loadSnapshot(db, projectId, true, workspaceId)
         : db.transaction((tx) => loadSnapshot(tx, projectId, false, workspaceId));
+    },
+    loadDoneWork(conversationIds) {
+      return Result.fromThrowable(
+        () => {
+          if (conversationIds.length === 0) return new Map();
+          const sqlite = (database() as unknown as { $client: Sqlite }).$client;
+          return readDoneWork(sqlite, conversationIds);
+        },
+        (): InboxError => ({
+          code: "internal",
+          message:
+            "完了のカードの作業にかかった時間を取得できませんでした。もう一度開いてください。",
+        }),
+      )();
     },
     loadSwitcher() {
       return database().transaction((tx) =>
