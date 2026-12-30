@@ -8,7 +8,7 @@
 
 Claude Code と Codex のエージェントを、プロジェクトと会話の単位で動かして見張る Web アプリである。
 
-- Mac Studio で動かし、Tailscale か同じ Wi-Fi につないだ PC とスマホのブラウザから使う。開発者 1 人が GitHub のリポジトリかディレクトリを登録する
+- Mac Studio で動かし、Tailscale か同じ Wi-Fi の PC とスマホのブラウザから使う。開発者 1 人が GitHub のリポジトリかディレクトリを登録する
 - PC は Vim のキー、スマホはタッチで操作する。AI は Claude Code か Codex で、Claude Code は Ollama Cloud と Fireworks でも動く ([AI のエージェント](features/agent.md))
 - AI は画面を開いていない間も動く。設計を承認し、手順が済むと別の会話で実装が始まる。対応が要るものは一覧と右上の通知で知る
 
@@ -57,13 +57,13 @@ flowchart TD
 - **会話で AI に頼む**: 指示を送り、発言・ツールの実行・差分を読み、質問に答える ([会話](features/conversation.md))。回答のファイルは右に開く ([ファイル](features/files.md))。戻ると未読の先頭から読み、概要で状況を読む ([会話の振り返り](features/recap.md))
 - **質問と指示を送る**: 箇所を選んで質問か指示を送る。質問は 1 件ごとに元の会話を引き継いだスレッドになり、スレッドで引用して返信できる ([ストックとスレッド](features/stock-thread.md))
 - **工程と PR を追う**: AI は工程と PR の URL を知らせる。アプリは PR でカラムを決める ([会話の工程と PR](features/conversation-stage.md))。計画はタイムラインで読む ([作業の見守り](features/work-monitor.md))
-- **決まった時刻に AI に同じ指示を届ける**: 「定期タスク」か会話の AI に頼んで作り、エージェントと API プロバイダーとモデルを選べる。画面で AI と話して直し、新規作成ではタスクを作る。時刻になると会話に届く ([定期タスク](features/scheduled-tasks.md)、[AI と話して編集](features/scheduled-task-chat.md))
+- **決まった時刻に AI に同じ指示を届ける**: 「定期タスク」か会話の AI に頼んで作り、エージェントと API プロバイダーとモデルを選べる。画面で AI と話して直し、引用して指示も送れる。新規作成ではタスクを作る。時刻になると届く ([定期タスク](features/scheduled-tasks.md)、[AI と話して編集](features/scheduled-task-chat.md))
 - **マージを承認する**: 会話でローカルか PR を選ぶ。ローカルは列に並べて反映し、PR は CI の失敗やコンフリクトを AI が直してマージし、済んだら worktree を消す ([マージ承認](features/merge-approval.md))
 - **終える**: 残りを確かめて完了か取り下げにする。終了した会話は完了のカラムから開き、続きを送れる ([会話の終了と管理](features/conversation-lifecycle.md))
 - **指摘を繰り返させない**: 完了した会話や終えたスレッドの[教訓](features/lessons.md)から[改善案](features/improvements.md)を作る。
   PC とスマホで反映後の方針と場面を読み、必要な根拠を開く。差分にコメントし、採用した案を反映する。
   競合は自動で解消し、反映の失敗は「AI と直す」で調べる。却下の理由で基準を見直す。
-||||||
+
 ## 会話の工程
 
 ```mermaid
@@ -140,10 +140,10 @@ stateDiagram-v2
 | 設定と運用 | [ハーネス](features/harness.md) | ハーネスを mantra に置き、会話の AI に渡す。改善案は main に直で入れる |
 | 設定と運用 | [設計の特性とプレイブック](features/design-playbooks.md) | 特性の考慮点と検証を決める |
 | 設定と運用 | [アーキテクチャレビュー](features/architecture-review.md) | 構成を評価する |
- 設定と運用 | [作業の統計](features/stats.md) | 過去の会話の計画を集計し、分類やサブエージェントごとの時間・トークン・長い呼び出しを見せる |
+| 設定と運用 | [作業の統計](features/stats.md) | 過去の会話の計画を集計し、分類やサブエージェントごとの時間・トークン・長い呼び出しを見せる |
 | 設定と運用 | [教訓の台帳](features/lessons.md) | 会話やレビュー指摘から教訓を拾う |
 | 設定と運用 | [改善案のレビューと反映](features/improvements.md) | 背景と差分を読み、採用か却下を選ぶ |
-|||||||| 設定と運用 | [導入と運用](features/operations.md) | 起動、自動と手動の更新、バックアップ、キーを設定する |
+| 設定と運用 | [導入と運用](features/operations.md) | 起動、自動と手動の更新、バックアップ、キーを設定する |
 | 設定と運用 | [データの容量を抑える](features/storage.md) | 記録とバックアップを縮め、古い会話を消す |
 | スマホ | [スマホの画面](features/phone.md) | 外出先で自分待ちの会話を見て、進捗・返事・停止・会話を始める |
 | 土台 | [ウィンドウ管理](features/window-manager.md) | 会話やターミナルを分割して並べ、大きさや並びを変える |

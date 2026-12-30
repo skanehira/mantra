@@ -1,4 +1,11 @@
-import { useContext, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 会話の購読と入力欄の操作を登録し、画面を離れると解除する
 import { useEffect } from "react";
 import useSWR from "swr";
@@ -12,6 +19,8 @@ import { PromptEditor } from "../../buffer/PromptEditor";
 import type { ConversationSession } from "../../lib/conversation/session";
 import { workingSource } from "../../lib/conversation/work-monitor";
 import { conversationDisplay } from "../../pages/conversation/tool-images";
+import { conversationSource } from "../../lib/stock/quote";
+import type { StockSession } from "../../lib/stock/session";
 
 const loading = [{ kind: "skeleton" as const, text: "読み込み中" }];
 
@@ -30,6 +39,7 @@ export function EditConversation({
   onStartConversation,
   startError = null,
   starting = false,
+  stockSession,
 }: {
   controller: BufferController;
   splitId?: string;
@@ -40,6 +50,7 @@ export function EditConversation({
   onStartConversation: () => void;
   startError?: string | null;
   starting?: boolean;
+  stockSession?: (id: string) => StockSession;
 }) {
   const contextSplit = useContext(SplitWindowContext) ?? undefined;
   const snapshot = useSyncExternalStore(
@@ -81,9 +92,24 @@ export function EditConversation({
       disconnect();
     };
   }, [session, hostKey, controller]);
+  useEffect(() => {
+    if (!session || !conversationId) return;
+    return controller.registerScheduleConversation(splitId, conversationId);
+  }, [session, conversationId, splitId, controller]);
   useEffect(
     () => () => controller.clearScheduleConversation(splitId),
     [controller, splitId, conversationId],
+  );
+  const stock =
+    conversationId && session && stockSession ? stockSession(conversationId) : undefined;
+  const marks = useMemo(
+    () =>
+      stock && session
+        ? stock.bufferMarks((lines) =>
+            conversationSource(lines, (seq) => session.launchSeqInBody(seq)),
+          )
+        : undefined,
+    [stock, session],
   );
   if (!conversationId)
     return (
@@ -148,6 +174,7 @@ export function EditConversation({
               posKey={`${controller.options.url?.split("?")[0] ?? "/schedule"}:conversation`}
               lines={loading}
               display={conversationDisplay(session.id)}
+              marks={marks}
               working={{ session, source: workingSource(session) }}
               followTail
               scrollPastEnd

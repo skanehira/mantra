@@ -3,7 +3,7 @@ import { firstKeys } from "../../buffer/hints";
 import { findSeqLine } from "../../buffer/seq-index";
 import { QUOTE_FLASH_MS } from "../../buffer/flash";
 import type { Quote, StockItem } from "../../../shared/stock";
-import type { BufferController } from "../../buffer/controller";
+import { SCHEDULE_CONVERSATION_SIDE, type BufferController } from "../../buffer/controller";
 import type { ActionContext, ActionDef } from "../../buffer/keymap/registry";
 import { isThreadRight, type RightView } from "../../buffer/right-window";
 import { StockWindow, stockView } from "../../components/stock/StockWindow";
@@ -211,18 +211,21 @@ export function createStockWorkspace({
   };
   const route = () => parseRoute(controller.options.url ?? "/");
   const focusedScope = () => {
+    const id = controller.activeConversation();
+    if (!id) return undefined;
     const value = route();
-    if (value.kind === "conversation" && value.id) {
-      if (!scopes.has(value.id)) return undefined;
-      const scope = lookup?.(value.id) ?? scopes.get(value.id);
+    if (value.kind === "conversation" && value.id === id) {
+      if (!scopes.has(id)) return undefined;
+      const scope = lookup?.(id) ?? scopes.get(id);
       return scope && scope.kind !== "thread" ? scope : undefined;
     }
     if (value.kind === "terminal" && value.id) {
-      const id = terminalDestination?.(value.id);
-      const scope = id ? (lookup?.(id) ?? scopes.get(id)) : undefined;
+      if (terminalDestination?.(value.id) !== id) return undefined;
+      const scope = lookup?.(id) ?? scopes.get(id);
       return scope && scope.kind !== "thread" ? scope : undefined;
     }
-    return undefined;
+    const scope = lookup?.(id) ?? scopes.get(id);
+    return scope && scope.kind !== "thread" ? scope : undefined;
   };
   const current = () => {
     const scope = focusedScope();
@@ -433,6 +436,26 @@ export function createStockWorkspace({
     controller.pushJump(place.window, place.line);
     if (quote.kind === "conversation") {
       if (
+        controller.embeddedConversationHost(scope.id) !== null &&
+        (await controller.placeRecord(
+          SCHEDULE_CONVERSATION_SIDE,
+          quote.start.seq,
+          quote.start.line,
+          quote.start.col,
+        ))
+      ) {
+        controller.focus(SCHEDULE_CONVERSATION_SIDE);
+        if (!show) return;
+        const lines = controller.windowLines(SCHEDULE_CONVERSATION_SIDE);
+        flash(
+          SCHEDULE_CONVERSATION_SIDE,
+          findSeqLine(lines, quote.start.seq, quote.start.line),
+          findSeqLine(lines, quote.end.seq, quote.end.line),
+        );
+        arrived();
+        return;
+      }
+      if (
         value.id === scope.id &&
         !value.view &&
         (await controller.placeRecord("main", quote.start.seq, quote.start.line, quote.start.col))
@@ -494,7 +517,16 @@ export function createStockWorkspace({
     } else {
       const place = controller.context();
       controller.pushJump(place.window, place.line);
-      if (route().id === scope.id && !route().view) {
+      if (controller.embeddedConversationHost(scope.id) !== null) {
+        controller.focus(SCHEDULE_CONVERSATION_SIDE);
+        const lines = controller.windowLines(SCHEDULE_CONVERSATION_SIDE);
+        const id = queuedId(scope.id, item.id);
+        const line = lines.findIndex(
+          (entry) => entry.kind === "queued" && entry.id === `queue:${id}`,
+        );
+        if (line >= 0) controller.place(SCHEDULE_CONVERSATION_SIDE, line, 0);
+        else controller.notify("選んだ届く前の指示が見つかりません");
+      } else if (route().id === scope.id && !route().view) {
         controller.focus("main");
         const lines = controller.windowLines("main");
         const id = queuedId(scope.id, item.id);

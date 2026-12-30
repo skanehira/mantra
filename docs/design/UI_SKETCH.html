@@ -8125,7 +8125,7 @@ const SCREENS = [
     "phone-chat--threads-error / phone-chat--band-empty。" +
     "終了したスレッドだけのときは帯が出ないのは phone-chat--band-all-closed", "US-029, 081"],
   ["スマホ", "改善案", "下のタブの「改善案」から開く改善案の画面。一覧の上の「改善案 n 件」の帯からも開ける。改善案が 0 件でも開け、改善案ごとに題・状態・直す先・AI の説明を出し、改善案ごとに却下する・採用するを選び、変更の背景で反映後の方針と場面を縦に並べ、根拠をタップで開閉する。ファイルごとに開閉する変更の単位の差分とコメントを並べ、コメントはシートで書く。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
-  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。左のツリー・切り替えの窓・会話を検索の会話の行にも時計の印を示す (pc-home--tree-expanded、pc-conv--switch、pc-search)。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。PC では Space をプレフィックスとして続けて押せるキーの候補を出す (pc-schedule--prefix、pc-schedule-task--prefix。Space を押した状態を静的に描いた見本)。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は pc-schedule-task--run-waiting、再開できないときの状態は pc-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は pc-schedule-task--no-conversation に示す (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)。指示の欄は入力に合わせて伸びる複数行の欄で、見出しの右に文字数 (n / 8,000) を出す。詳細と新規の画面は、主のウィンドウが 56rem 以上のとき左に編集の会話 (通常の会話の画面と同じ Vim のバッファ)、右に設定の欄を並べる。右の設定の欄は欄の部分だけが縦にスクロールし、保存と操作の行 (新規は作成する・やめる) は右の列の下に固定して常に見えるようにする。保存または作成の失敗の理由と競合の案内も、右の列の下に固定した行に出す (pc-schedule-task--failed、pc-schedule-new--failed)。見出しの上の「‹ 一覧へ戻る」は左端に揃える。狭いときは設定の欄だけを出し、操作の行の下の「AI と編集する」「AI と話して作る」のボタンで会話の画面を開く。会話がまだ無いときは左の列 (狭いときはボタン) から「会話を始める」で会話を作る。会話が無い状態は pc-schedule-task--no-chat、新規の会話ありは pc-schedule-new--chat に示す (features/scheduled-task-chat.md)", "US-103, UC-019"],
+  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。左のツリー・切り替えの窓・会話を検索の会話の行にも時計の印を示す (pc-home--tree-expanded、pc-conv--switch、pc-search)。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。PC では Space をプレフィックスとして続けて押せるキーの候補を出す (pc-schedule--prefix、pc-schedule-task--prefix。Space を押した状態を静的に描いた見本)。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は pc-schedule-task--run-waiting、再開できないときの状態は pc-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は pc-schedule-task--no-conversation に示す (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)。指示の欄は入力に合わせて伸びる複数行の欄で、見出しの右に文字数 (n / 8,000) を出す。詳細と新規の画面は、主のウィンドウが 56rem 以上のとき左に編集の会話 (通常の会話の画面と同じ Vim のバッファ)、右に設定の欄を並べる。右の設定の欄は欄の部分だけが縦にスクロールし、保存と操作の行 (新規は作成する・やめる) は右の列の下に固定して常に見えるようにする。保存または作成の失敗の理由と競合の案内も、右の列の下に固定した行に出す (pc-schedule-task--failed、pc-schedule-new--failed)。見出しの上の「‹ 一覧へ戻る」は左端に揃える。狭いときは設定の欄だけを出し、操作の行の下の「AI と編集する」「AI と話して作る」のボタンで会話の画面を開く。会話がまだ無いときは左の列 (狭いときはボタン) から「会話を始める」で会話を作る。会話が無い状態は pc-schedule-task--no-chat、新規の会話ありは pc-schedule-new--chat に示す。編集の会話で行を選んで Space c で引用し、ストックの入力欄を開いた状態は pc-schedule-task--quote に示す (features/scheduled-task-chat.md)", "US-103, UC-019"],
   ["スマホ", "定期タスク", "下のタブの「定期タスク」から開く一覧と、詳細 (ルールと記録)・新規の画面、会話の上の帯の時計から開くシート。スマホの検索の結果の行にも時計の印を示す (phone-search--schedule)。削除は確認を挟まずにすぐ実行する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は phone-schedule-task--run-waiting、再開できないときの状態は phone-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は phone-schedule-task--no-conversation に示す (phone-schedule-new--explicit、phone-schedule-new--key-missing、phone-schedule-new--codex、phone-schedule-task--new-conversation、phone-schedule-task--new-conversation-explicit、phone-schedule-task--ai-changed)。指示の欄は入力に合わせて伸びる複数行の欄で、見出しの右に文字数 (n / 8,000) を出す。詳細の画面は操作の行の下の「AI と編集する」、新規の画面は「AI と話して作る」のボタンで会話の画面 (通常の会話の画面) を開き、戻ると設定の画面に戻る (features/scheduled-task-chat.md)", "US-103, UC-019"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
@@ -8345,6 +8345,7 @@ const SCHEDULE_CONV_NEW_DEMO = [
 function SchedConversationPane({ v, isNew }) {
   const hasChat = v.conv !== "none";
   const lines = isNew ? SCHEDULE_CONV_NEW_DEMO : SCHEDULE_CONV_DEMO;
+  const quoted = v.quote ? 1 : -1;
   return (
     <div data-sketch-change="schedule-task-chat:編集の会話">
       <div className="mb-2 flex items-center gap-2">
@@ -8357,15 +8358,29 @@ function SchedConversationPane({ v, isNew }) {
             {lines.map((l, i) => l.author === "developer" ? (
               <div key={i} className="rounded-md bg-raised px-2 py-1"><span aria-hidden="true" className="mr-1 text-muted">›</span>{l.body}</div>
             ) : l.author === "ai" ? (
-              <div key={i} className="flex gap-1"><span aria-hidden="true" className="text-muted">•</span><span>{l.body}</span></div>
+              <div key={i} className="relative flex gap-1">
+                {i === quoted ? <span aria-hidden="true" className="absolute -left-2 top-0 font-bold text-ink" data-sketch-change="schedule-task-chat:引用した行の印">!</span> : null}
+                <span aria-hidden="true" className="text-muted">•</span><span>{l.body}</span>
+              </div>
             ) : (
               <div key={i} className="flex gap-1 text-muted"><span aria-hidden="true">●</span><span className="font-mono text-[12px]">{l.body}</span></div>
             ))}
           </div>
-          <div className="mt-3 rounded-md border border-line bg-ground px-2 py-1.5">
-            <div className="text-[13px] text-ink">{isNew ? "平日の朝 9 時に CI を確かめるタスクを作って。" : "指示をもっと短くして、毎朝 8 時にして。"}</div>
-            <div className="mt-1 flex items-center justify-between text-[11px] text-muted"><span>i で入力欄を開く / Esc で閉じる</span><span className="font-mono">INSERT</span></div>
-          </div>
+          {v.quote ? (
+            <div className="mt-3 rounded-md border border-accent bg-raised px-2 py-1.5" data-sketch-change="schedule-task-chat:引用の入力欄">
+              <div className="flex items-baseline gap-2 text-[12px]"><span className="font-bold text-ink">指示</span><span className="text-muted">デプロイの確認 の編集</span></div>
+              <div className="mt-1 border-l-2 border-line pl-2 font-mono text-[13px] text-muted">
+                <div><span className="mr-2 inline-block w-6 text-right">2</span>{lines[1].body}</div>
+              </div>
+              <div className="mt-1 text-[13px] text-ink">手順を残したまま、もっと短くして。</div>
+              <div className="mt-1 flex items-center justify-between text-[11px] text-muted"><span>Esc Normal へ　Ctrl+Enter ストックする</span><span className="font-mono">INSERT</span></div>
+            </div>
+          ) : (
+            <div className="mt-3 rounded-md border border-line bg-ground px-2 py-1.5">
+              <div className="text-[13px] text-ink">{isNew ? "平日の朝 9 時に CI を確かめるタスクを作って。" : "指示をもっと短くして、毎朝 8 時にして。"}</div>
+              <div className="mt-1 flex items-center justify-between text-[11px] text-muted"><span>i で入力欄を開く / Esc で閉じる</span><span className="font-mono">INSERT</span></div>
+            </div>
+          )}
         </div>
       ) : (
         <div className="rounded-lg border border-dashed border-line bg-ground p-4 text-[13px]">
@@ -8896,6 +8911,7 @@ const SKETCH_VIEWS = {
   "pc-schedule--ended": pc({ s: "schedule", ended: true }),
   "pc-schedule-task": pc({ s: "schedule", id: "st1" }),
   "pc-schedule-task--prefix": pc({ s: "schedule", id: "st1" }, null, { once: { "pc.leader": " " } }),
+  "pc-schedule-task--quote": pc({ s: "schedule", id: "st1", quote: true }, null, { once: { "pc.mode": "INSERT" } }),
   "pc-schedule-task--records": pc({ s: "schedule", id: "st1", tab: "records" }),
   "pc-schedule-task--records-pruned": pc({ s: "schedule", id: "st1", tab: "records", pruned: true }),
   "pc-schedule-task--delete": pc({ s: "schedule", id: "st1", deleteConfirm: true }),

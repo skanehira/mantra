@@ -715,6 +715,7 @@ function startDesktop(
                 load: (id) => conversations.loadConversation(id),
                 subscribe: (session) => conversations.subscribeSession(session),
               }}
+              stockSession={conversations.stockSession}
               startConversation={async (projectId) => {
                 const { conversation } = await conversationApi.start(projectId, false);
                 return conversation.id;
@@ -742,6 +743,7 @@ function startDesktop(
                 load: (id) => conversations.loadConversation(id),
                 subscribe: (session) => conversations.subscribeSession(session),
               }}
+              stockSession={conversations.stockSession}
               schedule={timer.schedule}
               now={() => Date.now()}
             />

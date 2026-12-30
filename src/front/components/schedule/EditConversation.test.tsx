@@ -11,8 +11,15 @@ import {
   fakeConversationApi,
 } from "./EditConversation.test-support";
 import { EditConversation, type ScheduleConversationServices } from "./EditConversation";
+import type { StockApi } from "../../lib/stock/api";
+import { ConversationCompletion } from "../../lib/conversation/completion";
+import { createStockWorkspace } from "../../lib/stock/workspace";
 
-afterEach(() => cleanup());
+const stops: (() => void)[] = [];
+afterEach(() => {
+  cleanup();
+  stops.splice(0).forEach((stop) => stop());
+});
 
 function newController() {
   const controller = new BufferController({ url: "/schedule/t1" });
@@ -31,6 +38,7 @@ function editTree(
     onStartConversation?: () => void;
     startError?: string | null;
     starting?: boolean;
+    stockSession?: (id: string) => ReturnType<ReturnType<typeof createStockWorkspace>["session"]>;
   } = {},
 ) {
   return (
@@ -46,6 +54,7 @@ function editTree(
           onStartConversation={options.onStartConversation ?? vi.fn()}
           startError={options.startError ?? null}
           starting={options.starting ?? false}
+          stockSession={options.stockSession}
         />
       }
     />
@@ -311,6 +320,112 @@ describe("定期タスクの編集の会話", () => {
     expect(screen.getByRole("textbox", { name: "指示" })).toBe(prompt);
     expect(document.activeElement).toBe(prompt);
     expect(subscribe).toHaveBeenCalledTimes(1);
+  });
+});
+
+function stockWorkspace(controller: BufferController) {
+  const stockApi = {
+    list: vi.fn(async () => []),
+    threads: vi.fn(async () => []),
+    add: vi.fn(),
+    edit: vi.fn(),
+    cancel: vi.fn(),
+    restore: vi.fn(),
+    send: vi.fn(async () => ({ instructions: { count: 0, delivery: null }, questions: [] })),
+    propose: vi.fn(async () => null),
+    close: vi.fn(),
+    finish: vi.fn(),
+  } as unknown as StockApi;
+  const workspace = createStockWorkspace({
+    api: stockApi,
+    controller,
+    conversations: { upload: vi.fn() } as never,
+    env: { clientId: "tab", id: () => "entry", now: () => 0, schedule: () => () => {} },
+    completion: new ConversationCompletion(fakeConversationApi(), {
+      now: () => 0,
+      schedule: () => () => {},
+    }),
+    subscribe: () => () => {},
+    subscribeThread: () => () => {},
+    openFile: vi.fn(),
+    queuedId: () => undefined,
+    lookup: (id) => (id === "edit-chat" ? editConversationSnapshot.conversation : undefined),
+  });
+  stops.push(workspace.start());
+  return workspace;
+}
+
+describe("編集の会話の埋め込み", () => {
+  it("会話を読み込むと、この画面の開いている会話として controller に登録し、画面を離れると解除する", async () => {
+    const { controller } = await mountEdit({ events: [editConversationMessage] });
+    await waitFor(() => expect(controller.activeConversation()).toBe("edit-chat"));
+    cleanup();
+    expect(controller.activeConversation()).toBeNull();
+  });
+
+  it("引用の入力欄を開き直すときは、前の入力欄を閉じて書きかけを残す", async () => {
+    const controller = newController();
+    const stock = stockWorkspace(controller);
+    const api = fakeConversationApi({
+      get: async () => ({
+        ...structuredClone(editConversationSnapshot),
+        conversation: { ...editConversationSnapshot.conversation, lastSeq: 1 },
+      }),
+      events: async () => ({ events: [editConversationMessage], lastSeq: 1, hasMore: false }),
+    });
+    const session = createEditConversationSession("edit-chat", api, controller);
+    const services = {
+      load: async () => {
+        await session.load();
+        return session;
+      },
+      subscribe: () => () => {},
+    };
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        {editTree(controller, services, "edit-chat", { stockSession: stock.session })}
+      </SWRConfig>,
+    );
+    await screen.findByText("デプロイの確認 の編集", { exact: true });
+    const body = document.querySelector<HTMLElement>("[data-schedule-conversation] .cm-content")!;
+    await waitFor(() => expect(document.activeElement).toBe(body));
+    await waitFor(() => expect(controller.activeConversation()).toBe("edit-chat"));
+    const view = EditorView.findFromDOM(body)!;
+    act(() => {
+      fireEvent.keyDown(view.contentDOM, { key: "i" });
+    });
+    const prompt = await screen.findByRole("textbox", { name: "指示" });
+    const promptView = EditorView.findFromDOM(prompt)!;
+    act(() => {
+      promptView.dispatch({
+        changes: { from: 0, insert: "指示を短くして" },
+        selection: { anchor: "指示を短くして".length },
+      });
+    });
+    await waitFor(() =>
+      expect(controller.promptText(scheduleConversationHost(controller.snapshot().splitId))).toBe(
+        "指示を短くして",
+      ),
+    );
+    act(() => {
+      stock.session("edit-chat").compose("question", "デプロイの確認 の編集", {
+        kind: "conversation",
+        mode: "line",
+        text: "確認しました。",
+        start: { seq: 1, line: 0, col: 0 },
+        end: { seq: 1, line: 0, col: 7 },
+      });
+    });
+    const next = await screen.findByRole("textbox", { name: "質問" });
+    expect(screen.queryByRole("textbox", { name: "指示" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(next));
+    await waitFor(() =>
+      expect(api.saveDraft).toHaveBeenCalledWith(
+        "edit-chat",
+        expect.objectContaining({ text: "指示を短くして" }),
+      ),
+    );
+    expect(controller.snapshot().prompt?.label).toBe("質問");
   });
 });
 

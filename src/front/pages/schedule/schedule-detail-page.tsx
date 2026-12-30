@@ -42,6 +42,7 @@ import {
   type EditorState,
   type EditorValues,
 } from "./editor-state";
+import type { StockSession } from "../../lib/stock/session";
 import { ScheduleEditor } from "./schedule-editor";
 import { ScheduleRecords } from "./schedule-records";
 
@@ -111,6 +112,7 @@ export function ScheduleDetailPage({
   tab,
   subscribeChanges,
   conversation,
+  stockSession,
   schedule = defaultSchedule,
   now: nowOf,
 }: {
@@ -120,6 +122,7 @@ export function ScheduleDetailPage({
   tab: "rules" | "records";
   subscribeChanges?: (topic: string, listener: (message?: ServerMessage) => void) => () => void;
   conversation?: ScheduleConversationServices;
+  stockSession?: (id: string) => StockSession;
   schedule?: Schedule;
   now: () => number;
 }) {
@@ -806,6 +809,7 @@ export function ScheduleDetailPage({
                     taskTitle={task.title}
                     conversationId={task.editConversationId}
                     services={conversation}
+                    stockSession={stockSession}
                     onOpenConversation={(id) =>
                       void controller.navigate(`/conversations/${encodeURIComponent(id)}`)
                     }
@@ -875,6 +879,7 @@ export function ScheduleNewPage({
   initialProjectId,
   chatId: initialChatId = null,
   conversationServices,
+  stockSession,
   startConversation,
   subscribeChanges,
   scheduleTaskForConversation,
@@ -885,6 +890,7 @@ export function ScheduleNewPage({
   initialProjectId?: string;
   chatId?: string | null;
   conversationServices?: ScheduleConversationServices;
+  stockSession?: (id: string) => StockSession;
   startConversation?: (projectId: string) => Promise<string>;
   subscribeChanges?: (topic: string, listener: (message?: ServerMessage) => void) => () => void;
   scheduleTaskForConversation?: (conversationId: string) => Promise<ScheduleTaskView | null>;
@@ -1243,6 +1249,7 @@ export function ScheduleNewPage({
                   taskTitle=""
                   conversationId={chat}
                   services={conversationServices}
+                  stockSession={stockSession}
                   onOpenConversation={(id) =>
                     void controller.navigate(`/conversations/${encodeURIComponent(id)}`)
                   }

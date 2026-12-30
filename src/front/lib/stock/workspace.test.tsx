@@ -4,6 +4,7 @@ import type { StockItem } from "../../../shared/stock";
 import { BufferController } from "../../buffer/controller";
 import { Layout } from "../../buffer/Layout";
 import { ConversationCompletion } from "../conversation/completion";
+import type { StockApi } from "./api";
 import { createStockApi } from "./api";
 import { createStockWorkspace } from "./workspace";
 
@@ -104,5 +105,152 @@ test("ストックの動作は会話を開いているときだけ使える印�
     }
   } finally {
     stop();
+  }
+});
+
+const embeddedConversation = {
+  id: "edit-chat",
+  title: "デプロイの確認 の編集",
+  kind: "chat" as const,
+  agentRevision: 0,
+};
+const embeddedLines = [{ kind: "text" as const, text: "確認しました。", seq: 1, seqLine: 0 }];
+const embeddedQuote = {
+  kind: "conversation" as const,
+  mode: "line" as const,
+  text: "確認しました。",
+  start: { seq: 1, line: 0, col: 0 },
+  end: { seq: 1, line: 0, col: 7 },
+};
+
+function embeddedFixture(items: StockItem[]) {
+  const controller = new BufferController({ url: "/schedule/t1" });
+  const navigate = vi.fn();
+  const notify = vi.fn();
+  controller.navigate = navigate as unknown as BufferController["navigate"];
+  controller.notify = notify as unknown as BufferController["notify"];
+  const splitId = controller.snapshot().splitId;
+  let position = { line: 0, column: 0, topLine: 0 };
+  const focus = vi.fn();
+  let flashed: unknown;
+  const removeWindow = controller.registerWindow(
+    "schedule-conversation",
+    {
+      focus,
+      contains: () => false,
+      name: "会話",
+      view: "conversation",
+      posKey: "/schedule/t1:conversation",
+      url: "/schedule/t1",
+      lines: () => embeddedLines,
+      position: () => ({ ...position }),
+      place: (next) => {
+        position = { line: next.line, column: next.column, topLine: 0 };
+      },
+      scrollCursor: () => {},
+      flash: (range) => {
+        flashed = range;
+      },
+    },
+    undefined,
+    splitId,
+  );
+  const stockApi = {
+    list: vi.fn(async () => items),
+    threads: vi.fn(async () => []),
+    add: vi.fn(),
+    edit: vi.fn(),
+    cancel: vi.fn(),
+    restore: vi.fn(),
+    send: vi.fn(async () => ({ instructions: { count: 0, delivery: null }, questions: [] })),
+    propose: vi.fn(async () => null),
+    close: vi.fn(),
+    finish: vi.fn(),
+  } as unknown as StockApi;
+  const workspace = createStockWorkspace({
+    api: stockApi,
+    controller,
+    conversations: { upload: vi.fn() } as never,
+    env: { clientId: "tab", id: () => "entry", now: () => 0, schedule: () => () => {} },
+    completion: new ConversationCompletion({} as never, {
+      now: () => 0,
+      schedule: () => () => {},
+    }),
+    subscribe: () => () => {},
+    subscribeThread: () => () => {},
+    openFile: vi.fn(),
+    queuedId: () => undefined,
+    lookup: (id) => (id === "edit-chat" ? embeddedConversation : undefined),
+  });
+  const stop = workspace.start();
+  const unregister = controller.registerScheduleConversation(splitId, "edit-chat");
+  return {
+    controller,
+    workspace,
+    navigate,
+    focus,
+    position: () => position,
+    setPosition: (next: { line: number; column: number; topLine: number }) => {
+      position = next;
+    },
+    flashed: () => flashed,
+    close() {
+      unregister();
+      stop();
+      removeWindow();
+    },
+  };
+}
+
+test("埋め込みの会話をストックの送り先にし、引用の箇所へ同じ画面の会話の窓で移る", async () => {
+  const f = embeddedFixture([item("edit-chat", "確認しました。")]);
+  try {
+    await act(async () => {
+      await f.workspace.session("edit-chat").load();
+    });
+    expect(f.controller.activeConversation()).toBe("edit-chat");
+    await act(async () => {
+      await f.controller.run("stock.list");
+    });
+    expect(f.controller.right.current).toEqual({ view: "stock-list", target: "edit-chat" });
+    f.setPosition({ line: 1, column: 3, topLine: 0 });
+    await act(async () => {
+      await f.workspace.jumpQuote("edit-chat", embeddedQuote);
+    });
+    expect(f.navigate).not.toHaveBeenCalled();
+    expect(f.focus).toHaveBeenCalled();
+    expect(f.position().line).toBe(0);
+    expect(f.flashed()).toEqual({ from: 0, to: 0 });
+    expect(f.controller.snapshot().active).toBe("schedule-conversation");
+  } finally {
+    f.close();
+  }
+});
+
+test("送った指示の印の行で Enter を押すと、埋め込みの会話の窓の該当する行へ移る", async () => {
+  const f = embeddedFixture([
+    {
+      ...item("edit-chat", "確認しました。"),
+      state: "sent",
+      sentAt: 1,
+      sentSeq: 1,
+    },
+  ]);
+  try {
+    await act(async () => {
+      await f.workspace.session("edit-chat").load();
+    });
+    act(() => {
+      f.controller.focus("schedule-conversation");
+      f.controller.place("schedule-conversation", 0, 4);
+    });
+    await act(async () => {
+      f.controller.open();
+    });
+    expect(f.navigate).not.toHaveBeenCalled();
+    expect(f.position()).toEqual({ line: 0, column: 0, topLine: 0 });
+    expect(f.controller.snapshot().active).toBe("schedule-conversation");
+  } finally {
+    f.close();
   }
 });

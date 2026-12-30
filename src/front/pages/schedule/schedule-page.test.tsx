@@ -34,6 +34,12 @@ import {
   fakeConversationApi,
 } from "../../components/schedule/EditConversation.test-support";
 import { createScheduleStore } from "../../lib/schedule/store";
+import { createConversationWorkspace } from "../../lib/conversation/workspace";
+import type { StockApi } from "../../lib/stock/api";
+import type { RealtimeSocket } from "../../lib/realtime";
+import { createFilesApi } from "../../lib/files/api";
+import type { StockItem } from "../../../shared/stock";
+import { formatStockInstructions } from "../../../shared/stock-message";
 import { SchedulePage } from "./schedule-page";
 import {
   ScheduleDetailPage,
@@ -191,6 +197,107 @@ function registerHome(c: BufferController) {
     run: () => void c.navigate("/"),
   });
 }
+const workspaceStops: (() => void)[] = [];
+function fakeSocket(): RealtimeSocket {
+  return { onopen: null, onclose: null, onmessage: null, onerror: null, send() {}, close() {} };
+}
+function stockItem(overrides: Partial<StockItem> = {}): StockItem {
+  return {
+    id: "stock-1",
+    conversationId: "edit-chat",
+    images: [],
+    kind: "instruction",
+    text: "もっと短くして",
+    quote: {
+      kind: "conversation",
+      mode: "line",
+      text: "確認しました。",
+      start: { seq: 1, line: 0, col: 0 },
+      end: { seq: 1, line: 0, col: 7 },
+    },
+    state: "stocked",
+    stale: false,
+    sentAt: null,
+    sentSeq: null,
+    thread: null,
+    ...overrides,
+  };
+}
+function stockApiMock(overrides: Partial<StockApi> = {}): StockApi {
+  return {
+    list: vi.fn(async () => []),
+    threads: vi.fn(async () => []),
+    add: vi.fn<StockApi["add"]>(async (conversationId, body) =>
+      stockItem({
+        id: "stock-1",
+        conversationId,
+        images: body.images ?? [],
+        kind: body.kind,
+        text: body.text,
+        quote: body.quote,
+      }),
+    ),
+    edit: vi.fn<StockApi["edit"]>(async (id, text, images) =>
+      stockItem({ id, text, ...(images === undefined ? {} : { images }) }),
+    ),
+    cancel: vi.fn<StockApi["cancel"]>(async (id) => stockItem({ id, state: "cancelled" })),
+    restore: vi.fn<StockApi["restore"]>(async (id) => stockItem({ id })),
+    send: vi.fn<StockApi["send"]>(async () => ({
+      instructions: { count: 0, delivery: null },
+      questions: [],
+    })),
+    propose: vi.fn<StockApi["propose"]>(async () => null),
+    close: vi.fn<StockApi["close"]>(async (id) => ({ id, closedAt: 1 })),
+    finish: vi.fn<StockApi["finish"]>(async () => {
+      throw new Error("使いません");
+    }),
+    ...overrides,
+  };
+}
+function setupConversationWorkspace(
+  c: BufferController,
+  options: {
+    events?: Event[];
+    snapshot?: typeof editConversationSnapshot;
+    stockApi?: StockApi;
+  } = {},
+) {
+  const events = options.events ?? [editConversationMessage];
+  const base = options.snapshot ?? editConversationSnapshot;
+  const api = fakeConversationApi({
+    get: async () => ({
+      ...structuredClone(base),
+      conversation: { ...base.conversation, lastSeq: events.length },
+    }),
+    events: async () => ({ events, lastSeq: events.length, hasMore: false }),
+  });
+  const realtime = fakeSocket();
+  const conversations = createConversationWorkspace(
+    api,
+    c,
+    { clientId: "tab", id: () => "entry", now: () => 1000, schedule: () => () => {} },
+    () => realtime,
+    {
+      stock: options.stockApi ?? stockApiMock(),
+      files: createFilesApi(async () => new Response(null, { status: 404 })),
+    },
+  );
+  const stop = conversations.start();
+  realtime.onopen?.();
+  workspaceStops.push(stop);
+  return { api, conversations };
+}
+function renderScheduleWithWorkspace(
+  c: BufferController,
+  ui: ReactElement,
+  conversations: ReturnType<typeof createConversationWorkspace>,
+) {
+  render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <Layout controller={c} main={ui} renderRight={(view) => conversations.renderRight(view)} />
+    </SWRConfig>,
+  );
+}
 const renderSwr = (ui: ReactElement) =>
   render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{ui}</SWRConfig>);
 const scheduleStub = () => {
@@ -219,6 +326,8 @@ function expectEnabledAction(button: HTMLElement) {
 }
 
 afterEach(() => {
+  cleanup();
+  workspaceStops.splice(0).forEach((stop) => stop());
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -3300,5 +3409,494 @@ describe("定期タスクの指示の欄と会話の並び (PC)", () => {
     expect(recordsPage.className).toContain("overflow-auto");
     expect(recordsPage.className).not.toContain("overflow-y-auto");
     expect(document.querySelector("[data-schedule-settings]")).toBeNull();
+  });
+});
+
+describe("定期タスクの編集の会話の引用とストック (PC)", () => {
+  function mockWideMain(widthPx = 1200) {
+    const original = Reflect.get(Element.prototype, "getBoundingClientRect") as (
+      this: Element,
+    ) => DOMRect;
+    return vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (
+        this.hasAttribute("data-main-window") ||
+        this.hasAttribute("data-schedule-detail") ||
+        this.hasAttribute("data-schedule-new")
+      )
+        return new DOMRect(0, 0, widthPx, 800);
+      return original.call(this);
+    });
+  }
+  const services = (conversations: ReturnType<typeof createConversationWorkspace>) => ({
+    load: (id: string) => conversations.loadConversation(id),
+    subscribe: (session: ConversationSession) => conversations.subscribeSession(session),
+  });
+  async function openDetail(
+    c: BufferController,
+    conversations: ReturnType<typeof createConversationWorkspace>,
+  ) {
+    mockWideMain();
+    const task = taskView({ editConversationId: "edit-chat" });
+    renderScheduleWithWorkspace(
+      c,
+      <ScheduleDetailPage
+        controller={c}
+        api={apiMock({ get: vi.fn(async () => task) })}
+        taskId={task.id}
+        tab="rules"
+        conversation={services(conversations)}
+        stockSession={conversations.stockSession}
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      conversations,
+    );
+    await screen.findByRole("button", { name: "会話の画面で開く" });
+    const body = document.querySelector<HTMLElement>("[data-schedule-conversation] .cm-content")!;
+    await waitFor(() => expect(document.activeElement).toBe(body));
+    await waitFor(() =>
+      expect(
+        c.windowLines("schedule-conversation").some((line) => line.text === "確認しました。"),
+      ).toBe(true),
+    );
+    return body;
+  }
+
+  it("（US-103）編集の会話で行を選んで Space c を押すと、引用した「指示」の入力欄が左の列の会話の下に開き、Normal の Enter でストックに入って引用した行に ! の印が付く", async () => {
+    mockWideMain();
+    const cases = [
+      {
+        name: "詳細",
+        render: (
+          c: BufferController,
+          conversations: ReturnType<typeof createConversationWorkspace>,
+        ) => (
+          <ScheduleDetailPage
+            controller={c}
+            api={apiMock({ get: vi.fn(async () => taskView({ editConversationId: "edit-chat" })) })}
+            taskId="t1"
+            tab="rules"
+            conversation={services(conversations)}
+            stockSession={conversations.stockSession}
+            schedule={scheduleStub().schedule}
+            now={() => NOW}
+          />
+        ),
+      },
+      {
+        name: "新規",
+        render: (
+          c: BufferController,
+          conversations: ReturnType<typeof createConversationWorkspace>,
+        ) => (
+          <ScheduleNewPage
+            controller={c}
+            api={apiMock()}
+            chatId="edit-chat"
+            conversationServices={services(conversations)}
+            stockSession={conversations.stockSession}
+            startConversation={vi.fn(async () => "edit-chat")}
+            now={() => NOW}
+          />
+        ),
+      },
+    ];
+    for (const entry of cases) {
+      let items: StockItem[] = [];
+      const add = vi.fn<StockApi["add"]>(async (conversationId, body) => {
+        const saved = stockItem({
+          id: "s1",
+          conversationId,
+          images: body.images ?? [],
+          kind: body.kind,
+          text: body.text,
+          quote: body.quote,
+        });
+        items = [saved];
+        return saved;
+      });
+      const stockApi = stockApiMock({ list: vi.fn(async () => items), add });
+      const c = controller();
+      registerHome(c);
+      const { conversations } = setupConversationWorkspace(c, { stockApi });
+      renderScheduleWithWorkspace(c, entry.render(c, conversations), conversations);
+      await screen.findByRole("button", { name: "会話の画面で開く" });
+      const body = document.querySelector<HTMLElement>("[data-schedule-conversation] .cm-content")!;
+      await waitFor(() => expect(document.activeElement).toBe(body));
+      await waitFor(() =>
+        expect(
+          c.windowLines("schedule-conversation").some((line) => line.text === "確認しました。"),
+        ).toBe(true),
+      );
+      const line = c
+        .windowLines("schedule-conversation")
+        .findIndex((item) => item.text === "確認しました。");
+      act(() => {
+        c.place("schedule-conversation", line, 0);
+      });
+      act(() => press(body, "<Space>c"));
+      const conversation = document.querySelector<HTMLElement>("[data-schedule-conversation]")!;
+      const prompt = await within(conversation).findByRole("textbox", { name: "指示" });
+      expect(c.snapshot().active).toBe("prompt");
+      expect(document.activeElement).toBe(prompt);
+      const editor = conversation.querySelector(".cm-editor")!;
+      expect(
+        editor.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      const promptView = EditorView.findFromDOM(prompt)!;
+      act(() => {
+        promptView.dispatch({
+          changes: { from: 0, insert: "もっと短くして" },
+          selection: { anchor: "もっと短くして".length },
+        });
+      });
+      act(() => {
+        fireEvent.keyDown(promptView.contentDOM, { key: "Escape" });
+      });
+      act(() => {
+        fireEvent.keyDown(promptView.contentDOM, { key: "Enter" });
+      });
+      await waitFor(() =>
+        expect(add).toHaveBeenCalledWith(
+          "edit-chat",
+          expect.objectContaining({
+            kind: "instruction",
+            text: "もっと短くして",
+            quote: expect.objectContaining({ kind: "conversation", text: "確認しました。" }),
+          }),
+        ),
+      );
+      await waitFor(() =>
+        expect(conversation.querySelector('.cm-line-mark[data-mark="!"]')).not.toBeNull(),
+      );
+      await waitFor(() => expect(c.snapshot().active).toBe("schedule-conversation"));
+      cleanup();
+      workspaceStops.splice(0).forEach((stop) => stop());
+    }
+  });
+
+  it("（US-103）編集の会話でストックした指示を Space s a で送ると、その会話のストックの件が送られ、印が → に変わる。Space l のストックの一覧と Space r のスレッドの一覧は右のウィンドウに開き、設定の欄や右のウィンドウにフォーカスがあっても同じ会話のものとして使える", async () => {
+    let items: StockItem[] = [stockItem({ id: "s1" })];
+    const send = vi.fn<StockApi["send"]>(async () => {
+      items = [stockItem({ id: "s1", state: "sent", sentAt: 1, sentSeq: 1 })];
+      return { instructions: { count: 1, delivery: "delivered" }, questions: [] };
+    });
+    const stockApi = stockApiMock({ list: vi.fn(async () => items), send });
+    const c = controller();
+    registerHome(c);
+    const { conversations } = setupConversationWorkspace(c, { stockApi });
+    await openDetail(c, conversations);
+    const conversation = document.querySelector<HTMLElement>("[data-schedule-conversation]")!;
+    await waitFor(() =>
+      expect(conversation.querySelector('.cm-line-mark[data-mark="!"]')).not.toBeNull(),
+    );
+    const settingsButton = screen.getByRole("button", { name: "今すぐ実行" });
+    act(() => settingsButton.focus());
+    act(() => press(settingsButton, "<Space>l"));
+    expect(c.right.current).toEqual({ view: "stock-list", target: "edit-chat" });
+    const stockRegion = await screen.findByRole("region", {
+      name: "ストック: デプロイの確認 の編集",
+    });
+    await waitFor(() => expect(c.windowPosition("right")?.id).toBe("s1"));
+    expect(stockRegion).toBeVisible();
+    act(() => press(document.activeElement as HTMLElement, "<Space>r"));
+    expect(c.right.current).toEqual({ view: "stock-thread-list", target: "edit-chat" });
+    await screen.findByRole("region", { name: "スレッド: デプロイの確認 の編集" });
+    act(() => press(document.activeElement as HTMLElement, "<Space>sa"));
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        "edit-chat",
+        expect.objectContaining({ kinds: "all", clientRequestId: expect.any(String) }),
+      ),
+    );
+    await waitFor(() =>
+      expect(conversation.querySelector('.cm-line-mark[data-mark="→"]')).not.toBeNull(),
+    );
+  });
+
+  it("（US-103）右のウィンドウのストックの 1 件の表示の「編集」を押すと、入力欄は左の列の会話の下に開き、フォーカスが移る", async () => {
+    const stockApi = stockApiMock({ list: vi.fn(async () => [stockItem({ id: "s1" })]) });
+    const c = controller();
+    registerHome(c);
+    const { conversations } = setupConversationWorkspace(c, { stockApi });
+    await openDetail(c, conversations);
+    const settingsButton = screen.getByRole("button", { name: "今すぐ実行" });
+    act(() => settingsButton.focus());
+    act(() => press(settingsButton, "<Space>l"));
+    await screen.findByRole("region", { name: "ストック: デプロイの確認 の編集" });
+    await waitFor(() => expect(c.windowPosition("right")?.id).toBe("s1"));
+    act(() => press(document.activeElement as HTMLElement, "<CR>"));
+    await waitFor(() =>
+      expect(c.right.current).toEqual({ view: "stock-item", target: "s1", parent: "edit-chat" }),
+    );
+    const detail = await screen.findByRole("region", {
+      name: "ストック: デプロイの確認 の編集",
+    });
+    const edit = [...detail.querySelectorAll<HTMLElement>('[data-kind="menu"]')].find((row) =>
+      row.querySelector(".item-text")?.textContent?.endsWith("編集"),
+    )!;
+    act(() => {
+      fireEvent.mouseDown(edit);
+      fireEvent.click(edit, { detail: 1 });
+    });
+    const conversation = document.querySelector<HTMLElement>("[data-schedule-conversation]")!;
+    const prompt = await within(conversation).findByRole("textbox", { name: "指示" });
+    await waitFor(() => expect(document.activeElement).toBe(prompt));
+    expect(c.snapshot().active).toBe("prompt");
+    expect(detail.contains(prompt)).toBe(false);
+    expect(c.snapshot().prompt?.initialText).toBe("もっと短くして");
+  });
+
+  it("（US-103）編集の会話のストックの 1 件の表示の「元の箇所へ」を押すと、同じ画面の会話の窓の引用した行へ移り、定期タスクの画面のままである", async () => {
+    const events: Event[] = [
+      editConversationMessage,
+      {
+        seq: 2,
+        createdAt: 2,
+        type: "assistant_text",
+        payload: { text: "二つ目です。", parent_tool_use_id: null },
+      },
+    ];
+    const stockApi = stockApiMock({ list: vi.fn(async () => [stockItem({ id: "s1" })]) });
+    const c = controller();
+    registerHome(c);
+    const { conversations } = setupConversationWorkspace(c, { events, stockApi });
+    await openDetail(c, conversations);
+    const conversation = document.querySelector<HTMLElement>("[data-schedule-conversation]")!;
+    await waitFor(() =>
+      expect(conversation.querySelector('.cm-line-mark[data-mark="!"]')).not.toBeNull(),
+    );
+    const lines = c.windowLines("schedule-conversation");
+    const quotedLine = lines.findIndex((line) => line.seq === 1 && line.seqLine === 0);
+    const lastLine = lines.findIndex((line) => line.text === "二つ目です。");
+    act(() => {
+      c.focus("schedule-conversation");
+      c.place("schedule-conversation", lastLine, 0);
+    });
+    const settingsButton = screen.getByRole("button", { name: "今すぐ実行" });
+    act(() => settingsButton.focus());
+    act(() => press(settingsButton, "<Space>l"));
+    await screen.findByRole("region", { name: "ストック: デプロイの確認 の編集" });
+    await waitFor(() => expect(c.windowPosition("right")?.id).toBe("s1"));
+    act(() => press(document.activeElement as HTMLElement, "<CR>"));
+    await waitFor(() =>
+      expect(c.right.current).toEqual({ view: "stock-item", target: "s1", parent: "edit-chat" }),
+    );
+    const detail = await screen.findByRole("region", {
+      name: "ストック: デプロイの確認 の編集",
+    });
+    const jump = [...detail.querySelectorAll<HTMLElement>('[data-kind="menu"]')].find((row) =>
+      row.querySelector(".item-text")?.textContent?.endsWith("元の箇所へ"),
+    )!;
+    act(() => {
+      fireEvent.mouseDown(jump);
+      fireEvent.click(jump, { detail: 1 });
+    });
+    await waitFor(() => expect(c.snapshot().active).toBe("schedule-conversation"));
+    expect(c.windowPosition("schedule-conversation")?.line).toBe(quotedLine);
+    expect(c.navigate).not.toHaveBeenCalled();
+    expect(c.notify).toHaveBeenCalledWith("引用した箇所へ移りました。Ctrl+o で戻ります");
+  });
+
+  it("（US-103）送った指示の引用の囲みの「元の箇所へ」と送った指示の印 (→) の行の Enter を押すと、同じ画面の会話の窓の引用した行へ移り、定期タスクの画面のままである", async () => {
+    const sent = stockItem({ id: "s1", state: "sent", sentAt: 1, sentSeq: 2 });
+    const events: Event[] = [
+      editConversationMessage,
+      {
+        seq: 2,
+        createdAt: 2,
+        type: "user_message",
+        payload: { text: formatStockInstructions([sent]), origin: "stock", images: [] },
+      } as Event,
+    ];
+    const stockApi = stockApiMock({ list: vi.fn(async () => [sent]) });
+    const c = controller();
+    registerHome(c);
+    const { conversations } = setupConversationWorkspace(c, { events, stockApi });
+    await openDetail(c, conversations);
+    const conversation = document.querySelector<HTMLElement>("[data-schedule-conversation]")!;
+    await waitFor(() =>
+      expect(conversation.querySelector('.cm-line-mark[data-mark="→"]')).not.toBeNull(),
+    );
+    const lines = c.windowLines("schedule-conversation");
+    const quotedLine = lines.findIndex((line) => line.seq === 1 && line.seqLine === 0);
+    const deliveredLine = lines.findIndex((line) => line.seq === 2 && line.seqLine === 0);
+    const body = conversation.querySelector<HTMLElement>(".cm-content")!;
+    const button = await within(conversation).findByRole("button", { name: "元の箇所へ" });
+    const view = EditorView.findFromDOM(body)!;
+    const last = view.state.doc.line(view.state.doc.lines);
+    act(() => {
+      view.dispatch({ selection: { anchor: last.from } });
+    });
+    act(() => {
+      fireEvent.mouseDown(button);
+      fireEvent.mouseUp(button);
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(c.snapshot().active).toBe("schedule-conversation"));
+    expect(c.windowPosition("schedule-conversation")?.line).toBe(quotedLine);
+    expect(c.navigate).not.toHaveBeenCalled();
+    act(() => {
+      c.place("schedule-conversation", quotedLine, 4);
+      fireEvent.keyDown(body, { key: "Enter" });
+    });
+    await waitFor(() =>
+      expect(c.windowPosition("schedule-conversation")?.line).toBe(deliveredLine),
+    );
+    expect(c.snapshot().active).toBe("schedule-conversation");
+    expect(c.navigate).not.toHaveBeenCalled();
+  });
+
+  it("（US-103）編集の会話を出している定期タスクの詳細と新規作成の画面 (PC) で Space を押すと、候補に会話を開いていることが要る動作が出る。4 つでどれも使え、ファイルツリーとファイルの中身の検索のキーは候補に出ず押しても呼ばれない", async () => {
+    const candidates = () => screen.queryByLabelText("続けて押せるキー")?.textContent ?? "";
+    const cases = [
+      {
+        name: "詳細",
+        button: "今すぐ実行",
+        render: (
+          c: BufferController,
+          conversations: ReturnType<typeof createConversationWorkspace>,
+        ) => (
+          <ScheduleDetailPage
+            controller={c}
+            api={apiMock({ get: vi.fn(async () => taskView({ editConversationId: "edit-chat" })) })}
+            taskId="t1"
+            tab="rules"
+            conversation={services(conversations)}
+            stockSession={conversations.stockSession}
+            schedule={scheduleStub().schedule}
+            now={() => NOW}
+          />
+        ),
+      },
+      {
+        name: "新規",
+        button: "作成する",
+        render: (
+          c: BufferController,
+          conversations: ReturnType<typeof createConversationWorkspace>,
+        ) => (
+          <ScheduleNewPage
+            controller={c}
+            api={apiMock()}
+            chatId="edit-chat"
+            conversationServices={services(conversations)}
+            stockSession={conversations.stockSession}
+            startConversation={vi.fn(async () => "edit-chat")}
+            now={() => NOW}
+          />
+        ),
+      },
+    ];
+    mockWideMain();
+    for (const entry of cases) {
+      const c = controller();
+      registerHome(c);
+      const { conversations } = setupConversationWorkspace(c, { stockApi: stockApiMock() });
+      renderScheduleWithWorkspace(c, entry.render(c, conversations), conversations);
+      await screen.findByRole("button", { name: "会話の画面で開く" });
+      const body = document.querySelector<HTMLElement>("[data-schedule-conversation] .cm-content")!;
+      await waitFor(() => expect(document.activeElement).toBe(body));
+      act(() => press(body, "<Space>"));
+      const bodyText = candidates();
+      for (const label of [
+        "ストックの一覧",
+        "スレッドの一覧",
+        "サブエージェントの一覧",
+        "実行中のコマンドの一覧",
+      ])
+        expect(bodyText, `${entry.name} の会話: ${label}`).toContain(label);
+      expect(bodyText).not.toContain("ファイルツリー");
+      expect(bodyText).not.toContain("ファイルの中身を検索する");
+      act(() => press(body, "<Esc>"));
+      act(() => press(body, "<Space>e"));
+      expect(c.right.current).toBeNull();
+      act(() => press(body, "<Space>/"));
+      expect(c.right.current).toBeNull();
+      const button = screen.getByRole("button", { name: entry.button });
+      act(() => button.focus());
+      act(() => press(button, "<Space>"));
+      const text = candidates();
+      for (const label of [
+        "ストックの一覧",
+        "スレッドの一覧",
+        "サブエージェントの一覧",
+        "実行中のコマンドの一覧",
+      ])
+        expect(text, `${entry.name}: ${label}`).toContain(label);
+      expect(text).not.toContain("ファイルツリー");
+      expect(text).not.toContain("ファイルの中身を検索する");
+      act(() => press(button, "<Esc>"));
+      const expected = [
+        ["l", { view: "stock-list", target: "edit-chat" }],
+        ["r", { view: "stock-thread-list", target: "edit-chat" }],
+        ["a", { view: "subagents", target: "edit-chat", parent: "edit-chat" }],
+        ["j", { view: "commands", target: "edit-chat", parent: "edit-chat" }],
+      ] as const;
+      for (const [key, view] of expected) {
+        act(() => button.focus());
+        act(() => press(button, `<Space>${key}`));
+        await waitFor(() => expect(c.right.current).toEqual(view));
+      }
+      const before = c.right.current;
+      c.notify.mockClear();
+      act(() => button.focus());
+      act(() => press(button, "<Space>e"));
+      expect(c.right.current).toEqual(before);
+      act(() => button.focus());
+      act(() => press(button, "<Space>/"));
+      expect(c.right.current).toEqual(before);
+      expect(c.snapshot().command).toBeNull();
+      expect(c.notify).not.toHaveBeenCalledWith(
+        "会話かプロジェクトを開いてから検索してください",
+        "error",
+      );
+      for (const command of ["rg", "files"]) {
+        c.notify.mockClear();
+        await act(async () => {
+          await c.commands.get(command)!.run(["foo"], "foo");
+        });
+        expect(c.notify).toHaveBeenCalledWith(
+          "会話かプロジェクトを開いてから検索してください",
+          "error",
+        );
+      }
+      cleanup();
+      workspaceStops.splice(0).forEach((stop) => stop());
+    }
+  });
+
+  it("（US-103）別の会話のストックの一覧とスレッドの一覧を右のウィンドウに開いたまま編集の会話を出すと、右のウィンドウはその会話の一覧に切り替わる", async () => {
+    mockWideMain();
+    const cases = [
+      { view: "stock-list", expected: { view: "stock-list", target: "edit-chat" } },
+      { view: "stock-thread-list", expected: { view: "stock-thread-list", target: "edit-chat" } },
+    ] as const;
+    for (const entry of cases) {
+      const c = controller();
+      registerHome(c);
+      const { conversations } = setupConversationWorkspace(c, { stockApi: stockApiMock() });
+      act(() => c.openRight({ view: entry.view, target: "other-chat" }, { focus: false }));
+      renderScheduleWithWorkspace(
+        c,
+        <ScheduleDetailPage
+          controller={c}
+          api={apiMock({ get: vi.fn(async () => taskView({ editConversationId: "edit-chat" })) })}
+          taskId="t1"
+          tab="rules"
+          conversation={services(conversations)}
+          stockSession={conversations.stockSession}
+          schedule={scheduleStub().schedule}
+          now={() => NOW}
+        />,
+        conversations,
+      );
+      await screen.findByRole("button", { name: "会話の画面で開く" });
+      await waitFor(() => expect(c.right.current).toEqual(entry.expected));
+      cleanup();
+      workspaceStops.splice(0).forEach((stop) => stop());
+    }
   });
 });

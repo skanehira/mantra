@@ -461,6 +461,7 @@ export class BufferController {
   private listeners = new Set<() => void>();
   private windows = new Map<string, WindowRegistration>();
   private scheduleScopes = new Map<string, ScheduleConversationScope>();
+  private scheduleConversations = new Map<string, string>();
   private pageWindowStates = new Map<string, SavedWindowState>();
   private scheduleFocused: string | null = null;
   private schedulePromptRenderers = new Map<string, (spec: PromptSpec) => ReactNode>();
@@ -1508,9 +1509,9 @@ export class BufferController {
     return this.splitWindows.has(splitId) ? splitId : null;
   }
   private activeSplitScope(): string {
-    return this.scheduleFocused !== null
-      ? scheduleConversationHost(this.scheduleFocused)
-      : this.splitWindows.focused;
+    if (this.scheduleFocused !== null) return scheduleConversationHost(this.scheduleFocused);
+    const splitId = this.splitWindows.focused;
+    return this.scheduleConversations.has(splitId) ? scheduleConversationHost(splitId) : splitId;
   }
   private promptHostKey(): string {
     return this.activeSplitScope();
@@ -1630,7 +1631,8 @@ export class BufferController {
       this.scheduleFocused === splitId && this.state.prompt
         ? this.state.prompt
         : (this.scheduleScopes.get(splitId)?.prompt ?? null);
-    return prompt?.scope === conversationId ? prompt : null;
+    if (!prompt) return null;
+    return prompt.scope === undefined || prompt.scope === conversationId ? prompt : null;
   }
   schedulePromptId(splitId: string): number {
     if (this.scheduleFocused === splitId && this.state.prompt) return this.state.promptId;
@@ -1884,13 +1886,36 @@ export class BufferController {
   private storedActive(): string {
     return this.memoryActive(this.state.active);
   }
-  activeConversation(): string | null {
+  private routeConversation(): string | null {
     const route = parseRoute(this.options.url ?? "/");
     if (route.kind === "conversation" && route.id && (!route.view || mainViews.has(route.view)))
       return route.id;
     if (route.kind === "terminal" && route.id)
       return this.options.terminalDestination?.(route.id) ?? null;
     return null;
+  }
+  activeConversation(): string | null {
+    return (
+      this.routeConversation() ?? this.scheduleConversations.get(this.splitWindows.focused) ?? null
+    );
+  }
+  registerScheduleConversation(splitId: string, conversationId: string): () => void {
+    this.scheduleConversations.set(splitId, conversationId);
+    this.followRight();
+    this.update({});
+    return () => {
+      if (this.scheduleConversations.get(splitId) !== conversationId) return;
+      this.scheduleConversations.delete(splitId);
+      this.followRight();
+      this.update({});
+    };
+  }
+  embeddedConversationHost(conversationId?: string): string | null {
+    const splitId = this.splitWindows.focused;
+    const registered = this.scheduleConversations.get(splitId);
+    if (registered === undefined || (conversationId !== undefined && registered !== conversationId))
+      return null;
+    return scheduleConversationHost(splitId);
   }
   activeFileRange(): RightFileRange | null {
     const url = this.options.url ?? "/";
@@ -2789,11 +2814,12 @@ export class BufferController {
     marks: boolean,
   ): boolean {
     const conversationOpen = this.activeConversation() !== null;
+    const screenConversationOpen = this.routeConversation() !== null;
     const projectOpen = this.projectOpen();
     const marked =
       action !== undefined &&
       (!marks || !action.requiresConversation || conversationOpen) &&
-      (!marks || !action.requiresConversationOrProject || conversationOpen || projectOpen);
+      (!marks || !action.requiresConversationOrProject || screenConversationOpen || projectOpen);
     return (
       marked &&
       action !== undefined &&
@@ -3935,6 +3961,9 @@ export class BufferController {
     if (splitId === this.splitWindows.focused && this.state.prompt?.registration) this.update({});
   }
   private openSchedulePrompt(splitId: string, spec: PromptSpec): void {
+    if (spec.registration) this.dismissConfirmation();
+    this.enterScheduleScope(splitId);
+    if (this.state.prompt) this.closePrompt(undefined, undefined, false, splitId);
     const scope = this.ensureScheduleScope(splitId);
     const wrapped: PromptSpec = { ...spec, embedded: true };
     wrapped.registration = () => this.schedulePromptRenderers.get(splitId)?.(wrapped) ?? null;
@@ -3945,17 +3974,15 @@ export class BufferController {
     scope.promptOrigin = SCHEDULE_CONVERSATION_SIDE;
     scope.active = "prompt";
     scope.mode = "INSERT";
-    if (this.scheduleFocused === splitId) {
-      this.promptDraft = scope.promptDraft;
-      this.promptOrigin = SCHEDULE_CONVERSATION_SIDE;
-      this.update({
-        prompt: wrapped,
-        promptId: scope.promptId,
-        promptImage: null,
-        mode: "INSERT",
-        active: "prompt",
-      });
-    } else this.update({});
+    this.promptDraft = scope.promptDraft;
+    this.promptOrigin = SCHEDULE_CONVERSATION_SIDE;
+    this.update({
+      prompt: wrapped,
+      promptId: scope.promptId,
+      promptImage: null,
+      mode: "INSERT",
+      active: "prompt",
+    });
   }
   openPrompt(spec: PromptSpec, origin?: string, splitId = this.promptHostKey()): void {
     const scheduleSplit = this.scheduleHostSplit(splitId);
@@ -4011,20 +4038,41 @@ export class BufferController {
     restoreFocus = true,
     splitId = this.splitWindows.focused,
   ): void {
-    const scopeHost =
-      this.scheduleFocused !== null ? scheduleConversationHost(this.scheduleFocused) : null;
-    if (scopeHost !== null && (splitId === this.splitWindows.focused || splitId === scopeHost)) {
-      const spec = this.state.prompt;
-      if (!spec) return;
+    const scopeSplit =
+      this.scheduleHostSplit(splitId) ??
+      (splitId === this.splitWindows.focused &&
+      (this.scheduleFocused === splitId || this.scheduleConversations.has(splitId))
+        ? splitId
+        : null);
+    if (
+      scopeSplit !== null &&
+      (splitId === this.splitWindows.focused || splitId === scheduleConversationHost(scopeSplit))
+    ) {
+      if (this.scheduleFocused === scopeSplit) {
+        const spec = this.state.prompt;
+        if (!spec) return;
+        if (spec.preventClose?.()) return;
+        const before = this.promptDraft;
+        this.flushPrompt();
+        const text = given === undefined || this.promptDraft !== before ? this.promptDraft : given;
+        this.update({ prompt: null, promptImage: null, mode: "NORMAL", workspaceMode: undefined });
+        spec.close(text);
+        if (!restoreFocus) return;
+        if (origin?.id && this.window(origin.side)?.focusControl?.(origin.id)) return;
+        this.restoreInputFocus(origin?.side ?? this.promptOrigin);
+        return;
+      }
+      const scope = this.scheduleScopes.get(scopeSplit);
+      const spec = scope?.prompt;
+      if (!scope || !spec) return;
       if (spec.preventClose?.()) return;
-      const before = this.promptDraft;
-      this.flushPrompt();
-      const text = given === undefined || this.promptDraft !== before ? this.promptDraft : given;
-      this.update({ prompt: null, promptImage: null, mode: "NORMAL", workspaceMode: undefined });
+      const text = given === undefined ? scope.promptDraft : given;
+      scope.prompt = null;
+      scope.promptId += 1;
+      scope.active = SCHEDULE_CONVERSATION_SIDE;
+      scope.mode = "NORMAL";
       spec.close(text);
-      if (!restoreFocus) return;
-      if (origin?.id && this.window(origin.side)?.focusControl?.(origin.id)) return;
-      this.restoreInputFocus(origin?.side ?? this.promptOrigin);
+      this.update({});
       return;
     }
     if (splitId !== this.splitWindows.focused) {

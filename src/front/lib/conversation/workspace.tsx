@@ -225,10 +225,14 @@ export function createConversationWorkspace(
     });
   const mainConversationSession = () => {
     const route = parseRoute(controller.options.url ?? "/");
-    const session = mainSession();
-    if (!session || !active.has(session) || !route.id) return undefined;
-    const shown = route.kind === "conversation" && !route.view && session.id === route.id;
-    return shown ? { session, parent: route.id } : undefined;
+    if (route.kind === "conversation" && !route.view && route.id) {
+      const session = mainSession();
+      return session && active.has(session) ? { session, parent: route.id } : undefined;
+    }
+    const id = controller.activeConversation();
+    if (!id) return undefined;
+    const session = sessions.get(id);
+    return session && active.has(session) ? { session, parent: id } : undefined;
   };
   const subagents = createSubagentWorkspace({
     controller,
