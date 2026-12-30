@@ -1,4 +1,5 @@
 export function formatElapsed(at: number, clock: { now(): number }): string {
+  if (at === 0) return "記録なし";
   const seconds = Math.max(0, Math.floor((clock.now() - at) / 1000));
   if (seconds < 60) return `${seconds}秒前`;
   const minutes = Math.floor(seconds / 60);

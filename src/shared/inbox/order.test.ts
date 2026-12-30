@@ -12,3 +12,6 @@ it.each([
 ] as const)("経過 %i ms を %s と書く", (elapsed, expected) => {
   expect(formatElapsed(100, { now: () => 100 + elapsed })).toBe(expected);
 });
+it("最後の更新の時刻が無いときは記録なしと書く", () => {
+  expect(formatElapsed(0, { now: () => 1798638516000 })).toBe("記録なし");
+});

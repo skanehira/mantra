@@ -118,6 +118,29 @@ describe("一覧のボード", () => {
     });
   });
 
+  it("（US-002）最後の更新の時刻が 0 の要対応のカードは、経過の欄と読み上げの名前を記録なしにする", async () => {
+    mount(
+      inboxFixture(
+        board({
+          urgent: [
+            card({
+              key: "conversation:empty",
+              id: "empty",
+              title: "記録の無い会話",
+              lastActivityAt: 0,
+            }),
+          ],
+        }),
+      ),
+    );
+    const option = await screen.findByRole("option", {
+      name: "未読記録の無い会話 shop-api 判断待ち質問 1 件: 期限は? 判断待ち 応答 記録なし",
+    });
+    expect(option.textContent).toBe(
+      "●記録の無い会話shop-api?質問 1 件: 期限は?判断待ち 応答記録なし",
+    );
+  });
+
   it("（US-002）要対応が 1 件も無いときは、要対応のカラムに「要対応はありません」を出す", async () => {
     mount(inboxFixture(board({ reply: [working({})] })));
     await screen.findByText("作業", { exact: true });

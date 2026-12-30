@@ -256,6 +256,20 @@ async function openSwitcher(
   };
 }
 
+it("（US-090）切り替えの窓の会話の候補は、最後の更新の時刻が 0 のとき経過の代わりに記録なしと書き、読み上げの名前にも記録なしを含める", async () => {
+  const fresh: SwitcherResponse = {
+    ...response,
+    conversations: [{ ...response.conversations[0]!, lastActivityAt: 0 }],
+  };
+  const { dialog } = await openSwitcher(async () => fresh);
+  const row = await within(dialog).findByRole("option", {
+    name: "会話判断待ち予約 API の壁打ち未読表示中判断待ち · 記録なしshop-api 質問 2 件: 期限切れの戻し方 · プロジェクトのディレクトリ · Claude Code",
+  });
+  expect(textWithoutIcons(row)).toBe(
+    "?予約 API の壁打ち表示中判断待ち · 記録なしshop-api質問 2 件: 期限切れの戻し方 · プロジェクトのディレクトリ · Claude Code",
+  );
+});
+
 it("（US-090）候補の行に種類、状態の記号、題名、未読の印、状態と経過、所属が出る。会話の所属にはプロジェクト名だけを出し、ワークスペース名は出さない。表示中でないワークスペースの候補には ↗ が付き、選んでいる行の下にだけ補足が出る", async () => {
   const { dialog, search } = await openSwitcher(async () => response);
   await within(dialog).findAllByRole("option");

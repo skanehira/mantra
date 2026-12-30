@@ -144,6 +144,62 @@ it("（US-028）スマホで一覧を開くと、要対応・進行中・マー�
   ]);
 });
 
+it("（US-028）スマホの一覧の要対応の行は、最後の更新の時刻が 0 のとき経過の代わりに記録なしと書き、読み上げの名前にも記録なしを含める", async () => {
+  await mountInbox(
+    inboxFixture(
+      board({
+        urgent: [
+          card({
+            id: "empty",
+            key: "conversation:empty",
+            title: "記録の無い会話",
+            lastActivityAt: 0,
+          }),
+        ],
+      }),
+    ),
+  );
+  const link = await screen.findByRole("link", {
+    name: "未読記録の無い会話記録なし質問 1 件: 期限は?shop-api",
+  });
+  expect(textWithoutIcons(link)).toBe("?記録の無い会話記録なし質問 1 件: 期限は?shop-api");
+});
+
+it("（US-028）スマホの検索の結果の行は、最後の更新の時刻が 0 のとき経過の代わりに記録なしと書き、読み上げの名前にも記録なしを含める", async () => {
+  const navigation = createMemoryNavigation("/search?q=在庫");
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <SearchScreen
+          query="在庫"
+          search={async () => ({
+            results: [
+              {
+                type: "conversation",
+                projectId: "p",
+                kind: "chat",
+                id: "empty",
+                title: "在庫 記録の無い会話",
+                runState: "idle",
+                stage: "reply",
+                lastActivityAt: 0,
+              },
+            ],
+          })}
+          preview={searchPreview("empty")}
+          inbox={inboxFixture().store}
+          navigation={navigation}
+          now={() => 120000}
+        />
+      </SWRConfig>,
+    );
+  });
+  const link = await screen.findByRole("link", {
+    name: "在庫 記録の無い会話記録なし会話shop-api",
+  });
+  expect(textWithoutIcons(link)).toBe("在庫 記録の無い会話記録なし会話shop-api");
+});
+
 it("（US-028）スマホで判断待ちの会話の行を押すと、その会話を未読の先頭から開く URL へ移る", async () => {
   const navigation = await mountInbox(inboxFixture());
 

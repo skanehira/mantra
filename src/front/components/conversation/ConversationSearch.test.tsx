@@ -243,6 +243,25 @@ it("Space f で会話の検索の fuzzy finder が開き、語を入れると見
   expect(app.navigate).toHaveBeenCalledWith("/conversations/c1");
 });
 
+it("最後の更新の時刻が 0 の候補は、経過の代わりに記録なしと書き、読み上げの名前にも記録なしを含める", async () => {
+  const app = mount({
+    search: vi.fn(async () => ({
+      results: [result("empty", { title: "記録の無い会話", lastActivityAt: 0 })],
+      truncated: false,
+    })),
+  });
+  app.open();
+  app.type("在庫");
+  app.advance();
+  await waitFor(() =>
+    expect(within(app.dialog()).getByText(/「在庫」を含む会話\s+1 件/)).toBeVisible(),
+  );
+  const option = within(app.dialog()).getByRole("option", {
+    name: "記録の無い会話 指示待ち · 予約 · 記録なし",
+  });
+  expect(option.textContent).toBe("記録の無い会話指示待ち · 予約 · 記録なし");
+});
+
 it("（US-103）候補の行で、終了していない会話に結び付いた有効な定期タスクがあるときだけ題名の前に時計を出す", async () => {
   const app = mount({
     search: vi.fn(async () => ({

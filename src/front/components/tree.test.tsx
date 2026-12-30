@@ -315,6 +315,20 @@ describe("左のツリー", () => {
     act(() => tree.stop());
   });
 
+  it("（US-002）左のツリーの要対応の行は、最後の更新の時刻が 0 のとき経過の代わりに記録なしと書き、読み上げの名前にも記録なしを含める", async () => {
+    const data = urgentData();
+    const tree = urgentTree(
+      { kind: "home" },
+      { load: async () => ({ ...data, urgent: [{ ...data.urgent[0]!, lastActivityAt: 0 }] }) },
+    );
+    await expandProject();
+    const row = await screen.findByRole("button", {
+      name: "指示待ち未読会話 壁打ちshop-api記録なし",
+    });
+    expect(textWithoutIcons(row)).toBe("› 壁打ちshop-api記録なし");
+    act(() => tree.stop());
+  });
+
   it("（US-002）マージ承認待ちの会話の行は PR のアイコンと「マージ承認待ち」の読み上げになり、待ちの会話の行は ○ のままである", async () => {
     const data: ProjectsResponse = {
       homeTerminals: [],

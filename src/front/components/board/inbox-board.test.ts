@@ -342,6 +342,20 @@ describe("（US-078）実装中のカードの状況の欄", () => {
     );
   });
 
+  it("要対応のカードは、最後の更新の時刻が 0 のとき経過の代わりに記録なしと書く", () => {
+    const urgent = card({
+      sign: "instruction",
+      section: "instruction",
+      reason: "turn_ended",
+      status: "まだ指示を送っていません",
+      stage: "応答",
+      lastActivityAt: 0,
+    });
+    expect(cardItem(urgent, "urgent", env(later)).copy).toBe(
+      "予約 API の壁打ち\nまだ指示を送っていません\n指示待ち 応答 記録なし",
+    );
+  });
+
   it("PR を残したまま取り下げた会話の完了のカードは、PR の段階の行と PR を残して取り下げの会話を補足にする", () => {
     const endedWithPullRequest = card({
       sign: "done",
