@@ -48,7 +48,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
     (
       sqlite
         .prepare(
-          "SELECT id,text,images,position,stock_item_id AS stockItemId,client_id AS clientId,created_at AS createdAt,timeline_comments AS comments,timeline_anchors AS anchors,delivery_context AS deliveryContext FROM queued_instructions WHERE conversation_id=? AND (origin IS NULL OR origin NOT IN ('child_merged', 'command_stopped', 'schedule')) ORDER BY position,rowid",
+          "SELECT id,text,images,position,stock_item_id AS stockItemId,client_id AS clientId,created_at AS createdAt,timeline_comments AS comments,timeline_anchors AS anchors,delivery_context AS deliveryContext FROM queued_instructions WHERE conversation_id=? AND (origin IS NULL OR origin NOT IN ('child_merged', 'command_stopped', 'schedule', 'implementation')) ORDER BY position,rowid",
         )
         .all(id) as (Omit<QueueItem, "images" | "deliveryContext"> & {
         images: string;
@@ -417,66 +417,15 @@ export function createConversationRepository(sqlite: Database.Database): Convers
         .prepare("SELECT project_id AS projectId FROM conversations WHERE id = ?")
         .get(id) as { projectId: string } | undefined;
       if (!source) return [];
-      const asDesign = sqlite
+      return sqlite
         .prepare(
-          `SELECT target.id AS id, COALESCE(target.title, '') AS title, dc.source_seq AS anchorSeq
-           FROM design_completions dc JOIN conversations target ON target.id = dc.target_id
-           WHERE dc.source_id = ? AND dc.target_id IS NOT NULL AND dc.source_seq IS NOT NULL
-             AND target.project_id = ?
-           ORDER BY dc.source_seq, target.id`,
+          `SELECT target.id AS id, COALESCE(target.title, '') AS title, cc.source_seq AS anchorSeq
+           FROM conversation_creations cc JOIN conversations target ON target.id = cc.target_id
+           WHERE cc.source_id = ? AND cc.target_id IS NOT NULL AND cc.source_seq IS NOT NULL
+             AND cc.completed_at IS NOT NULL AND target.project_id = ?
+           ORDER BY cc.source_seq, cc.completed_at, cc.rowid`,
         )
         .all(id, source.projectId) as { id: string; title: string; anchorSeq: number }[];
-      const first = sqlite
-        .prepare(
-          `SELECT MIN(seq) AS seq FROM conversation_events
-           WHERE conversation_id = ? AND type = 'user_message'
-             AND json_extract(payload, '$.origin') = 'implementation'`,
-        )
-        .get(id) as { seq: number | null } | undefined;
-      const asImplementation =
-        first?.seq == null
-          ? []
-          : (
-              sqlite
-                .prepare(
-                  `SELECT source.id AS id, COALESCE(source.title, '') AS title
-                   FROM design_completions dc JOIN conversations source ON source.id = dc.source_id
-                   WHERE dc.target_id = ? AND source.project_id = ?
-                   ORDER BY source.id`,
-                )
-                .all(id, source.projectId) as { id: string; title: string }[]
-            ).map((row) => ({
-              direction: "design" as const,
-              id: row.id,
-              title: row.title,
-              anchorSeq: first.seq!,
-            }));
-      const asCreated = (
-        sqlite
-          .prepare(
-            `SELECT target.id AS id, COALESCE(target.title, '') AS title, cc.source_seq AS anchorSeq
-             FROM conversation_creations cc JOIN conversations target ON target.id = cc.target_id
-             WHERE cc.source_id = ? AND cc.target_id IS NOT NULL AND cc.source_seq IS NOT NULL
-               AND cc.completed_at IS NOT NULL AND target.project_id = ?
-             ORDER BY cc.source_seq, cc.completed_at, cc.rowid`,
-          )
-          .all(id, source.projectId) as { id: string; title: string; anchorSeq: number }[]
-      ).map((row) => ({
-        direction: "created" as const,
-        id: row.id,
-        title: row.title,
-        anchorSeq: row.anchorSeq,
-      }));
-      return [
-        ...asDesign.map((row) => ({
-          direction: "implementation" as const,
-          id: row.id,
-          title: row.title,
-          anchorSeq: row.anchorSeq,
-        })),
-        ...asImplementation,
-        ...asCreated,
-      ].sort((a, b) => a.anchorSeq - b.anchorSeq);
     },
     saveConversationStage: (id, stage, at) => {
       sqlite

@@ -4,8 +4,8 @@ description: >-
   1 件の issue、または設計書と確定した要件を実装する会話のスキル。対象を受け取り、対象が無ければ実装せずに終わる。 implementer →
   review-impl → high と medium の修正 → 検証 → 証跡を会話に並べて merge_approval の工程へ知らせる
   までの実装ループを 1 本にまとめる。自分からは PR を作らず push もしない。PR を出して CI がパスしたらマージする操作でアプリから頼まれたときだけ、PR の作成と push を行う。マージは開発者が会話の「マージ」ボタンで承認し、 アプリが手元の既定ブランチに
-  squash merge し、origin があるときは push する。dev-impl が作る子の会話と、dev-feat-spec の complete_design の
-  引き渡し先の両方で使う。
+  squash merge し、origin があるときは push する。dev-impl が作る子の会話と、dev-feat-spec の complete_design
+  が同じ会話に預ける実装の指示の両方で使う。
 allowed-tools: Read, Edit, Write, Glob, Grep, Bash, Agent, Skill
 model: opus
 argument-hint: '[issue 番号]'
@@ -22,7 +22,7 @@ argument-hint: '[issue 番号]'
 
 - 引数か会話の指示から対象を取る。issue 番号があれば、`gh issue view <N> --repo <REPO_SLUG> --json number,title,body,state,labels` で本文とラベルを読む。その issue が存在しない・close されているなら、実装せずに理由を報告して終わる。
 - issue 番号が無いときは、会話の指示にある設計書 (`docs/design/features/` など)、確定した要件、受け入れ条件、追加の指示を読む。どちらも無ければ実装せずに理由を報告して終わる。
-- 作業ディレクトリは会話の worktree である。未コミットの変更があれば実装を始める前に扱いずれかを決め、作業を始める。
+- 作業ディレクトリは会話の作業場所 (worktree かプロジェクトのディレクトリ) である。設計から同じ会話で続いているときは、設計の話し合いがこの会話の履歴にある。分からない点は `history_search` と `history_read` で読む。未コミットの変更があれば実装を始める前に扱いずれかを決め、作業を始める。
 - `docs/design/DESIGN.md` があれば「開発・検証コマンド」と「既知の制約」を読む。設計書があれば読む。
 - 設計書の「特性と検証」の節と、参照されている 2 層のプレイブック (`<HARNESS_ROOT>/skills/dev-spec/references/playbooks/<特性>.md` と `docs/design/playbooks/<特性>.md`) を読む。設計書に「特性と検証」の節が無いとき、または当てはまる特性が無いときは、検証を実行しない。手順は `<HARNESS_ROOT>/skills/dev-spec/references/characteristics.md` に従う。
 
@@ -108,5 +108,5 @@ implementer の報告の `verification` を受け取り、次の表で次のこ�
 ## 関連
 
 - `dev-impl`: ready の issue を並べてこのスキルの会話を作るオーケストレーター
-- `dev-feat-spec`: 対話で設計し、`complete_design` でこのスキルの会話へ渡す
+- `dev-feat-spec`: 対話で設計し、`complete_design` で同じ会話に実装の指示を預ける
 - `dev-bugfix`: バグ修正のループ

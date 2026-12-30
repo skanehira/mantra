@@ -16,7 +16,7 @@ import {
 } from "./runtime";
 import { directoriesIn, testEnvironment } from "../test/directories";
 
-it("実装先の会話や AI が作った会話を削除すると、相手の会話へ詳細の更新を知らせる", async () => {
+it("AI が作った会話を削除すると元の会話へ詳細の更新を知らせ、設計と実装の会話の削除では相手へ知らせない", async () => {
   const home = createTempHome();
   const dir = join(home, "project");
   mkdirSync(dir);
@@ -56,7 +56,7 @@ it("実装先の会話や AI が作った会話を削除すると、相手の会
     insert.run("impl", "実装", dir, "implement", 1);
     sqlite
       .prepare(
-        "INSERT INTO design_completions (source_id,approval_seq,request_hash,mode,target_id,source_seq,completed_at) VALUES ('design',1,'h','implement','impl',4,500)",
+        "INSERT INTO design_completions (source_id,approval_seq,request_hash,mode,completed_at) VALUES ('design',1,'h','implement',500)",
       )
       .run();
     sqlite
@@ -83,12 +83,7 @@ it("実装先の会話や AI が作った会話を削除すると、相手の会
       incomingWith("127.0.0.1", 1),
     );
     expect(response.status).toBe(200);
-    expect(messages).toContainEqual({
-      topic: "conversation:design",
-      seq: 3,
-      type: "changed",
-      payload: { parts: [] },
-    });
+    expect(messages.filter((message) => message.topic === "conversation:design")).toEqual([]);
     const removedCreated = await app.request(
       "/api/conversations/created",
       { method: "DELETE" },

@@ -12,41 +12,26 @@ import {
   designSkillFromSkillTool,
   type DesignSkill,
 } from "../domain/implementation-request";
-import type {
-  DesignCompletionRow,
-  ImplementationStore,
-  ReservationCreation,
-} from "../usecase/start-implementation";
+import type { DesignCompletionRow, ImplementationStore } from "../usecase/start-implementation";
 
 type RawRow = {
   sourceId: string;
   approvalSeq: number;
   requestHash: string;
   mode: "design_only" | "implement";
-  baseCommit: string | null;
-  worktreeId: string | null;
-  creation: string | null;
-  targetId: string | null;
-  sourceSeq: number | null;
   completedAt: number | null;
 };
-type RawCreation = ReservationCreation;
 
 export function createImplementationStore(sqlite: Database.Database): ImplementationStore {
   const readRow = (sourceId: string, approvalSeq: number): DesignCompletionRow | null => {
     const row = sqlite
       .prepare(
         `SELECT source_id AS sourceId, approval_seq AS approvalSeq, request_hash AS requestHash,
-                mode, base_commit AS baseCommit, worktree_id AS worktreeId, creation,
-                target_id AS targetId, source_seq AS sourceSeq, completed_at AS completedAt
+                mode, completed_at AS completedAt
          FROM design_completions WHERE source_id = ? AND approval_seq = ?`,
       )
       .get(sourceId, approvalSeq) as RawRow | undefined;
-    if (!row) return null;
-    return {
-      ...row,
-      creation: row.creation ? (JSON.parse(row.creation) as RawCreation) : null,
-    };
+    return row ?? null;
   };
   const recordStageIfChanged = (
     conversationId: string,
@@ -233,21 +218,6 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
           }
         : null;
     },
-    worktrees(projectId) {
-      return (
-        sqlite
-          .prepare(
-            "SELECT id, path, branch, origin, removed_at AS removedAt FROM worktrees WHERE project_id = ? ORDER BY rowid",
-          )
-          .all(projectId) as {
-          id: string;
-          path: string;
-          branch: string;
-          origin: "user" | "flow";
-          removedAt: number | null;
-        }[]
-      ).map((row) => ({ ...row, projectId }));
-    },
     worktree(id) {
       const row = sqlite
         .prepare(
@@ -273,147 +243,47 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
         .get(conversationId) as { count: number };
       return row.count;
     },
-    reserve(input) {
-      return sqlite
-        .transaction(() => {
-          const existing = readRow(input.sourceId, input.approvalSeq);
-          if (existing) return false;
-          if (
-            sqlite
-              .prepare(
-                "SELECT 1 FROM worktrees WHERE project_id = ? AND path = ? AND removed_at IS NULL",
-              )
-              .get(input.projectId, input.path)
-          )
-            return false;
-          sqlite
-            .prepare(
-              `INSERT INTO worktrees (id, project_id, path, branch, branch_created, origin, keep_after_conversation)
-               VALUES (?, ?, ?, ?, 1, 'user', 0)`,
-            )
-            .run(input.worktreeId, input.projectId, input.path, input.branch);
-          sqlite
-            .prepare(
-              `INSERT INTO design_completions
-                 (source_id, approval_seq, request_hash, mode, base_commit, worktree_id, creation)
-               VALUES (?, ?, ?, 'implement', ?, ?, ?)`,
-            )
-            .run(
-              input.sourceId,
-              input.approvalSeq,
-              input.requestHash,
-              input.baseCommit,
-              input.worktreeId,
-              JSON.stringify(input.creation),
-            );
-          return true;
-        })
-        .immediate();
-    },
-    updateCreation(sourceId, approvalSeq, creation) {
-      sqlite
-        .prepare(
-          "UPDATE design_completions SET creation = ? WHERE source_id = ? AND approval_seq = ? AND completed_at IS NULL",
-        )
-        .run(JSON.stringify(creation), sourceId, approvalSeq);
-    },
-    abandon(sourceId, approvalSeq, worktreeId, when) {
-      sqlite
-        .transaction(() => {
-          sqlite
-            .prepare(
-              "DELETE FROM design_completions WHERE source_id = ? AND approval_seq = ? AND completed_at IS NULL AND target_id IS NULL",
-            )
-            .run(sourceId, approvalSeq);
-          if (worktreeId)
-            sqlite
-              .prepare("UPDATE worktrees SET removed_at = ? WHERE id = ? AND removed_at IS NULL")
-              .run(when, worktreeId);
-        })
-        .immediate();
-    },
     writeDesignOnly(input) {
       sqlite
         .prepare(
           `INSERT INTO design_completions
-             (source_id, approval_seq, request_hash, mode, source_seq, completed_at)
-           VALUES (?, ?, ?, 'design_only', ?, ?)`,
+             (source_id, approval_seq, request_hash, mode, completed_at)
+           VALUES (?, ?, ?, 'design_only', ?)`,
         )
-        .run(input.sourceId, input.approvalSeq, input.requestHash, input.sourceSeq, input.now);
+        .run(input.sourceId, input.approvalSeq, input.requestHash, input.now);
       markDesignCompleted(input.sourceId, input.now);
-    },
-    completeInherited(input) {
-      sqlite
-        .prepare(
-          `INSERT INTO design_completions
-             (source_id, approval_seq, request_hash, mode, base_commit, worktree_id, creation, target_id, source_seq, completed_at)
-           VALUES (?, ?, ?, 'implement', ?, ?, NULL, ?, ?, ?)`,
-        )
-        .run(
-          input.sourceId,
-          input.approvalSeq,
-          input.requestHash,
-          input.baseCommit,
-          input.worktreeId,
-          input.targetId,
-          input.sourceSeq,
-          input.now,
-        );
-      markDesignCompleted(input.sourceId, input.now);
-      sqlite
-        .prepare("UPDATE conversations SET stage = 'implement', stage_changed_at = ? WHERE id = ?")
-        .run(input.now, input.targetId);
-      recordStageIfChanged(input.targetId, "report", input.now);
-    },
-    completeRoot(input) {
-      sqlite
-        .prepare(
-          `INSERT INTO design_completions
-             (source_id, approval_seq, request_hash, mode, base_commit, worktree_id, target_id, source_seq, completed_at)
-           VALUES (?, ?, ?, 'implement', ?, NULL, ?, ?, ?)
-           ON CONFLICT(source_id, approval_seq) DO UPDATE SET
-             request_hash = excluded.request_hash,
-             base_commit = excluded.base_commit,
-             target_id = excluded.target_id,
-             source_seq = excluded.source_seq,
-             completed_at = excluded.completed_at`,
-        )
-        .run(
-          input.sourceId,
-          input.approvalSeq,
-          input.requestHash,
-          input.baseCommit,
-          input.targetId,
-          input.sourceSeq,
-          input.now,
-        );
-      markDesignCompleted(input.sourceId, input.now);
-      sqlite
-        .prepare("UPDATE conversations SET stage = 'implement', stage_changed_at = ? WHERE id = ?")
-        .run(input.now, input.targetId);
-      recordStageIfChanged(input.targetId, "report", input.now);
     },
     completeImplement(input) {
-      const result = sqlite
-        .prepare(
-          `UPDATE design_completions
-              SET target_id = ?, source_seq = ?, completed_at = ?, creation = COALESCE(?, creation)
-            WHERE source_id = ? AND approval_seq = ? AND completed_at IS NULL AND mode = 'implement'`,
-        )
-        .run(
-          input.targetId,
-          input.sourceSeq,
-          input.now,
-          input.creation ? JSON.stringify(input.creation) : null,
-          input.sourceId,
-          input.approvalSeq,
-        );
-      if (result.changes !== 1) throw new Error("実装の予約が変わりました。");
-      markDesignCompleted(input.sourceId, input.now);
       sqlite
-        .prepare("UPDATE conversations SET stage = 'implement', stage_changed_at = ? WHERE id = ?")
-        .run(input.now, input.targetId);
-      recordStageIfChanged(input.targetId, "report", input.now);
+        .prepare(
+          `INSERT INTO design_completions
+             (source_id, approval_seq, request_hash, mode, completed_at)
+           VALUES (?, ?, ?, 'implement', ?)`,
+        )
+        .run(input.sourceId, input.approvalSeq, input.requestHash, input.now);
+      sqlite
+        .prepare(
+          `INSERT INTO queued_instructions
+             (id, conversation_id, text, images, position, client_id, created_at, origin)
+           VALUES (?, ?, ?, '[]',
+             (SELECT COALESCE(MAX(position), 0) + 1 FROM queued_instructions WHERE conversation_id = ?),
+             NULL, ?, 'implementation')`,
+        )
+        .run(input.queuedId, input.sourceId, input.text, input.sourceId, input.now);
+      sqlite
+        .prepare(
+          "UPDATE conversations SET stage = 'implement', stage_changed_at = ?, stage_manual = 0 WHERE id = ?",
+        )
+        .run(input.now, input.sourceId);
+      sqlite
+        .prepare(
+          "DELETE FROM conversation_merge_approvals WHERE conversation_id = ? AND merged_at IS NULL",
+        )
+        .run(input.sourceId);
+      sqlite
+        .prepare("DELETE FROM conversation_merge_queue WHERE conversation_id = ?")
+        .run(input.sourceId);
+      recordStageIfChanged(input.sourceId, "report", input.now);
     },
   };
 }

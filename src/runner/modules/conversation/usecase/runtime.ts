@@ -198,13 +198,14 @@ type BackgroundPlan = {
 };
 
 const reopenWaitMs = RUNNER_IPC_TIMEOUT_MS + 5_000;
-type SeparateQueuedOrigin = "child_merged" | "command_stopped" | "schedule";
+type SeparateQueuedOrigin = "child_merged" | "command_stopped" | "schedule" | "implementation";
 type SeparateQueuedInstruction = QueuedInstruction & { origin: SeparateQueuedOrigin };
 function isSeparateQueuedInstruction(entry: QueuedInstruction): entry is SeparateQueuedInstruction {
   return (
     entry.origin === "child_merged" ||
     entry.origin === "command_stopped" ||
-    entry.origin === "schedule"
+    entry.origin === "schedule" ||
+    entry.origin === "implementation"
   );
 }
 function separateQueuedEvent(row: SeparateQueuedInstruction): ConversationEvent {

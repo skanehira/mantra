@@ -12,7 +12,7 @@
 
 **流れ**:
 
-1. 開発者が設計や実装を頼む。設計を完了すると、実装は別の会話で進む
+1. 開発者が設計や実装を頼む。設計から実装へ移ると、実装は同じ会話で進む
 2. AI は工程が変わるたびにツールで知らせ、依頼全体のゴールを達成したと確かめたら完了を知らせる
 3. AI は PR を作ると URL を知らせる。アプリは PR の状態を GitHub で確かめる。open の PR がある会話は PR の工程になる
 4. 開発者がコマンドでステータスを変えると、そのカラムへ移る。完了を指定すると完了の操作と同じになる。取り下げると、完了のカラムへ移る
@@ -92,7 +92,7 @@
 | `pending` | ペンディング | ペンディング | 中断した会話を置く |
 | `done` | 完了 | 完了 | 依頼された作業を終える (完了の操作と同じく、動いている AI とスレッドを止め、終了の後処理をする) |
 
-- `design_completed`・`withdrawn`・`merge_approval`・`pr`・`merged` は指定できない。取り下げ (`withdrawn`) は取り下げの操作 (Space z・`:withdraw`・行の `dd`) で設定する。設計完了は `complete_design` が確定し、マージ承認は AI の知らせとマージの操作で移り、PR と merge 済みはアプリが PR から決める値である
+- `design_completed`・`withdrawn`・`merge_approval`・`pr`・`merged` は指定できない。取り下げ (`withdrawn`) は取り下げの操作 (Space z・`:withdraw`・行の `dd`) で設定する。設計完了は `complete_design` の `design_only` が確定し、実装に進む `complete_design` は会話の工程を実装にする。マージ承認は AI の知らせとマージの操作で移り、PR と merge 済みはアプリが PR から決める値である
 - `pending` は開発者だけが設定できる。AI が知らせる工程の値には含めない (`reportedConversationStages`)
 - 手動で設定したステータスは、保存した工程 (`conversations.stage`) に書く。あわせて `stage_changed_at` をその時刻にし、手動で設定した印 (`stage_manual`) を付ける。完了の操作と取り下げの操作でも、`stage`・`stage_changed_at` を書き、`stage_manual` を付ける
 - 手動で設定したステータスは、PR の状態より優先する。open の PR がある会話でも、指定したステータスのカラムに置く。PR の段階の行はカードに残す (`features/inbox.md`「カードの中身」)
@@ -156,7 +156,7 @@
 ### AI が知らせる工程
 
 会話の AI は、アプリのツール `report_conversation_stage` で工程を知らせる。知らせる値は `reply` / `design` / `design_review` / `implement` / `impl_review` / `merge_approval` / `done` とする。`merge_approval` は、実装と検証が終わったあとに証跡を会話に並べて知らせる (`features/merge-approval.md`)。
-設計の AI が `complete_design` で知らせた完了をランナーが受け付けると、元の会話に設計完了 (`design_completed`) を書く。このとき、手動で設定した印 (`stage_manual`) を外す。実装先を作るときには、その会話にも最初の工程として実装を記録する。設計完了はアプリが確定する値で、以下の報告ツールには渡せない (`features/design-implementation.md`「作成と配達の順」)。
+設計の AI が `complete_design` で知らせた完了をランナーが受け付けると、設計だけのときは会話に設計完了 (`design_completed`) を書く。実装に進むときは、同じ会話の工程を実装 (`implement`) にし、実装の指示を届く前の指示に預ける (`features/design-implementation.md`「実装の指示を預ける」)。どちらも手動で設定した印 (`stage_manual`) を外し、工程の移り変わりの記録を足す (きっかけ `report`)。設計完了はアプリが確定する値で、以下の報告ツールには渡せない。
 
 決定: PR より前の工程と完了の知らせは AI がツールで知らせる
 理由: 設計・実装・レビューは会話の中で進み、依頼された作業全体のゴールを達成したかどうかも会話の外からは分からない。PR と merge 済みはアプリが GitHub の PR から確かめられる。スキルの名前や手順の番号にアプリが頼らないので、どのスキルで進めても同じに記録できる
@@ -168,7 +168,7 @@
 | `reply` | 応答 | 応答 | 設計や実装をやめて、質問への回答や調査だけに戻った |
 | `design` | 設計 | 設計 | 設計書を書き始めたか、設計の相談を始めた |
 | `design_review` | 設計レビュー | 設計 | 設計のレビューを始めた (開発者の確認待ちを含む) |
-| `implement` | 実装 | 実装 | 設計から実装を引き継いだ。またはソースコードやテストを変え始めた |
+| `implement` | 実装 | 実装 | 設計から実装へ移った。またはソースコードやテストを変え始めた |
 | `impl_review` | 実装レビュー | 実装 | 変更のレビューを始めた |
 | `merge_approval` | マージ承認 | マージ承認 | 実装と検証が終わり、証跡を会話に並べて merge の承認を待つ |
 | `done` | 完了 | 完了 | 依頼された作業全体のゴールを達成したことを確かめた |
@@ -372,6 +372,7 @@ gh pr view <url> --json url,number,state,isDraft,reviewDecision,reviewRequests,m
 | 設計完了・完了・取り下げ | 完了 |
 
 - 工程の分類は、一覧のカラムの決まり (`features/inbox.md`「ボードのカラム」) に使う
+- `GET /api/conversations/:id` の `ConversationSnapshot.currentStage` は、一覧と同じ `decideConversationStage` で求めた現在の工程である。手動で設定したステータスを優先し、スレッドは `null` にする。スマホはこの値を使い、作業中の表示やリンクの有無から推測しない。設計だけの完了の後も設計完了を表示できる。判断待ちは優先し、PR の工程や次の作業の工程に移ったら「設計完了」を外す
 
 決定: open の PR がある会話は、AI の知らせによらず PR の工程にする
 理由: PR を作った後の作業は、多くがレビューの指摘や CI の失敗を直すことで、PR を merge するための作業である。AI が実装を知らせ直すたびにカードが実装のカラムへ戻ると、PR が残っていることが一覧から見えなくなる

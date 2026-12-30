@@ -406,6 +406,29 @@ it("全体の設定に、ハーネスのリポジトリと版の行を出さな�
   expect(settingsRows().some((row) => row.includes("ハーネス"))).toBe(false);
 });
 
+it("全体の設定に、実装スキルの行を出さない", async () => {
+  const store = createSettingsStore({
+    load: async () => settingsSeed,
+    replace: async (entries) => ({ version: 1, entries }),
+    saveImprovement: async () => {},
+    saveDefaultAgent: async () => {},
+    saveBackup: async () => ({ retentionDays: 3 }),
+    saveAutoUpdate: async () => {},
+  });
+  await store.refresh();
+  const controller = new BufferController({ keymap: store.keymap });
+  await act(async () => {
+    render(
+      <Layout
+        controller={controller}
+        main={<SettingsPage store={store} formatTime={(at) => `時刻${at}`} />}
+      />,
+    );
+  });
+  expect(screen.queryByRole("heading", { name: "実装スキル" })).toBeNull();
+  expect(settingsRows().some((row) => row.includes("実装スキル"))).toBe(false);
+});
+
 it("「AI の実行」の説明に、改善処理でリポジトリのファイルも送ることを出す", async () => {
   const store = createSettingsStore({
     load: async () => settingsSeed,

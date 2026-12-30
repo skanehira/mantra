@@ -416,7 +416,7 @@ export async function startRunnerApp(options: {
     }
     const imageFiles = createImageStore(database.sqlite, () => clock.now());
     const commands = new CommandCache();
-    const implementationSkillCommandName = (skill: string, _projectId: string): string =>
+    const implementationSkillCommandName = (skill: string): string =>
       skillCommandName(skill, {
         name: "harness",
         hasSkill: (name) => harnessSource.hasSkill(name),
@@ -984,9 +984,13 @@ export async function startRunnerApp(options: {
       isActiveExecution: (id: string) => runtime.activeTurnSeq(id) !== undefined,
     };
     registerImplementationTool(runtime.tools, {
-      ...worktreeDeps,
+      runtime,
       store: implementationStore,
+      git: implementationGit,
       skillCommandName: implementationSkillCommandName,
+      now: () => clock.now(),
+      id: ulid,
+      isActiveExecution: (id: string) => runtime.activeTurnSeq(id) !== undefined,
     });
     registerCreateConversationTool(runtime.tools, {
       ...worktreeDeps,

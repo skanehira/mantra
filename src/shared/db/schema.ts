@@ -242,23 +242,9 @@ export const designCompletions = sqliteTable(
     approvalSeq: integer("approval_seq").notNull(),
     requestHash: text("request_hash").notNull(),
     mode: text("mode").$type<"design_only" | "implement">().notNull(),
-    baseCommit: text("base_commit"),
-    worktreeId: text("worktree_id"),
-    creation: text("creation", { mode: "json" }).$type<{
-      directory: string;
-      startCommit: string;
-      lockReason?: string;
-      checkout?: string;
-    }>(),
-    targetId: text("target_id"),
-    sourceSeq: integer("source_seq"),
     completedAt: integer("completed_at"),
   },
-  (table) => [
-    primaryKey({ columns: [table.sourceId, table.approvalSeq] }),
-    uniqueIndex("design_completions_worktree_id_unique").on(table.worktreeId),
-    uniqueIndex("design_completions_target_id_unique").on(table.targetId),
-  ],
+  (table) => [primaryKey({ columns: [table.sourceId, table.approvalSeq] })],
 );
 
 export const conversationCreations = sqliteTable(
@@ -586,7 +572,9 @@ export const queuedInstructions = sqliteTable(
     stockItemId: text("stock_item_id"),
     deliveryContext: text("delivery_context", { mode: "json" }).$type<QueueDeliveryContext>(),
     clientId: text("client_id"),
-    origin: text("origin").$type<"child_merged" | "command_stopped" | "schedule">(),
+    origin: text("origin").$type<
+      "child_merged" | "command_stopped" | "schedule" | "implementation"
+    >(),
     createdAt: integer("created_at").notNull(),
     timelineAnchors: text("timeline_anchors", { mode: "json" }).$type<TimelineAnchor[]>(),
     timelineComments: text("timeline_comments", { mode: "json" }).$type<

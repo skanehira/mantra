@@ -1748,7 +1748,7 @@ it("キューの編集・取消しは書きかけとストックへ戻り、停�
   });
 });
 
-it("会話の詳細の届く前の指示と切り替えの判定から child_merged と command_stopped と schedule の発言を除き、取り消しの対象にしない", async () => {
+it("会話の詳細の届く前の指示と切り替えの判定から child_merged と command_stopped と schedule と implementation の発言を除き、取り消しの対象にしない", async () => {
   const f = await fixture();
   const id = await f.start();
   f.database.sqlite
@@ -1766,15 +1766,20 @@ it("会話の詳細の届く前の指示と切り替えの判定から child_mer
       "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('schedule',?,'定期タスク「デプロイの確認」(id: task-1) から届いた指示です。次の指示を実行してください。','[]',3,1000,'schedule')",
     )
     .run(id);
-  const childOnly = (await f.snapshot(id)).body;
+  f.database.sqlite
+    .prepare(
+      "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('implementation',?,'/dev-feat-impl 予約の取消期限を実装してください。','[]',4,1000,'implementation')",
+    )
+    .run(id);
+  const hiddenOnly = (await f.snapshot(id)).body;
   expect({
-    queue: childOnly.queue,
-    agentSwitchBlocked: childOnly.conversation.agentSwitchBlocked,
+    queue: hiddenOnly.queue,
+    agentSwitchBlocked: hiddenOnly.conversation.agentSwitchBlocked,
   }).toEqual({ queue: [], agentSwitchBlocked: null });
 
   f.database.sqlite
     .prepare(
-      "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at) VALUES ('dev',?,'開発者の指示','[]',4,1000)",
+      "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at) VALUES ('dev',?,'開発者の指示','[]',5,1000)",
     )
     .run(id);
   const withDeveloper = (await f.snapshot(id)).body;
@@ -1795,6 +1800,10 @@ it("会話の詳細の届く前の指示と切り替えの判定から child_mer
     body: { error: { code: "not_found", message: "すでに届きました" } },
   });
   expect(await f.request(`/conversations/${id}/queue/schedule`, "DELETE")).toEqual({
+    status: 404,
+    body: { error: { code: "not_found", message: "すでに届きました" } },
+  });
+  expect(await f.request(`/conversations/${id}/queue/implementation`, "DELETE")).toEqual({
     status: 404,
     body: { error: { code: "not_found", message: "すでに届きました" } },
   });

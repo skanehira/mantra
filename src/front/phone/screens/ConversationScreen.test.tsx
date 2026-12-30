@@ -7789,48 +7789,16 @@ describe("設計と実装の会話", () => {
     return navigation;
   }
 
-  it("スマホでも設計側から実装の会話へ移るリンクをタップすると同じタブで開き、閉じた会話を読んでも再開しない", async () => {
-    const data: Snapshot = {
-      ...snapshot(),
-      currentStage: "design_completed",
-      relatedConversations: [
-        {
-          direction: "implementation",
-          id: "impl1",
-          title: "実装 · 予約の取消期限",
-          anchorSeq: 2,
-        },
-      ],
-    };
-    const fixture = conversationFixture(data, [
-      userMessage(1, "設計して"),
-      assistantText(2, "設計案です。"),
-      turnEnd(3),
-    ]);
-    const navigation = await renderWith(fixture);
-    const open = vi.spyOn(navigation, "open");
-    const resume = vi.spyOn(fixture.services.actions, "resume");
-    const link = screen.getByRole("button", {
-      name: "実装の会話へ　実装 · 予約の取消期限",
-    });
-    expect(link).toHaveClass("text-accent");
-    fireEvent.click(link);
-    expect(open).toHaveBeenCalledWith("/conversations/impl1");
-    expect(resume).not.toHaveBeenCalled();
-  });
-
   it("スマホでも元の会話の AI が作った番の末尾に作った会話へのリンクが並び、タップすると同じタブで開く", async () => {
     const data: Snapshot = {
       ...snapshot(),
       relatedConversations: [
         {
-          direction: "created",
           id: "created-12",
           title: "#12 予約の重複を直す",
           anchorSeq: 2,
         },
         {
-          direction: "created",
           id: "created-13",
           title: "#13 取消の期限を直す",
           anchorSeq: 2,
@@ -7860,27 +7828,19 @@ describe("設計と実装の会話", () => {
     expect(resume).not.toHaveBeenCalled();
   });
 
-  it("実装の会話では最初の依頼を「mantra」の発言として左側に Markdown で出し、その直下から設計の会話へ移れる", async () => {
+  it("実装の指示は同じ会話で「mantra」の発言として左側に Markdown で出し、設計と実装の会話のリンクは出さない", async () => {
     const text =
       "**予約の取消期限**を実装してください。\n設計書　docs/design/booking.md\n1. 実装スキル　api-build";
     const data: Snapshot = {
-      ...snapshot({ title: "実装 · 予約の取消期限" }),
+      ...snapshot({ title: "予約の取消期限の設計" }),
       currentStage: "implement",
-      relatedConversations: [
-        {
-          direction: "design",
-          id: "design1",
-          title: "予約の取消期限の設計",
-          anchorSeq: 1,
-        },
-      ],
+      relatedConversations: [],
     };
     const fixture = conversationFixture(data, [
       implementationMessage(1, text),
       assistantText(2, "設計書を確認しました。"),
     ]);
-    const navigation = await renderWith(fixture);
-    const open = vi.spyOn(navigation, "open");
+    await renderWith(fixture);
     expect(screen.getByText(/^mantra/)).toBeVisible();
     expect(screen.getByText("予約の取消期限")).toHaveClass("font-bold");
     const body = document.getElementById("event-1")!;
@@ -7888,13 +7848,7 @@ describe("設計と実装の会話", () => {
     expect(body.textContent).toContain("設計書　docs/design/booking.md");
     expect(body.textContent).not.toContain("**");
     expect(screen.queryByText("あなた")).toBeNull();
-    const link = screen.getByRole("button", { name: "設計の会話へ　予約の取消期限の設計" });
-    expect(link).toHaveClass("underline");
-    expect(link.compareDocumentPosition(screen.getByText("設計書を確認しました。"))).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    fireEvent.click(link);
-    expect(open).toHaveBeenCalledWith("/conversations/design1");
+    expect(screen.queryByRole("button", { name: /の会話へ　/ })).toBeNull();
   });
 
   it("設計完了の会話では上部に「設計完了」と出し、判断待ちや次の工程に移ると出さない", async () => {

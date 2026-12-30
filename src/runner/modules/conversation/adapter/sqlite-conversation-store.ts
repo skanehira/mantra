@@ -1184,23 +1184,21 @@ export class SqliteConversationStore implements ConversationStore {
     return row?.text ?? null;
   }
   initialImplementationRequest(id: string): { seq: number; text: string } | null {
-    const row = this.sqlite
-      .prepare(
-        `SELECT e.seq AS seq, json_extract(e.payload, '$.text') AS text
-         FROM conversation_events e JOIN conversations c ON c.id = e.conversation_id
-         WHERE e.conversation_id = ? AND c.kind = 'chat' AND e.type = 'user_message'
-           AND json_extract(e.payload, '$.origin') IN ('implementation', 'delegation')
-         ORDER BY e.seq LIMIT 1`,
-      )
-      .get(id) as { seq: number; text: string | null } | undefined;
+    const select = (origin: "implementation" | "delegation", order: "ASC" | "DESC") =>
+      this.sqlite
+        .prepare(
+          `SELECT e.seq AS seq, json_extract(e.payload, '$.text') AS text
+           FROM conversation_events e JOIN conversations c ON c.id = e.conversation_id
+           WHERE e.conversation_id = ? AND c.kind = 'chat' AND e.type = 'user_message'
+             AND json_extract(e.payload, '$.origin') = ?
+             AND NOT EXISTS (SELECT 1 FROM conversation_events r
+               WHERE r.conversation_id = e.conversation_id AND r.type = 'retracted'
+                 AND json_extract(r.payload, '$.seq') = e.seq)
+           ORDER BY e.seq ${order} LIMIT 1`,
+        )
+        .get(id, origin) as { seq: number; text: string | null } | undefined;
+    const row = select("implementation", "DESC") ?? select("delegation", "ASC");
     if (!row || row.text === null) return null;
-    const retracted = this.sqlite
-      .prepare(
-        `SELECT 1 FROM conversation_events WHERE conversation_id = ? AND type = 'retracted'
-           AND json_extract(payload, '$.seq') = ? LIMIT 1`,
-      )
-      .get(id, row.seq);
-    if (retracted) return null;
     const response = this.sqlite
       .prepare(
         `SELECT 1 FROM conversation_events WHERE conversation_id = ? AND seq > ?
@@ -1224,16 +1222,6 @@ export class SqliteConversationStore implements ConversationStore {
     return { seq: row.seq, text: row.text };
   }
   relatedConversationIds(id: string): string[] {
-    const rows = this.sqlite
-      .prepare(
-        `SELECT DISTINCT CASE WHEN dc.source_id = ? THEN dc.target_id ELSE dc.source_id END AS id
-         FROM design_completions dc
-         JOIN conversations partner ON partner.id = CASE WHEN dc.source_id = ? THEN dc.target_id ELSE dc.source_id END
-         WHERE (dc.source_id = ? OR dc.target_id = ?)
-           AND CASE WHEN dc.source_id = ? THEN dc.target_id ELSE dc.source_id END IS NOT NULL
-           AND partner.id <> ?`,
-      )
-      .all(id, id, id, id, id, id) as { id: string }[];
     const created = this.sqlite
       .prepare(
         `SELECT DISTINCT cc.source_id AS id
@@ -1242,7 +1230,7 @@ export class SqliteConversationStore implements ConversationStore {
          WHERE cc.target_id = ? AND cc.source_id <> ?`,
       )
       .all(id, id) as { id: string }[];
-    return [...new Set([...rows, ...created].map((row) => row.id))];
+    return [...new Set(created.map((row) => row.id))];
   }
   createdConversations(sourceId: string): CreatedConversationStatus[] {
     const rows = this.sqlite
@@ -1626,7 +1614,7 @@ export class SqliteConversationStore implements ConversationStore {
       timelineAnchors: string | null;
       stockItemId: string | null;
       deliveryContext: string | null;
-      origin: "child_merged" | "command_stopped" | "schedule" | null;
+      origin: "child_merged" | "command_stopped" | "schedule" | "implementation" | null;
     })[];
     return rows.map(
       ({ timelineComments, timelineAnchors, stockItemId, deliveryContext, origin, ...r }) => ({
@@ -1695,7 +1683,7 @@ export class SqliteConversationStore implements ConversationStore {
       );
     this.sqlite
       .prepare(
-        "DELETE FROM queued_instructions WHERE conversation_id = ? AND (origin IS NULL OR origin NOT IN ('child_merged', 'command_stopped', 'schedule'))",
+        "DELETE FROM queued_instructions WHERE conversation_id = ? AND (origin IS NULL OR origin NOT IN ('child_merged', 'command_stopped', 'schedule', 'implementation'))",
       )
       .run(id);
   }

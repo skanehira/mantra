@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import Database from "better-sqlite3";
 import { readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -37,20 +37,7 @@ test.afterAll(() => {
   db.close();
 });
 
-async function moveToLine(page: Page, conversation: ReturnType<Page["getByRole"]>, text: string) {
-  await conversation.getByRole("textbox", { name: "バッファ" }).focus();
-  await page.keyboard.press("g");
-  await page.keyboard.press("g");
-  const count = await conversation.locator(".cm-line").count();
-  for (let step = 0; step < count; step += 1) {
-    const active = conversation.locator(".cm-line.cm-activeLine");
-    if ((await active.count()) === 1 && ((await active.textContent()) ?? "").includes(text)) return;
-    await page.keyboard.press("j");
-  }
-  throw new Error(`${text} の行へカーソルを移せませんでした`);
-}
-
-test("（US-040）設計の会話が worktree で作業しているときは、実装の会話がその worktree とブランチを引き継ぎ、双方のリンクで Enter を押すと同じタブで行き来できる", async ({
+test("（US-040）設計を承認して設計の手順が済むと、同じ会話の工程が実装に移り、番が終わると同じ会話に実装の指示が届いて実装が始まる", async ({
   page,
 }) => {
   await page.goto("/");
@@ -73,33 +60,19 @@ test("（US-040）設計の会話が worktree で作業しているときは、�
   await page.keyboard.press("Enter");
 
   await expect(
-    conversation.getByText("設計書を反映し、実装を新しい会話に依頼しました。", { exact: true }),
+    conversation.getByText("設計書を反映し、同じ会話で実装に進みました。", { exact: true }),
   ).toBeVisible();
-  const implementationLink = conversation.getByText("実装の会話へ　実装 · 予約の取消期限", {
-    exact: true,
-  });
-  await expect(implementationLink).toBeVisible();
-  await capture(page, "設計が完了し、実装の会話へのリンクが出た状態");
-
-  await moveToLine(page, conversation, "実装の会話へ");
-  await page.keyboard.press("Enter");
-  await expect(page).not.toHaveURL(designUrl.href);
-  await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-  const implementation = page.getByRole("region", {
-    name: "実装 · 予約の取消期限",
-  });
-  await expect(implementation).toBeVisible();
-  await expect(implementation.getByText(/^mantra/)).toBeVisible();
+  await expect(conversation.getByText(/^mantra/).last()).toBeVisible();
   await expect(
-    implementation.getByText(/^\/dev-feat-impl 予約の取消期限を実装してください。/),
+    conversation.getByText(/^\/dev-feat-impl 予約の取消期限を実装してください。/),
   ).toBeVisible();
-  await expect(implementation.getByText("設計書を確認しました。", { exact: true })).toBeVisible();
-  await expect(implementation.getByText(/^設計の会話へ　.*予約の取消期限を設計して/)).toBeVisible();
   await expect(
-    implementation.getByText(
+    conversation.getByText(
       new RegExp(`^作業場所　${worktreePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
     ),
   ).toBeVisible();
+  await expect(conversation.getByText("設計書を確認しました。", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(designUrl.href);
   expect(worktreeNames()).toEqual([worktreeName]);
   expect(
     execFileSync("git", ["-C", projectPath, "worktree", "list", "--porcelain"], {
@@ -108,22 +81,15 @@ test("（US-040）設計の会話が worktree で作業しているときは、�
       .split("\n")
       .filter((line) => line.startsWith("branch ")),
   ).toEqual(["branch refs/heads/main", `branch refs/heads/${worktreeName}`]);
-  await implementation.getByRole("textbox", { name: "バッファ" }).focus();
-  await page.keyboard.press("g");
-  await page.keyboard.press("g");
-  await capture(page, "実装の会話が開き、mantra の最初の依頼が出た状態");
-
-  await moveToLine(page, implementation, "設計の会話へ");
-  await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(designUrl.href);
-  await expect(implementationLink).toBeVisible();
-  await capture(page, "設計の会話に戻り、実装の会話へのリンクが残っている状態");
+  await capture(page, "同じ会話で工程が実装に移り、mantra の札で実装の指示が届いた状態");
 
   await page.keyboard.press("Space");
   await page.keyboard.press("h");
   const inbox = page.getByRole("region", { name: "一覧", exact: true });
+  const implement = inbox.locator('[data-column="implement"]');
+  await expect(implement.getByText(/予約の取消期限を設計して/)).toBeVisible();
   const done = inbox.locator('[data-column="done"]');
-  await expect(done.getByText(/予約の取消期限を設計して/)).toBeVisible();
-  await expect(done.getByText(/設計完了/)).toBeVisible();
-  await capture(page, "設計の会話が完了のカラムに移った状態");
+  await expect(done.getByText(/予約の取消期限を設計して/)).toHaveCount(0);
+  await expect(inbox.getByText("実装 · 予約の取消期限")).toHaveCount(0);
+  await capture(page, "会話のカードが一覧の実装のカラムへ移り、新しい会話は加わっていない状態");
 });

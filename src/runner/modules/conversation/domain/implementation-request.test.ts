@@ -7,7 +7,6 @@ import {
   implementationRequestTooLong,
   implementationRunsAtRoot,
   implementationSkillFor,
-  implementationTitle,
   legacyRequestHash,
   parseCompleteDesignInput,
   requestHash,
@@ -275,7 +274,7 @@ describe("依頼の照合値", () => {
   });
 });
 
-describe("初回の指示", () => {
+describe("実装の指示", () => {
   it("先頭のスラッシュコマンドに続けて、対象、設計書、対象 issue、要件、実装スキル、追加の指示、作業場所の順に並べる", () => {
     const text = buildImplementationRequest({
       subject: "予約の取消期限",
@@ -297,7 +296,9 @@ describe("初回の指示", () => {
       "追加の指示　期限を過ぎた場合もテストする",
       "作業場所　/repo/.claude/worktrees/chat-20261218-1200",
     ]);
-    expect(text).toContain("作成済みのこの worktree を使い");
+    expect(text).toContain(
+      "この会話の作業場所で実装してください。別の worktree を作らないでください。",
+    );
     expect(text).toContain("対象「予約の取消期限」");
     expect(text).toContain("作業場所「/repo/.claude/worktrees/chat-20261218-1200」");
     expect(text).toContain(
@@ -305,7 +306,7 @@ describe("初回の指示", () => {
     );
   });
 
-  it("オーケストレーターの初回の指示はプロジェクトのルートで動くことを伝え、worktree の利用を求めない", () => {
+  it("dev-impl の指示は、会話の作業場所のまま issue ごとに子の会話を作らせ、設計書が既定ブランチに無ければ開発者に反映を頼んで止まらせる", () => {
     const text = buildImplementationRequest({
       subject: "予約の取消期限",
       skill: "dev-impl",
@@ -319,10 +320,12 @@ describe("初回の指示", () => {
     });
     expect(text).toContain("作業場所　/repo/shop-api");
     expect(text).toContain(
-      "このプロジェクトのルートで、issue ごとに実装の会話を作って管理してください。実装は子の会話が worktree を作って行います。",
+      "この会話の作業場所のまま、issue ごとに create_conversation で実装の会話を作って管理してください。実装は子の会話が worktree を作って行います。",
     );
-    expect(text).not.toContain("作成済みのこの worktree を使い");
-    expect(text).not.toContain("別の worktree を作らず");
+    expect(text).toContain(
+      "設計書が既定ブランチに無ければ、子の会話を作らず、設計書を既定ブランチへ反映するよう開発者に頼んで止まってください。",
+    );
+    expect(text).not.toContain("別の worktree を作らないでください");
   });
 
   it("設計の完了を知らせる判断と、実装スキルの決め方を開発者が始めた会話の実行にだけ渡す", () => {
@@ -333,8 +336,15 @@ describe("初回の指示", () => {
       "相談、レビューのみ、設計の取りやめなら",
       "確定版の承認を待って",
       "設計だけの依頼",
+      "設計は dev-spec か dev-feat-spec、実装は dev-impl か dev-feat-impl を使います",
       "dev-feat-spec なら dev-feat-impl、dev-spec なら dev-impl",
-      "設計スキルを起動した記録がある会話では記録に合うもの",
+      "記録の設計スキルで実装スキルが決まります",
+      "記録が無い会話",
+      "skill に渡した実装スキルを使います",
+      "同じ会話に預けられ",
+      "同じ会話と作業場所で実装を始める",
+      "この番では実装を始めず、結果を報告して番を終えてください",
+      "実装の番では完了を知らせないでください",
       "skill: mode=implement のとき必須の実装スキルです。dev-feat-impl か dev-impl だけを指定します",
       "skill は dev-feat-impl か dev-impl だけを受け付けます",
       "skill_source は指定しません",
@@ -344,8 +354,8 @@ describe("初回の指示", () => {
       "result が started か existing",
     ])
       expect(text).toContain(phrase);
-    expect(text).not.toContain("skill と " + "skill_source は指定しません");
-    expect(text).not.toContain("設計の会話で dev-spec か dev-feat-spec を起動していないと");
+    expect(text).not.toContain("別の会話と worktree で実装を始める");
+    expect(text).not.toContain("新しい会話は作られません");
     expect(implementationInstructions({ kind: "thread" })).toBe("");
   });
 
@@ -356,10 +366,6 @@ describe("初回の指示", () => {
     expect(skillCommandName("harness:dev-impl", harness)).toBe("harness:dev-impl");
     expect(skillCommandName("my:api-build", harness)).toBe("my:api-build");
     expect(skillCommandName("dev-impl", null)).toBe("dev-impl");
-  });
-
-  it("題名は「実装 · <対象>」とする", () => {
-    expect(implementationTitle("予約の取消期限")).toBe("実装 · 予約の取消期限");
   });
 
   it("依頼は 8,000 文字をコードポイントで数える", () => {

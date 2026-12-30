@@ -318,18 +318,7 @@ const expectedColumns: Record<string, string[]> = {
     "cwd",
     "message_ids",
   ],
-  design_completions: [
-    "source_id",
-    "approval_seq",
-    "request_hash",
-    "mode",
-    "base_commit",
-    "worktree_id",
-    "creation",
-    "target_id",
-    "source_seq",
-    "completed_at",
-  ],
+  design_completions: ["source_id", "approval_seq", "request_hash", "mode", "completed_at"],
   conversation_creations: [
     "source_id",
     "title",
@@ -886,6 +875,50 @@ it("改善案にコミットの type と変更タイプを足す移行で、保�
     expect(sqlite.prepare("SELECT change_type FROM improvements WHERE id = 'i'").get()).toEqual({
       change_type: "behavioral",
     });
+  } finally {
+    sqlite.close();
+  }
+});
+
+it("設計から実装への引き渡しを同じ会話に移す移行で、終わっていない旧い予約の行と使わない列と索引を消し、確定済みの行と worktree の行は残す", () => {
+  const sqlite = new Database(":memory:");
+  try {
+    sqlite.pragma("foreign_keys = ON");
+    applyMigrations(sqlite, migrations.slice(0, 70))._unsafeUnwrap();
+    sqlite.exec(`
+      INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES ('p', 'p', '/repo', 'main', 'w');
+      INSERT INTO conversations (id, project_id, kind, cwd, title) VALUES ('c', 'p', 'chat', '/repo', '設計');
+      INSERT INTO worktrees (id, project_id, path, branch, origin) VALUES ('w1', 'p', '/repo/.claude/worktrees/chat-1', 'chat-1', 'user');
+      INSERT INTO design_completions (source_id, approval_seq, request_hash, mode, base_commit, worktree_id, creation, target_id, source_seq, completed_at) VALUES
+        ('c', 1, 'h1', 'implement', 'abc', 'w1', '{"directory":"d","startCommit":"abc"}', 'target', 4, 500),
+        ('c', 2, 'h2', 'implement', 'def', NULL, NULL, NULL, NULL, NULL);
+    `);
+    applyMigrations(sqlite, migrations)._unsafeUnwrap();
+    expect(
+      sqlite
+        .prepare(
+          "SELECT source_id, approval_seq, request_hash, mode, completed_at FROM design_completions",
+        )
+        .all(),
+    ).toEqual([
+      { source_id: "c", approval_seq: 1, request_hash: "h1", mode: "implement", completed_at: 500 },
+    ]);
+    expect(
+      sqlite
+        .prepare("SELECT name FROM pragma_table_info('design_completions')")
+        .all()
+        .map((row) => (row as { name: string }).name),
+    ).toEqual(["source_id", "approval_seq", "request_hash", "mode", "completed_at"]);
+    expect(
+      sqlite
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'design_completions' AND name NOT LIKE 'sqlite_%'",
+        )
+        .all(),
+    ).toEqual([]);
+    expect(sqlite.prepare("SELECT id, removed_at FROM worktrees").all()).toEqual([
+      { id: "w1", removed_at: null },
+    ]);
   } finally {
     sqlite.close();
   }

@@ -143,7 +143,7 @@ Codex は、サブエージェントの定義に TOML の設定ファイルを�
 
 | 用途 | 読むもの | 結果 |
 | --- | --- | --- |
-| 実装スキルの名前の付け方 (`features/design-implementation.md`「実装スキルを決める」) | 接頭辞の無いスキル名について、`harness/skills/<スキル名>/SKILL.md` があるか | あれば、新しい会話の最初のコマンドを `/harness:<スキル名>` にする |
+| 実装スキルの名前の付け方 (`features/design-implementation.md`「実装スキルを決める」) | 接頭辞の無いスキル名について、`harness/skills/<スキル名>/SKILL.md` があるか | あれば、実装の指示の先頭のコマンドを `/harness:<スキル名>` にする |
 | 教訓を拾う AI に渡す目次 (`features/lessons.md`「拾う AI」) | `harness/skills/*/SKILL.md` と `harness/agents/*.md` の frontmatter の `name`・`description`、`harness/guidelines/` の下の `.md` のパス、`harness/skills/<スキル名>/references/playbooks/` の下の `.md` のパス | スキル・サブエージェント・規約・プレイブックの一覧。規約とプレイブックのパスは `guidelines/`・`skills/` から始まるハーネスのルートからの相対の形で書く |
 
 - アプリのリポジトリの場所は、`vp run prod` では `scripts/prod.mjs` から渡されたルート、それ以外では既定の `dist/` の配置ではランナーが起動に使うファイルの 2 つ上のディレクトリとする。環境変数 `MANTRA_APP_REPOSITORY` があれば、ランナーがその値を使う (`features/operations.md`「環境変数」)

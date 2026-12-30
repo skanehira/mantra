@@ -3,7 +3,7 @@ name: dev-impl
 description: >-
   ready の issue を依存と優先度の順に並べ、issue ごとに create_conversation で実装の会話
   (dev-feat-impl) を作って 管理するオーケストレーター。自分では実装せず、全体の状況・着手順・依存だけを見る。実装のループは
-  dev-feat-impl が持つ。 人が手元で起動し、「実装ループを開始」「issue を順に実装して」などで起動する。
+  dev-feat-impl が持つ。 人が手元で起動し、「実装ループを開始」「issue を順に実装して」などで起動する。dev-spec の設計が承認されたときは、同じ会話に預けた実装の指示でこのスキルが始まる。dev-feat-spec の設計では dev-feat-impl が始まる。
 allowed-tools: Read, Edit, Write, Glob, Grep, Bash, Agent, Skill, AskUserQuestion
 model: opus
 argument-hint: '[issue 番号の絞り込み、省略時は ready 全件]'
@@ -37,6 +37,8 @@ sh <HARNESS_ROOT>/skills/dev-impl/scripts/next-issues.sh collect "$SCRATCH/issue
 
 ## Step 2: issue ごとに実装の会話を作る
 
+作業ディレクトリは会話の作業場所 (worktree かプロジェクトのディレクトリ) である。設計から同じ会話で続いているときは、設計書が会話のブランチにだけあり、子の会話の worktree (既定ブランチの先端から作る) から読めないことがある。設計書が既定ブランチに無いときは、子の会話を作らずに、設計書を既定ブランチへ反映するよう開発者に伝えて止まる。設計の会話のブランチを既定ブランチへ取り込む操作は自分でしない。
+
 `start` の行の issue ごとに、次の順で進める。
 
 1. 依存先がすべて close され、着手できることを確かめる。着手できなければ `wait` として後で見直す。
@@ -64,5 +66,5 @@ issue の本文と参照している設計書を読み、issue が無ければ�
 ## 関連
 
 - `dev-feat-impl`: 1 issue を実装する会話。このスキルが作る子の会話で使う
-- `dev-feat-spec`: 対話で設計し、`complete_design` で実装の会話へ渡す
+- `dev-feat-spec`: 対話で設計し、`complete_design` で同じ会話に実装の指示を預ける
 - `dev-triage`: issue を整理して `needs-design` を付ける

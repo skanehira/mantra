@@ -222,7 +222,6 @@ export type PublicConversation = {
 };
 
 export type RelatedConversation = {
-  direction: "design" | "implementation" | "created";
   id: string;
   title: string;
   anchorSeq: number;
@@ -370,7 +369,6 @@ export const publicConversationSchema = z
 
 const relatedConversationSchema = z
   .object({
-    direction: z.enum(["design", "implementation", "created"]),
     id: z.string(),
     title: z.string(),
     anchorSeq: z.number(),

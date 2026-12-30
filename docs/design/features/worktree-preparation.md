@@ -23,7 +23,7 @@
 - 作成中と失敗のあいだに送った指示は預け、作成が終わるまで AI に届けない。作成が終わったら書いた順に 1 通にまとめて届ける
 - 作成中は、その会話を完了にする操作と取り下げる操作と削除する操作を断る
 - 作成に失敗しても会話と預けた指示は残し、「worktree を作り直す」で作り直せる
-- AI が作る会話と設計から実装への引き渡しと定期タスクの配達の worktree は、今までどおり作成が終わってから会話を始める
+- AI が作る会話と定期タスクの配達の worktree は、今までどおり作成が終わってから会話を始める
 
 ## 部品と設計手法
 
@@ -57,7 +57,7 @@
 - 会話の作成、モーダル、指示の預かりと配達、空の会話の案内は `features/conversation.md` に従い、本書は worktree を裏で作る分の規則を足す
 - 預けた指示の配達は `features/conversation.md`「指示を届ける規則」と同じ規則を使い、作成が終わったときに自動で届ける
 - 画面のサーバーとランナーの分担、配信の `changed` は `features/runtime.md`「書くプロセスの分担」「配信」に従う。worktree を作るのは画面のサーバーである (`features/worktree-terminal.md`「この機能の前提」)
-- AI が作る会話と設計から実装への引き渡しの worktree は、今までどおり同期で作り、会話を始める (`features/conversation-creation.md`「作成と配達の順」、`features/design-implementation.md`「作成と配達の順」)。定期タスクの配達で新しい会話を作るときの worktree も同じく同期で作る (`features/scheduled-tasks.md`「新しい会話の作成と最初の指示の配達」)
+- AI が作る会話の worktree は、今までどおり同期で作り、会話を始める (`features/conversation-creation.md`「作成と配達の順」)。定期タスクの配達で新しい会話を作るときの worktree も同じく同期で作る (`features/scheduled-tasks.md`「新しい会話の作成と最初の指示の配達」)
 - エラーの形とコードは `DESIGN.md`「横断規約 > エラー応答」に従う
 - スケッチは `pc-conv--worktree-preparing`、`pc-conv--worktree-preparing-queued`、`pc-conv--worktree-failed`、`pc-home--worktree-preparing`、`pc-home--worktree-failed`、`phone-chat--worktree-preparing`、`phone-chat--worktree-failed` である
 

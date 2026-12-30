@@ -273,13 +273,13 @@ agent.rules.push(
           instructions: "期限を過ぎた場合もテストする",
         },
       },
-      { text: "設計書を反映し、実装を新しい会話に依頼しました。" },
+      { text: "設計書を反映し、同じ会話で実装に進みました。" },
       { end: "success" },
     ],
   },
   {
     match: "^/dev-feat-impl 予約の取消期限を実装してください",
-    steps: [{ text: "設計書を確認しました。" }, { end: "success" }],
+    steps: [{ text: "設計書を確認しました。" }, { hold: true }],
   },
 );
 export const handoffDesignPrompt = handoffPrompt;

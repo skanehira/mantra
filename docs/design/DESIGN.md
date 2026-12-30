@@ -12,7 +12,7 @@ Claude Code と Codex のエージェントを、プロジェクトと会話の�
 作るもの:
 
 - コマンド行でシェルコマンドを補完して実行し、`:r!` で出力を入力欄に入れる。挿入後の本文は 10 万文字までで、欄ごとの制限も守る (UC-002、`features/command-line-shell.md`)
-- 会話で承認された設計を、設計の worktree とブランチを引き継ぐ新しい会話で実装する。実装の結果を確かめ、承認で手元の既定ブランチに merge する。マージはプロジェクトの列に並べて順に行い、コンフリクトは AI に解かせて、人間の確認が要らないときは自動でマージし直す (UC-002、`features/design-implementation.md`、`features/merge-approval.md`)
+- 会話で承認された設計を、同じ会話と作業場所のまま実装する。実装の結果を確かめ、承認で手元の既定ブランチに merge する。マージはプロジェクトの列に並べて順に行い、コンフリクトは AI に解かせて、人間の確認が要らないときは自動でマージし直す (UC-002、`features/design-implementation.md`、`features/merge-approval.md`)
 - 会話で AI に作業を頼み、発言・ツールの実行・差分を読み、質問に答える (UC-002〜UC-006)
 - 決まった時刻や繰り返しの規則で、同じ指示を会話に届ける。会話で AI に頼むか管理画面で作り、配達の記録と、会話の見出しの時計と一覧のカード・左のツリー・切り替えの窓・検索の印から確かめられる。新しい会話に届けるときは、エージェントと API プロバイダーとモデルをタスクごとに選べる (UC-019、`features/scheduled-tasks.md`)
 - PC ではワークスペースを選び、そこに所属するプロジェクトの会話をボードで見る (UC-001、UC-014)
@@ -116,7 +116,7 @@ flowchart LR
 | Tailscale の HTTPS (`tailscale serve`) で配信して Web Push を使う | サーバーが 0.0.0.0 で待ち受け、`http://macstudio:<port>` か `http://macstudio.local:<port>` で開く。通知は、ページが安全なオリジンとして開かれているときだけ有効にする | `tailscale serve` を使わないと決めたため。`http://macstudio:<port>` では Chrome が Service Worker と通知を使わせない。Chrome の例外指定をするか HTTPS で開くと使える (PoC `web-push-tailscale`)。有効にする手段は「未解決の論点」に書く |
 | 追記のたびにエディターの状態を作り直す (UI スケッチの作り) | 追記を transaction の dispatch で行う | 作り直すと、入力途中の回数の指定・ビジュアルモード・検索の入力欄が消え、スクロールの位置も飛ぶ (PoC `codemirror-vim-buffer`) |
 | issue をアプリで管理し、AI にアプリのツールで読み書きさせる | issue は GitHub の issue を使い、AI が会話の中で `gh` で読み書きする | 既存のスキルは `gh` で GitHub の issue を読み書きする。アプリで管理すると、スキルの手順をアプリのツールに読み替えさせる指示が要る |
-| issue をきっかけに、アプリが精査・設計・実装の会話を始めて merge まで進める | 開発者が会話で設計を頼み、承認後に設計の AI が実装を依頼する | プロジェクト独自のスキルを使うプロジェクトや、既定ブランチへの直接 push を禁止したプロジェクトでは、アプリが固定した流れとスキルが使いにくい |
+| issue をきっかけに、アプリが精査・設計・実装の会話を始めて merge まで進める | 開発者が会話で設計を頼み、承認後に設計の AI が同じ会話に実装の指示を預ける | プロジェクト独自のスキルを使うプロジェクトや、既定ブランチへの直接 push を禁止したプロジェクトでは、アプリが固定した流れとスキルが使いにくい |
 | 登録のときに `gh repo view` で GitHub のリポジトリかを確かめる | 確かめない | Git のリポジトリは GitHub のものを前提にするので、登録を断る場面は無い (`features/project-settings.md`「登録」) |
 | サーバーを Bun で動かす | Node.js | Agent SDK と擬似端末の部品を Bun で確かめる手間が増える |
 | Codex を `@openai/codex-sdk` で動かす | `codex app-server` | SDK は非対話の `codex exec` を番ごとに起動するだけで、許可の確認・選択式の質問・番の途中への入力・分岐・利用枠を扱えない。`codex exec` は承認の要求をすぐに断る (PoC `codex-app-server`) |
@@ -130,7 +130,7 @@ flowchart LR
 - ハーネス (開発の流れのスキル・サブエージェント・規約の一式) は、mantra のリポジトリの `harness/` に原本だけで置く。アプリは会話の実行を開くたびに、その `harness/` をプラグインとして渡す。Codex には、同じスキルと、`harness/codex-agents/` の TOML を渡す。端末の CLI には入れない。どの版で動いたかは記録しない (`features/harness.md`)
 - 質問と許可の確認は、ランナーが受け取って保存し、開発者の回答が届くまで待たせる。AI の質問は、アプリのツール (`ask_developer`) と、Claude Code と Codex の質問ツールのどちらから来ても、同じ記録・回答の仕組みと画面にする
 - スレッドは、元の会話の分岐として作る。分岐は会話の履歴だけを分け、ファイルは元の会話と共有する
-- 開発者が会話で頼んだ設計の続きは、承認と設計手順の完了後、実装スキルで別の会話から始める。実装スキルは設計スキルの起動記録で決め、記録が無い会話では完了の知らせに渡された実装スキルを使う。設計時の履歴とセッションは引き継がず、設計の会話が worktree で作業していればその worktree とブランチを引き継ぐ (「横断規約 > 既存のスキルと GitHub」)
+- 開発者が会話で頼んだ設計の続きは、承認と設計手順の完了後、同じ会話と作業場所で実装スキルで始める。実装スキルは設計スキルの起動記録で決め、記録が無い会話では完了の知らせに渡された実装スキルを使う。新しい会話も worktree も作らず、実装の指示を同じ会話に預けて、今の番が終わったら届ける (「横断規約 > 既存のスキルと GitHub」)
 - 開発者が始めた会話の実行には、工程と PR を知らせるツールと、その使い方の追加の指示を渡す (`features/conversation-stage.md`「AI への追加の指示」)
 - 開発者が始めた会話の実行には、定期タスク・改善案・会話の機能の説明と、その機能を操作するツールの使い方を追加の指示で渡す (`features/app-guide.md`「AI への追加の指示」)
 - 会話とスレッドの AI は、判断を求めるときにアプリのツール (`ask_developer`) で、質問と選択肢を 1 件ずつ渡し、回答が届くまで待つ。ランナーは渡された質問を `question` の記録にして、質問の一覧に足し、回答が届いたら 1 通にまとめた文をツールの戻りとして返す。発言の文章から質問を拾う処理は持たない (`features/recap.md`「質問の受け取り」)
@@ -217,7 +217,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `cli_session_workspaces` | `project_id`、`agent`、`source_session_id`、`worktree_id`、`branch`、`existing_registration`、`creation` | CLI 履歴から作る worktree の予約。Git を操作する前に `creation` へディレクトリの実体、開始コミット、予約固有のロック理由を保存する。引き継ぎが確定すると予約を削除する |
 | `projects` | `id`、`workspace_id`、`name`、`path`、`default_branch`、`agent`、`api_provider`、`permission_mode`、`model`、`model_api_provider`、`settings_revision`、`removed_at`、`sort_order` | 登録したプロジェクトと、AI の動かし方の設定。`agent` は AI のエージェント (`claude` / `codex`)。`model` はそのエージェントのモデル。`settings_revision` は設定の取得と保存の順を比べる値 (`features/project-settings.md`「GET `/api/projects/:id`」)。`sort_order` は左のツリーなどで並べる順で、空を許し、値が無い行は登録順 (`rowid`) として読む。登録・復元・ワークスペースの移動で変えず、並び替えで書き換える (`features/ordering.md`) |
 | `conversations` | `id`、`project_id`、`kind`、`parent_conversation_id`、`title`、`title_edited_at`、`agent`、`api_provider`、`model_override`、`session_id`、`session_cwd`、`codex_import_tools`、`previous_import_cwd`、`cwd`、`worktree_id`、`removed_worktree_id`、`run_state`、`stop_reason`、`resets_at`、`last_seq`、`last_read_seq`、`last_position`、`last_activity_at`、`background_tasks`、`background_wait`、`status_line`、`stage`、`stage_changed_at`、`stage_manual`、`closed_at`、`timeline_seed` | 会話。`timeline_seed` は計画の操作を `timeline_entries` に写す前に、分岐先が引き継いだ操作である。`kind` は `chat` (開発者が始めた会話) / `thread` (スレッド)。`title_edited_at` は開発者が題名を変えた時刻で、空なら開発者はまだ変えていない (`features/conversation.md`「会話の題名」)。`agent` は現在のエージェント。設定から変更できる条件は `features/agent.md` に従う。`session_id` はそのエージェントの会話の識別子 (Codex ではスレッドの ID) である。`stage` と `stage_changed_at` は、開発者が始めた会話の工程と、その工程になった時刻である。工程は AI の知らせか、設計完了、マージの操作、開発者の `:status` と完了・取り下げの操作で決まる。`stage_manual` は開発者が `:status` か取り下げの操作で設定した印である。完了か設計完了か取り下げかペンディングの会話に開発者が入力すると、ランナーが応答に戻し、マージ承認の会話に開発者が入力すると、ランナーが実装に戻す。ただし、PR の自動マージの記録があり開いている PR があるときは、工程を戻さない (`features/conversation-stage.md`「AI が知らせる工程」「開発者がステータスを変える」「完了か設計完了か取り下げかペンディングかマージ承認の会話への開発者の入力」)。`closed_at` はスレッドを終えた時刻で、チャットでは使わない。チャットの `closed_at` は会話の終了の移行で空にし、工程を `done` か `design_completed` に読み替える (`features/conversation-lifecycle.md`)。`removed_worktree_id` は、作業ディレクトリにしていた開発者の worktree を消したときの、その worktree の id である。次に指示を届けるときに同じパスへ作り直すために使い、作り直すと空に戻る (`features/worktree-terminal.md`「消した worktree を作り直す」)。`previous_import_cwd` は CLI 履歴から移ったときの元の作業ディレクトリ。変更を添えた指示の番が成功すると空に戻る |
-| `design_completions` | `source_id`、`approval_seq`、`request_hash`、`mode`、`base_commit`、`worktree_id`、`creation`、`target_id`、`source_seq`、`completed_at` | 設計の承認と実装先の対応。予約と確定は「設計から実装への引き継ぎ」に従う |
+| `design_completions` | `source_id`、`approval_seq`、`request_hash`、`mode`、`completed_at` | 設計の承認と実装の指示の預け入れの記録。1 回の承認につき 1 行で、二重の依頼を防ぐ。`mode` は `design_only` (設計だけの完了) か `implement` (同じ会話に実装の指示を預けて工程を実装にした)。確定は「設計から実装への引き継ぎ」に従う |
 | `conversation_creations` | `source_id`、`title`、`request_hash`、`base_commit`、`worktree_id`、`creation`、`target_id`、`source_seq`、`completed_at` | AI が作った新しい会話と元の会話の対応。依頼した題名ごとに 1 行を持ち、作った会話を削除しても記録を残す (`features/conversation-creation.md`「同じ題名の依頼の結果」) |
 | `scheduled_tasks` | `id`、`title`、`prompt`、`timing`、`target_kind`、`target_conversation_id`、`target_project_id`、`agent`、`api_provider`、`model`、`status`、`next_run_at`、`revision`、`last_delivered_at`、`last_occurrence_at`、`last_delivery_conversation_id`、`last_error`、`history_pruned`、`edit_conversation_id`、`created_at`、`updated_at` | 定期タスク。`timing` は繰り返しの規則の JSON で、`kind` は `once` / `every` / `daily` / `weekly` / `monthly` / `cron`。`target_kind` は `new_once` / `new`。`target_conversation_id` は `new_once` で作った会話の ID で、その会話が削除されたら空になる。`target_project_id` は新しい会話を作るプロジェクト。`status` は `active` / `paused` / `ended`。`next_run_at` は有効なタスクが次に配達する時刻で、一時停止と終了では空。`revision` は変更と配達と会話の削除による紐付けの解除のたびに 1 増やす。`last_delivery_conversation_id` は最後に配達した会話。`edit_conversation_id` はそのタスクの編集の会話の ID で、会話が削除されたら空になる (`features/scheduled-task-chat.md`)。`last_error` は配達できなかった理由。`history_pruned` は古い記録を消したことがあれば真。`agent` と `api_provider` と `model` はタスクが作る会話で使うエージェントと接続先とモデルで、空なら配達時点のプロジェクトの設定に従う (Codex は `api_provider` が空) (`features/scheduled-tasks.md`) |
 | `scheduled_task_deliveries` | `seq`、`task_id`、`occurrence_at`、`delivered_at`、`conversation_id`、`prompt` | 配達の記録。`seq` は保存の順を表す連番の主キーで、新しい順に読む。`occurrence_at` は規則の回の時刻 (今すぐ実行では実行した時刻)、`delivered_at` は指示を受け付けた時刻、`prompt` は配達した時点の指示の写し。タスクを消すと外部キーで消える (`features/scheduled-tasks.md`) |
@@ -242,14 +242,14 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `completion_usage` | `id`、`agent`、`api_provider`、`model`、`purpose`、`conversation_id`、`input_tokens`、`output_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens`、`cost_usd`、`created_at` | アプリが会話の外で呼んだ AI の利用量。1 回きりの呼び出しと改善案の AI のセッションの応答で 1 行を書く。`purpose` は呼び出しの用途、`conversation_id` は 1 つの会話についての呼び出しだけが持つ。`cost_usd` は過去の記録にのみ値がある (`features/runtime.md`「アプリの AI 呼び出しの利用量の記録」) |
 | `timeline_summaries` | `conversation_id`、`completed`、`task`、`started_at`、`blocked_trees` | 会話の計画の要約。一覧の実装のカラムのカードに出す、木の進み具合 (木ごとの割合を末端の数で重み付けした値)・進行中か停止のタスクの題名・既定の木を足した時刻・停止のタスクを含む木の数を持つ。木の無い会話には行を作らない (`features/work-monitor.md`「計画の持ち方」) |
 | `drafts` | `conversation_id`、`text`、`images`、`updated_at`、`updated_by`、`timeline_anchors` | 書きかけの入力。会話ごとに 1 つ |
-| `queued_instructions` | `id`、`conversation_id`、`text`、`images`、`position`、`stock_item_id`、`client_id`、`origin`、`created_at`、`timeline_comments`、`timeline_anchors`、`delivery_context` | 届く前の指示。`origin` は空か `child_merged` か `command_stopped` か `schedule` で、空なら配達のときの origin は `queued` になる (`features/merge-approval.md`「元の会話への知らせ」、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」、`features/scheduled-tasks.md`「配達と管理の操作の順」)。`client_id` は二重の送信を見分ける値。ストックから送った指示は、元のストックを指す。相談の配列の扱いは `features/work-monitor.md`「相談コメントの保存と抽出」に従う |
+| `queued_instructions` | `id`、`conversation_id`、`text`、`images`、`position`、`stock_item_id`、`client_id`、`origin`、`created_at`、`timeline_comments`、`timeline_anchors`、`delivery_context` | 届く前の指示。`origin` は空か `child_merged` か `command_stopped` か `schedule` か `implementation` で、空なら配達のときの origin は `queued` になる (`features/merge-approval.md`「元の会話への知らせ」、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」、`features/scheduled-tasks.md`「配達と管理の操作の順」、`features/design-implementation.md`「実装の指示を預ける」)。`client_id` は二重の送信を見分ける値。ストックから送った指示は、元のストックを指す。相談の配列の扱いは `features/work-monitor.md`「相談コメントの保存と抽出」に従う |
 | `pending_answers` | `conversation_id`、`question_seq`、`answers`、`updated_at`、`revision` | 送る前の回答。同じ質問の回答が変わったときに版を進める。`answers` の各回答は選択肢・文・画像の識別子 (`images?`) を持つ (`features/question-answer.md`)。SQLite に保つ回答は `features/agent.md`「質問と許可の確認」に従う |
 | `stock_items` | `id`、`conversation_id`、`kind`、`text`、`images`、`quote`、`state`、`sent_at`、`sent_seq`、`thread_conversation_id` | 質問と指示のストック。`kind` は `question` / `instruction`、`state` は `stocked` / `sent` / `cancelled`。`images` は件に添えた画像の識別子 (1 件 20 枚まで、BR-147) (`features/stock-thread.md`「画像の持ち方」) |
 | `image_blobs` | `hash`、`media_type`、`bytes`、`data` | 画像の実体。`hash` は保存するバイト列の SHA-256 の 16 進数で、同じバイト列の画像は 1 行にまとめる。`bytes` は `data` のバイト数 |
 | `conversation_images` | `conversation_id`、`image_id`、`blob_hash`、`created_at` | 会話ごとの画像の識別子と実体の対応。`(conversation_id, image_id)` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。`blob_hash` は `image_blobs.hash` を参照し、索引を付ける |
 | `ime_learning` | `name`、`content` | 入力欄の日本語入力の学習。`name` は学習の名前、`content` はその中身 (BLOB) で、中身が空の学習も行を持つ |
 | `questions` | `id`、`conversation_id`、`seq`、`kind`、`text`、`answered` | AI が判断を求めている質問の一覧。`kind` は `choice` (選択式) / `text` (文章)。`ask_developer` の質問と、Claude Code と Codex の質問ツールの質問は `choice` にする。`text` は保存済みの記録 (前の版の `ask_developer` の文章の質問) だけが持つ |
-| `worktrees` | `id`、`project_id`、`path`、`branch`、`branch_created`、`origin`、`removed_at`、`keep_after_conversation` | worktree。`origin` は `user` (承認後に実装用に作るものも含む) である。worktree の名前は、`path` の最後のディレクトリの名前とする。`keep_after_conversation` は会話を完了・取り下げ・削除したときに worktree を残す値。既定は偽 |
+| `worktrees` | `id`、`project_id`、`path`、`branch`、`branch_created`、`origin`、`removed_at`、`keep_after_conversation` | worktree。`origin` は `user` (AI が新しい会話を作るときと定期タスクの配達で作るものも含む) である。worktree の名前は、`path` の最後のディレクトリの名前とする。`keep_after_conversation` は会話を完了・取り下げ・削除したときに worktree を残す値。既定は偽 |
 | `worktree_preparations` | `conversation_id`、`worktree_id`、`state`、`phase`、`started_at`、`finished_at`、`error`、`notice` | 会話を始めるときに裏で作る worktree の準備。会話ごとに 1 行で、`worktree_id` は一意とする。`state` は `preparing` / `ready` / `failed`、`phase` は `starting` / `fetching` / `creating` / `verifying` / null、`error` は失敗の理由、`notice` は既定ブランチを取得できなかったときの注意の文である。定期タスクの配達で取得に失敗したときは、状態 `ready` で注意の文だけを持つ行を会話と同じ取引で置く。会話を完了・取り下げにすると同じ取引で消え、削除すると外部キーで消える (`features/worktree-preparation.md`、`features/scheduled-tasks.md`「配達先」) |
 | `notifications` | `id`、`target_kind`、`target_id`、`reason`、`title`、`body`、`created_at`、`dismissed_at` | 出した通知。判断待ち・指示待ちの通知と、`reason` が `merge_approval` のマージ承認待ちの通知と、`reason` が `alert_error` か `alert_info` の AI 側の知らせの通知を持つ (`features/notices.md`) |
 | `push_subscriptions` | `id`、`endpoint`、`keys`、`user_agent`、`created_at` | Web Push の購読 |
@@ -285,7 +285,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - 日本語入力の学習は `ime_learning` にファイルごとの行で持つ。学習の 3 ファイルのうち、あるファイルだけが行を持つ
 - どの列をどちらのプロセスが書くかは `features/runtime.md`「書くプロセスの分担」が正本である。同じ列を 2 つのプロセスが書くのは、分担の表に挙げた列だけとし、その更新は元の値を条件にして、前の変化を上書きしないようにする
 - `conversations.run_state` は `idle` / `working` / `waiting_answer` / `waiting_permission` / `stopped` / `failed` / `usage_limited` とする。一覧の行のセクション (判断待ち・指示待ち・作業中) は、この値と `questions`、裏のタスクの数 (`background_tasks`) と待っている内訳 (`background_wait`)、会話の工程と PR の段階から求める (決まりは `features/inbox.md`)
-- `conversations.stage` は、空か `reply` / `design` / `design_review` / `implement` / `impl_review` / `merge_approval` / `done` / `pending` / `design_completed` / `withdrawn` とする。設計完了はランナーだけが書く。`pending` は画面のサーバーが開発者の `:status` で書く。`withdrawn` は画面のサーバーが取り下げの操作で書き、`stage_manual` を真にする (AI は知らせられず、`:status` の値に含めない)。`merge_approval` はランナーが AI の知らせかマージの操作で書き、マージの操作で `done` にする。会話の工程は、この値と `conversations.stage_manual` と `conversation_pull_requests` から求める (決まりは `features/conversation-stage.md`「会話の工程の決め方」)
+- `conversations.stage` は、空か `reply` / `design` / `design_review` / `implement` / `impl_review` / `merge_approval` / `done` / `pending` / `design_completed` / `withdrawn` とする。設計完了は設計だけの完了のときだけランナーが書く。実装に進むときはランナーが `implement` を書く。`pending` は画面のサーバーが開発者の `:status` で書く。`withdrawn` は画面のサーバーが取り下げの操作で書き、`stage_manual` を真にする (AI は知らせられず、`:status` の値に含めない)。`merge_approval` はランナーが AI の知らせかマージの操作で書き、マージの操作で `done` にする。会話の工程は、この値と `conversations.stage_manual` と `conversation_pull_requests` から求める (決まりは `features/conversation-stage.md`「会話の工程の決め方」)
 - `conversations.stage_manual` は、開発者が `:status` か完了・取り下げの操作で設定したステータスに付ける印 (真偽、既定は偽)。移行では既存の行を偽で足し、閉じたチャットを完了に読み替える行は真にする。AI の知らせ、設計の完了、マージの操作、完了か設計完了か取り下げかペンディングかマージ承認の会話への開発者の入力で工程を書くときは偽にする
 - `conversation_pull_requests` は `(conversation_id, url)` を主キーにし、`conversation_stage_events` は `(conversation_id, seq)` を主キーにする。`conversation_merge_approvals`、`conversation_merge_queue`、`conversation_pr_merges` は `conversation_id` を主キーにする。どれも会話への外部キーに `ON DELETE CASCADE` を付ける。ランナーが書き、画面のサーバーは読むだけである。ただし、画面のサーバーは、開発者が `:status` でステータスを変えたときと、会話を完了にするか取り下げたときに `conversation_stage_events` の行を足す。また、開発者が `:status` でマージ承認から離れたときと衝突を解いている最中のとき、会話を完了にするか取り下げたときは、`conversation_merge_approvals` の行 (`merged_at` がある行は残す) と `conversation_merge_queue` の行を消す。画面のサーバーは、`conversation_merge_approvals.cleanup_requested_at` を空にするときにも書く。会話を完了にするか取り下げたとき・`:status` で手動のステータスに変えたときは、`conversation_pr_merges` の行も消す
 - `conversation_pull_requests (state)` にインデックスを付ける。60 秒ごとの確認で、open かまだ読めていない (`state` が空の) PR だけを引くためである
@@ -337,15 +337,13 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 
 ### 設計から実装への引き継ぎ
 
-ランナーだけが `design_completions` に書く。新しい表をマイグレーションで空のまま足し、既存の設計や計画からは作らない。
+ランナーだけが `design_completions` に書く。
 
-- 主キーは設計の会話 ID (`source_id`) と承認した発言番号 (`approval_seq`) の組である。`source_id` は `conversations.id` を参照し、元の会話を削除すると対応だけを消す
-- `mode` は `design_only` または `implement`。`completed_at` は確定時刻 (Unix 時刻のミリ秒) で、実装の予約中は空にする。`source_seq` は確定時の設計側の最後の記録番号で、リンクを置く番の特定に使う
-- 設計のみのときは、予約を作らず、確定時に `base_commit`、`worktree_id`、`creation`、`target_id` を空にして記録する。以下の作業場所と実装先の規則は実装に進むときだけ使う
-- `request_hash` は入力を固定のキー順で JSON に直した値の SHA-256 で、同じ承認に異なる引数が届いたことを見分ける。`base_commit` は起点のコミット ID である
-- `worktree_id` は一意とする。新しく worktree を作るときは新たに割り当てる ID とし、`creation` に予約したディレクトリの識別情報・起点のコミット・ロックの理由・確認したチェックアウトを持つ JSON を入れる (実体の照合には CLI 引き継ぎの作成予約と同じ情報を使う)。設計の worktree を引き継ぐときは、`worktree_id` に設計の会話の worktree の ID、`creation` に空、`base_commit` に設計の worktree の HEAD を入れる。パスとブランチは `worktrees` の行から取る
-- `target_id` は確定までは空、確定後は一意の実装先の会話 ID とする。実装先の会話や worktree を消しても ID は残す。再送による作り直しを防ぐため、どちらの ID にも削除を連動させない
-- 失敗、再送、削除時の扱いは `features/design-implementation.md`「二重作成と失敗を防ぐ」に従う
+- 主キーは設計の会話 ID (`source_id`) と承認した発言番号 (`approval_seq`) の組である。`source_id` は `conversations.id` を参照し、元の会話を削除すると記録だけを消す
+- `mode` は `design_only` または `implement`、`completed_at` は確定時刻 (Unix 時刻のミリ秒) である。`design_only` は設計だけの完了、`implement` は同じ会話に実装の指示を預けて会話の工程を実装にした記録である
+- `request_hash` は入力を固定のキー順で JSON に直した値の SHA-256 で、同じ承認に異なる引数が届いたことを見分ける
+- `implement` のときは、同じトランザクションで `queued_instructions` に実装の指示を `origin = implementation` で 1 行預け、会話の工程と時刻、工程の履歴も確定する
+- 失敗と再送の扱いは `features/design-implementation.md`「二重の受け付けと失敗を防ぐ」に従う
 
 ### 新しい会話の作成の記録
 
@@ -353,7 +351,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 
 - 主キーは元の会話 ID (`source_id`) と依頼した題名 (`title`) の組である。`source_id` は `conversations.id` を参照し、元の会話を削除すると対応だけを消す。`target_id` には外部キーを張らず、作った会話を削除しても記録を残す
 - `request_hash` は、前後の空白を除いた後の題名と最初の指示を固定のキー順で JSON にした値の SHA-256 で、同じ題名の違う内容の依頼を見分ける
-- `base_commit` は起点のコミット ID、`worktree_id` は一意の worktree の id である。`creation` は `design_completions` と同じ項目を持つ JSON で、パスとブランチは `worktrees` の行から取る
+- `base_commit` は起点のコミット ID、`worktree_id` は一意の worktree の id である。`creation` は予約したディレクトリの識別情報・起点のコミット・ロックの理由・確認したチェックアウトを持つ JSON で、パスとブランチは `worktrees` の行から取る
 - `target_id` は確定までは空、確定後は一意の作った会話の ID とする。`source_seq` は確定時の元の会話の最後の記録番号で、リンクを置く番の特定に使う。`completed_at` は確定時刻 (Unix 時刻のミリ秒) で、作成中は空にする
 - 失敗、再送、削除時の扱いは `features/conversation-creation.md`「同じ題名の依頼の結果」に従う
 
@@ -492,6 +490,17 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 - 移行のコマンドは 1 回だけの作業なので、アプリには残さない
 - 値が保存されていない会話では、一覧の取得が、タイムラインが無いときと同じに、会話を作った時刻から完了の時刻までの時間を出す
 
+### 設計から実装への引き渡しを同じ会話に移す移行
+
+この移行は、`design_completions` を承認ごとの記録だけの表に縮め、旧い実装先の対応を消す。マイグレーションは起動時に当てる (`features/operations.md`「更新」)。
+
+1. `completed_at` が空の行 (旧い実装の予約) を消す
+2. `base_commit`、`worktree_id`、`creation`、`target_id`、`source_seq` の列と、`worktree_id`・`target_id` の一意の索引を消す。`source_id`、`approval_seq`、`request_hash`、`mode`、`completed_at` を残す
+
+- 確定済みの旧い行は残す。同じ承認の再送を見分ける記録として使う
+- 旧い予約が参照していた `worktrees` の行と実体は消さない。worktree の一覧に残るので、開発者が消す
+- 旧い設計と実装の会話のリンクは API の問い合わせと画面から消し、元になる列もこの移行で消す
+
 ### トランザクション境界
 
 | 操作 | 1 つのトランザクションに入れる書き込み |
@@ -502,10 +511,10 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | Claude Code の子の終了 | 会話のイベントの保存と同じ書き込みに加えて、対応する `subagent_usage` の行を 1 件作る。前景の子で終了通知がなければ起動ツールの結果を保存するときに作る |
 | 子の利用量の確定 | SDK の履歴をトランザクションの外で読み、`subagent_usage` の内訳の保存と再読用の情報の消去を同時に行う。会話のイベントは追加しない |
 | 回答を送る | `pending_answers` の削除、`questions` の `answered` の更新、送った回答の `conversation_events` への追加 |
-| 設計を完了する | `design_completions` の確定と設計側の工程・時刻の記録を同時に行う。新しい worktree を作る場合だけ Git 操作の前に予約し、確定時に実装の会話、工程と時刻、最初の指示、リンクの対応も一緒に保存する。worktree を引き継ぐときは予約しない。未配達の指示、停止、解除も再確認する |
+| 設計を完了する | `design_completions` の確定と、会話の工程・時刻の記録を同時に行う。設計だけのときは `stage` を `design_completed` にする。実装に進むときは `queued_instructions` に実装の指示 (`origin = implementation`) を預け、`conversations` の `stage` を `implement` にして工程の履歴を足す。未配達の指示、停止、解除、番の変化も再確認する |
 | 新しい会話を作る | Git 操作の前に `worktrees` と `conversation_creations` に予約し、確定時に会話、最初の指示、`conversation_creations` の `target_id`・`source_seq`・`completed_at` をまとめて保存する。元の会話の未配達の指示、停止、解除、終了していること、番の変化も再確認する |
 | ストックの質問を送る (質問 1 件ごと) | スレッドの `conversations` の追加、元の会話の計画の操作の `timeline_entries` への写しと `timeline_summaries` の追加、最初の指示の `conversation_events` への追加 (件の画像を発言の `images` に含める)、その `stock_items` の `state` の更新。1 件の失敗でほかの件を止めない |
-| 届く前の指示を届ける | `queued_instructions` の削除、`user_message` の `conversation_events` への追加 (origin は `queued`。`queued_instructions.origin` があるときはその値)、ストックから来た指示の `stock_items.sent_seq` の更新。`origin` が `child_merged` か `command_stopped` か `schedule` の行は開発者の指示とまとめず、別の `user_message` として届ける (`features/merge-approval.md`「元の会話への知らせ」、`features/scheduled-tasks.md`「配達と管理の操作の順」)。外した画像の枚数は、届ける前に読んで知らせる (`features/conversation.md`「見つからないとき」) |
+| 届く前の指示を届ける | `queued_instructions` の削除、`user_message` の `conversation_events` への追加 (origin は `queued`。`queued_instructions.origin` があるときはその値)、ストックから来た指示の `stock_items.sent_seq` の更新。`origin` が `child_merged` か `command_stopped` か `schedule` か `implementation` の行は開発者の指示とまとめず、別の `user_message` として届ける (`features/merge-approval.md`「元の会話への知らせ」、`features/scheduled-tasks.md`「配達と管理の操作の順」、`features/design-implementation.md`「配達」)。外した画像の枚数は、届ける前に読んで知らせる (`features/conversation.md`「見つからないとき」) |
 | 工程の知らせを記録する | `conversations` の `stage`・`stage_changed_at`・`stage_manual` の更新と、求め直した工程が変わったときの `conversation_stage_events` への追加。`merge_approval` のときは `conversation_merge_approvals` の行の追加・上書きと、`conversation_merge_queue` の行の更新 (`auto_merge: true` のときは列に並べ直し、回数の上限に達したときとそれ以外は消す)。ほかの工程に移るときは同じ行の削除 (merged_at がある行は残す) (`features/conversation-stage.md`「AI が知らせる工程」、`features/merge-approval.md`) |
 | 会話のステータスを手動で変える | `conversations` の `stage`・`stage_changed_at`・`stage_manual` の更新と、求め直した工程が変わったときの `conversation_stage_events` への追加。マージ承認から離れるときは `conversation_merge_approvals` の行と `conversation_merge_queue` の行の削除 (merged_at がある行は残す)。衝突を解いている最中のときも `conversation_merge_queue` の行を削除する。`conversation_pr_merges` の行も削除する (`features/conversation-stage.md`「開発者がステータスを変える」) |
 | PR の値を保存する | `conversation_pull_requests` の行の追加か更新 (`mergeable` を含む) と、求め直した工程が変わったときの `conversation_stage_events` への追加 (`features/conversation-stage.md`「工程の移り変わりの記録」) |
@@ -714,7 +723,7 @@ P6 の例外が 1 つある。マージの承認は PC でも確認を挟まず�
 | --- | --- |
 | 画面の題名 (タブ・通知・HTML の題名)、`package.json` の `name` | `mantra` |
 | 会話の候補の出どころの表示と「Mantra で開く」 | `Mantra` |
-| 実装の会話の最初の指示に付ける札 | `mantra` |
+| アプリが送った指示 (設計からの実装の指示など) に付ける札 | `mantra` |
 | Claude Code の MCP サーバー、アプリのツールの名前 | `mantra`、`mcp__mantra__<名前>` |
 | Codex の MCP サーバー、動的なツールの名前 | `mantra_timeline`、`mantra_import`、`mantra__<名前>` |
 | Codex の app-server に送るクライアントの名前 (`clientInfo`) | `name` は `mantra`、`title` は `Mantra` |
@@ -768,9 +777,9 @@ P6 の例外が 1 つある。マージの承認は PC でも確認を挟まず�
 ### 既存のスキルと GitHub
 
 - 開発者が依頼する範囲とプロジェクトの指示から、AI が実装、PR、merge の手順を決める。設計から実装へ引き継ぐときの実装スキルは、設計スキルの起動記録で固定する (dev-feat-spec なら dev-feat-impl、dev-spec なら dev-impl)。記録が無い会話では、完了の知らせに渡された実装スキル (dev-feat-impl か dev-impl) を使う
-- 設計の AI は承認と手順の完了を確認して `complete_design` を呼ぶ。設計のみなら完了を記録する。実装を伴う場合は設計スキルの起動記録と完了の知らせの `skill` から実装スキルを決める。ランナーは新しい会話を作り、設計の会話が worktree で作業していればその worktree とブランチを引き継ぎ、そうでなければ新しい worktree を作って、設計と実装を相互に結ぶ (`features/design-implementation.md`)
+- 設計の AI は承認と手順の完了を確認して `complete_design` を呼ぶ。設計のみなら完了を記録する。実装を伴う場合は設計スキルの起動記録と完了の知らせの `skill` から実装スキルを決める。ランナーは同じ会話に実装の指示を預け、会話の工程を実装にして、今の番が終わったら同じ会話に届ける (`features/design-implementation.md`)
 - 会話の AI は、同じプロジェクトに新しい会話と worktree を作り、最初の指示を送って作業を始めさせられる (`features/conversation-creation.md`)。作成のきっかけは AI の呼び出しだけとし、工程や PR の知らせからは作らない
-- 本書と機能設計書の「開発者が始めた会話」(`chat`) には、開発者の承認を受けて作る実装の会話と、AI が作る新しい会話も含む。手動の作成操作と最初の指示はそれぞれの作り方に従う
+- 本書と機能設計書の「開発者が始めた会話」(`chat`) には、AI が作る新しい会話も含む。手動の作成操作と最初の指示はそれぞれの作り方に従う
 - ハーネスのスキルを `harness:` の付いた名前で使わせる文は、実行ごとの追加の指示で渡す (`features/harness.md`「ハーネスの追加の指示」)
 - GitHub の issue・PR・CI・merge は、AI が会話の中で `gh` で扱う。アプリは GitHub の issue を読み書きしない。ただし、マージ承認でマージが済んだときに、対象の issue を `gh issue close` で閉じる (`features/merge-approval.md`)
 - アプリが `gh` で読むのは、会話に結びついた PR の状態 (`features/conversation-stage.md`「PR の確認」) である。書き換えるのは、マージ承認で issue を閉じるときと、PR を出して CI がパスしたらマージする操作で PR をマージするときだけである。PR の作成は会話の AI が `workflow-create-pr` スキルで行う
@@ -813,7 +822,7 @@ P6 の例外が 1 つある。マージの承認は PC でも確認を挟まず�
 - どの作りも、キーの割り当てとステータス行を共有する。行を扱うウィンドウは、行の種類と位置の記憶も共有する。作り分けとそれぞれの作りは `features/buffer-ui.md` が正本である
 - 取り返しのつかない操作は、PC では実行の前に y / n の確認を挟む。当たる操作は、削除、ターミナルの終了、プロジェクトの解除、復元、改善案の反映である。通常の部品のページのほかは、メッセージ行に確認を出す (`features/buffer-ui.md`「y / n の確認」)。通常の部品のページでは、操作の欄の中に確認の文と「はい (y)」「いいえ (n)」のボタンを出し、`y` / `n` と、画面が決めた Esc などのキーでも答えられるようにする。フォーカスは「いいえ (n)」に置く。確認を出しているあいだは、キーの割り当ての動作を呼ばない。マージの承認は、PC でも確認を挟まずに操作したらすぐに始める (`features/merge-approval.md`「画面 (PC とスマホ)」)。スマホでは確認を挟まず、押したらすぐに実行する (P6)。AI の停止と送った返事は、5 秒のあいだ取り消せる (`features/phone.md`「状態機械: 取り消しの帯」)
 - スマホの画面は Vim のキーとバッファを使わず、タッチで操作する。端末の判定、画面と URL、画面の作りは `features/phone.md` が正本である
-- 会話を完了にしたときと取り下げたときとマージが済んだときの worktree の削除は、確認を挟まない。設計完了の会話でも同じ条件を当て、実装の会話が引き継いでいるあいだは残す。取り下げではブランチを消さない。CLI の会話から引き継いで保護を付けた worktree は残す。削除の対象は未コミットの変更と未 push のコミットが無い worktree で、追跡しているファイルの変更は既定ブランチかリモートのブランチに入っている。既定ブランチに入っていない変更が残るブランチは残す。完了と削除では、アプリが作ったブランチも、変更が既定ブランチに入っていればローカルとリモート (origin) から消す。.gitignore で無視するファイルは消える (`features/conversation-lifecycle.md`「終了した会話の worktree を消す」、`features/worktree-terminal.md`「マージが済んだときの片付け」)
+- 会話を完了にしたときと取り下げたときとマージが済んだときの worktree の削除は、確認を挟まない。設計だけの完了の会話でも同じ条件を当てる。取り下げではブランチを消さない。CLI の会話から引き継いで保護を付けた worktree は残す。削除の対象は未コミットの変更と未 push のコミットが無い worktree で、追跡しているファイルの変更は既定ブランチかリモートのブランチに入っている。既定ブランチに入っていない変更が残るブランチは残す。完了と削除では、アプリが作ったブランチも、変更が既定ブランチに入っていればローカルとリモート (origin) から消す。.gitignore で無視するファイルは消える (`features/conversation-lifecycle.md`「終了した会話の worktree を消す」、`features/worktree-terminal.md`「マージが済んだときの片付け」)
 - 明るさはライトだけとする。例外はターミナルの画面で、いつも暗い配色で描く (`features/buffer-ui.md`「見た目の決まり」)
 - 差分の行のうち、削除した行と追加した行が続くかたまりでは、行の中で変わった語や記号だけを濃い地の色で示す。線引きは置かず、共通する語や記号が無ければ行の本文全体が濃い地の色になる (`features/diff-display.md`)
 

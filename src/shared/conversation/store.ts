@@ -83,7 +83,7 @@ export type QueuedInstruction = {
   createdAt: number;
   stockItemId?: string;
   deliveryContext?: QueueDeliveryContext;
-  origin?: "child_merged" | "command_stopped" | "schedule";
+  origin?: "child_merged" | "command_stopped" | "schedule" | "implementation";
 };
 export type AcceptedInstruction = Omit<QueuedInstruction, "position" | "stockItemId">;
 export type CreatedConversationStatus = {

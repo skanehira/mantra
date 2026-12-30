@@ -7,7 +7,8 @@ description: >-
   「設計フェーズを開始」「要件を整理したい」「計画を立てたい」「ユーザーストーリーを書きたい」
   「技術的に実現できるか確認したい」「機能設計を書きたい」「issue に落としたい」などで起動。 docs/design/
   の状態から途中再開・特定フェーズの部分実行も可能。 `cli` / `webapp` のプロダクトモード指定で CLI ツール開発時は UI
-  スケッチ等を軽量化できる。 issue 作成後、/dev-impl が issue ごとに実装の会話を作って管理する。
+  スケッチ等を軽量化できる。 issue 作成後、承認されると complete_design が同じ会話に実装の指示を預け、
+  その会話が dev-impl として issue ごとに実装の会話を作って管理する。
 argument-hint: '[cli|webapp] [タスク説明]'
 ---
 # dev-spec — 設計ループ
@@ -16,7 +17,7 @@ argument-hint: '[cli|webapp] [タスク説明]'
 
 ## 概要
 
-設計ループを回して docs/design/ 配下に設計成果物を生成し、GitHub issue に落として実装ループ (`/dev-impl`) に引き渡す。成果物は 4 種:
+設計ループを回して docs/design/ 配下に設計成果物を生成し、GitHub issue に落として同じ会話で実装ループ (`/dev-impl`) に引き渡す。成果物は 4 種:
 
 - **docs/design/DESIGN.md** (横断設計 1 枚): 目的・アーキテクチャ・開発検証コマンド・スキーマ・API 一覧・CLI インターフェース (cli モード)・横断規約 (webapp ではアプリシェルの項を含む)・既知の制約
 - **docs/design/OVERVIEW.md** (仕様の概要 1 枚): 人が仕様の概要をつかむための文書。利用者・流れ・状態・中心の決まり・機能の一覧
@@ -234,7 +235,7 @@ sh <HARNESS_ROOT>/skills/dev-spec/scripts/dep-depth.sh [--serial] <scratchpad>
 
 `references/issue-template.md` の「issue 作成手順」に従う。要点:
 
-1. **docs をコミットする**: docs/design/ 配下の成果物 (DESIGN.md / features/ ほか) の変更を Conventional Commit でコミットする。コミット実行の委譲は `<HARNESS_ROOT>/guidelines/core/orchestration.md` に従う。設計書を会話のブランチにコミットする。worktree で作業していないときは手元の既定ブランチ (main) にコミットする。PR は作らず、push もしない。実装の会話は同じ worktree とブランチを引き継ぐため、設計書のコミットがそのまま読める
+1. **docs をコミットする**: docs/design/ 配下の成果物 (DESIGN.md / features/ ほか) の変更を Conventional Commit でコミットする。コミット実行の委譲は `<HARNESS_ROOT>/guidelines/core/orchestration.md` に従う。設計書を会話のブランチにコミットする。worktree で作業していないときは手元の既定ブランチ (main) にコミットする。PR は作らず、push もしない。実装は同じ会話と作業場所で続くため、設計書のコミットがそのまま読める
 
 2. **作成前に人間の同意を取る** (GitHub への書き込みなので):
 
@@ -261,16 +262,15 @@ sh <HARNESS_ROOT>/skills/dev-spec/scripts/create-issues.sh <scratchpad>
 ✓ issue を作成しました:
 <create-issues.sh の最終報告をそのまま貼る>
 
-GitHub で issue をざっと確認し、設計書を会話のブランチ (worktree でなければ手元の既定ブランチ (main)) にコミットしてください。問題がなければ実装の会話を始めます:
+GitHub で issue をざっと確認し、設計書を会話のブランチ (worktree でなければ手元の既定ブランチ (main)) にコミットしてください。問題がなければ実装を始めます:
 
-A (推奨): 新しい会話で実装 — complete_design で新しい dev-impl の会話を作り、そこで実装する
-   (設計の対話履歴を持ち込まず、クリーンなコンテキストで実装ループが回る)
-B: このセッションで続行 — このセッションのまま、あなたが dev-impl スキルを起動する
+A (推奨): 同じ会話で実装 — complete_design で同じ会話に実装の指示を預け、今の番が終わるとこの会話で dev-impl の実装ループが始まる
+B: 設計だけにする — complete_design を design_only で呼び、設計の完了にする (実装はあとで /dev-impl を起動する)
 
 修正したい issue があれば、指摘してください (docs を直してフェーズ 8 → 9 → 10 で issue に反映します)。
 ```
 
-**実装ループを自動で始めない** — issue を人間が確認して GO を出すことが承認であり、実装の会話は承認のあとに始める。
+**実装ループを自動で始めない** — issue を人間が確認して GO を出すことが承認であり、実装は承認のあとに始める。承認されたら、同じ会話に実装の指示を預け (`complete_design` の `mode=implement`)、この番では実装を始めずに番を終える。dev-impl は次の番で始まる。
 
 ## 完了条件
 
@@ -292,6 +292,6 @@ B: このセッションで続行 — このセッションのまま、あなた
 
 ## 関連スキル・エージェント
 
-- **dev-impl**: issue ごとに実装の会話 (dev-feat-impl) を作るオーケストレーター。フェーズ 10 が issue を作った後、ユーザーが起動する
+- **dev-impl**: issue ごとに実装の会話 (dev-feat-impl) を作るオーケストレーター。フェーズ 10 が issue を作り、開発者が承認したら、同じ会話に預けた実装の指示で始まる (人が手元で起動することもできる)
 - **tech-investigation** (subagent): フェーズ 5 の PoC 検証で並列 fan-out される
 - **workflow-debate**: 設計判断の壁打ちが必要なとき

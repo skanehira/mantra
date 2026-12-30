@@ -637,7 +637,7 @@ PR #<番号> が既定ブランチ <名前> とコンフリクトしています
     - `report_conversation_stage` の入力に `issues` と `auto_merge` を足すと、ツールの入力の一覧を比べるテスト (`src/server/modules/conversation/adapter/http.test.ts`、`src/runner/modules/conversation/adapter/timeline-mcp.test.ts`、`src/runner/modules/conversation/adapter/codex-app-server.test.ts`) と、追加の指示の期待値を持つテストを合わせる
     - 一覧のカラムに `merge` を足すと、`src/shared/inbox/schema.ts`、`src/server/modules/inbox/domain/board.ts`、`src/front/components/board/inbox-board.tsx`、`src/front/phone/screens/ListScreens.tsx` のカラムの名前と見出し、`src/front/lib/inbox.test-support.ts` の見本、一覧とプロジェクトの画面のテスト、E2E (`e2e/inbox.spec.ts`) を合わせる
     - `conversations.stage` の値に `merge_approval` を足しても、既存の会話の工程とカラムは変わらない (移行は要らない)
-    - 設計から実装への引き渡し (`features/design-implementation.md`) で、実装の会話が設計の会話の worktree を引き継ぐようにする。マージの承認の行の `worktree_id` はその worktree である
+    - 設計から実装への引き渡しは、同じ会話と作業場所で続く (`features/design-implementation.md`)。マージの承認の行の `worktree_id` はその会話の worktree である
     - `features/runtime.md` の `origin` に `merge_conflict`・`child_merged`・`pr_merge` を足す。どれも開発者の発言に数えず、確認・承認の根拠・題名の最初の指示に含めない
     - `merge_conflict` の発言の文言を比べる結合テスト (`src/runner/modules/conversation/adapter/merge-approval.integration.test.ts`) の期待値を新しい文言に合わせる
     - 元の会話への知らせは、`conversation_creations` の `target_id` から元の会話を引く。元の会話が削除されたら、`conversation_creations` の行が外部キーで消えるので知らせない
@@ -669,7 +669,7 @@ PR #<番号> が既定ブランチ <名前> とコンフリクトしています
 | （US-093）マージ承認の会話で開発者がマージすると、会話のブランチが手元の既定ブランチへ squash merge され、issue が閉じられ、会話の工程が完了になる | 結合 |
 | （US-093）マージ承認の会話でマージが済むと、その会話の worktree とアプリが作ったブランチがローカルとリモートから消え、会話は完了の工程のまま残る | 結合 |
 | （US-093）PR の CI がパスしてマージが済むと、その会話の worktree とアプリが作ったブランチがローカルとリモートから消え、会話は完了の工程のまま残る | 結合 |
-| （US-093）設計から実装へ引き継いだ worktree で実装のマージが済むと、設計完了の工程で開いている設計の会話があっても、worktree とブランチは消え、設計の会話の作業ディレクトリはプロジェクトのディレクトリに移る | 結合 |
+| （US-093）旧いデータで設計完了の会話が同じ worktree を使っていても、実装の会話のマージが済むと、worktree とブランチは消え、設計の会話の作業ディレクトリはプロジェクトのディレクトリに移る | 結合 |
 | （US-093）マージが済んだあと、片付ける前に開発者が会話に入力を送ると、worktree とブランチは消えない | 結合 |
 | （US-093）マージが済んで片付ける前に画面のサーバーが止まったときは、起動したあとに worktree とブランチが消える | 結合 |
 | （US-093）マージが済んだときの片付けが worktree の排他を持っているあいだに開発者が入力を送ると、送信は「worktree を削除しています。完了してから、もう一度操作してください」で断られ、そのあと送り直すと worktree を作り直して届く | 結合 |
@@ -757,7 +757,7 @@ PR #<番号> が既定ブランチ <名前> とコンフリクトしています
 - 結合 (依存とフック): `vp install` は偽物のコマンドで確かめ、既定ブランチの作業場所の `package.json` と `node_modules` の有無と `git diff` で流すかを決める。pre-push フックは一時ディレクトリのリポジトリの `.git/hooks/pre-push` に置いて確かめる
 - 進み具合の段階は、git と gh の偽物が返るまで待たせて、段階と issue の番号が変わることを確かめる
 - 単体は、マージの状態を持たせた会話とカード、マージの状態を返す偽の API で確かめる
-- 結合 (片付け): マージの記録と同じトランザクションで `cleanup_requested_at` が入ることと、知らせ `merge_completed` を受けた画面のサーバーが worktree とブランチを消すことを確かめる。設計完了の会話が同じ worktree を作業ディレクトリにしていても消えることを確かめる。会話に入力が届いたときと取り下げているときは消えないこと、画面のサーバーの起動時に依頼の列が残っていれば処理することも確かめる。片付けが worktree の排他を持っているあいだに送った入力が 409 で断られ、そのあと送り直すと worktree を作り直して届くことも確かめる。ブランチを残したときは、画面に新しいメッセージを出さずに画面のサーバーのログに理由が残ることを確かめる
+- 結合 (片付け): マージの記録と同じトランザクションで `cleanup_requested_at` が入ることと、知らせ `merge_completed` を受けた画面のサーバーが worktree とブランチを消すことを確かめる。旧いデータで設計完了の会話が同じ worktree を作業ディレクトリにしていても消えることを確かめる。会話に入力が届いたときと取り下げているときは消えないこと、画面のサーバーの起動時に依頼の列が残っていれば処理することも確かめる。片付けが worktree の排他を持っているあいだに送った入力が 409 で断られ、そのあと送り直すと worktree を作り直して届くことも確かめる。ブランチを残したときは、画面に新しいメッセージを出さずに画面のサーバーのログに理由が残ることを確かめる
 
 E2E 対象動線: （US-093）PC のマージ承認の会話の画面で「マージ」ボタンを押すと、確認なしで会話がマージされる
 

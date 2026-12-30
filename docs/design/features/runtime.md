@@ -35,7 +35,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | --- | --- | --- |
 | 主の応答とコンテキストの入力数 | シーケンス | 状態機械: 番の区切りは実行側が持つ。ここで決めるのは発言と使用量を対応させる順である |
 | 会話の工程の列の書き手 (ランナーと画面のサーバー) | 不変条件 | 状態機械: 列の値の移り方は `features/conversation-stage.md`「AI が知らせる工程」が持つ。本書が守るのは、2 つのプロセスが書いても後の知らせを上書きしない約束だけである |
-| 設計の完了と実装用の会話の初回指示、予約 | 契約 | 状態機械: 初回の配達も会話の実行状態に従う。作成の順と失敗は `features/design-implementation.md` が持つ |
+| 設計の完了と実装の指示の預け入れ・配達 | 契約 | 状態機械: 預け入れと配達は会話の実行状態に従う。預け入れの順と失敗は `features/design-implementation.md` が持つ |
 | 新しい会話の作成の依頼と最初の指示、予約 | 契約 | 状態機械: 初回の配達も会話の実行状態に従う。作成の順と失敗は `features/conversation-creation.md` が持つ |
 | 知らせ `conversation_parts` の `stage`・`pull_requests` と配信の `stage` | 契約 | シーケンス: 送る順は既存の `conversation_parts` と同じで、足すのは `parts` の値だけである |
 | 知らせから `inbox` の `changed` と通知の再計算をするかの判定 | デシジョンテーブル | 状態機械: 出すかと再計算するかは、知らせの種類・記録の種類・`parts`・前に受けた `run_state` で決まる。覚えるのは会話ごとの最後の `run_state` だけである |
@@ -151,7 +151,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` のキー `timeline_entries_copied` | ランナー | 起動時の計画の写しが済んだ印 (`features/work-monitor.md`「計画の持ち方」) |
 | `settings` のキー `stats_aggregated_at` | ランナー | 統計を最後に集計した時刻 (`features/stats.md`「統計の集計」) |
 | `timeline_imports` | アプリ外の移行作業を行う AI | 旧版のタイムラインの操作・報告・相談を一度だけ書く (`features/work-monitor.md`「旧版からの更新と会話の分岐」) |
-| `queued_instructions` の追加 (`stock_item_id`、`origin`、`delivery_context` を含む) と、届けたときの削除 | ランナー | 預けるか届けるかは、ランナーだけが知る AI の状態で決まる。`origin` は `child_merged` か `command_stopped` か `schedule` のときだけ入れ、配達のときの `user_message` の origin に使う。`schedule` のときは `delivery_context` に `schedule` (`task_id`、`title`、`occurrence_at`) を持つ (`features/merge-approval.md`「元の会話への知らせ」、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」、`features/scheduled-tasks.md`「配達と管理の操作の順」) |
+| `queued_instructions` の追加 (`stock_item_id`、`origin`、`delivery_context` を含む) と、届けたときの削除 | ランナー | 預けるか届けるかは、ランナーだけが知る AI の状態で決まる。`origin` は `child_merged` か `command_stopped` か `schedule` か `implementation` のときだけ入れ、配達のときの `user_message` の origin に使う。`schedule` のときは `delivery_context` に `schedule` (`task_id`、`title`、`occurrence_at`) を持つ (`features/merge-approval.md`「元の会話への知らせ」、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」、`features/scheduled-tasks.md`「配達と管理の操作の順」、`features/design-implementation.md`「実装の指示を預ける」) |
 | `queued_instructions` の編集と取り消し | 画面のサーバー | 開発者の操作。届けた行は残っていないので、409 になる |
 | `pending_answers` の保存 (回答の文と画像の識別子) | 画面のサーバー | 開発者の操作 |
 | `pending_answers` の削除、`questions` の `answered` | ランナー | 回答を送ったときと、会話の AI の設定変更を確定したときに書く。待ちの消えた選択式の質問は、回答以外の指示を届けて AI が次の応答を始めたときにも書く (BR-090、`features/conversation.md`) |
@@ -178,9 +178,9 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` の `inbox_notification_markers:` で始まるキー | 画面のサーバー | 待機中の通知の契機を再起動後も照合する (`features/inbox.md`「通知を出す条件」) |
 | `settings` のキー `inbox_notification_sequence` | 画面のサーバー | 表示通知の最後の発行番号 (`features/inbox.md`「通知の文面」) |
 | `settings` のほかのキー、`projects`、`workspaces` | 画面のサーバー | 開発者の操作 |
-| `worktrees` の行の作成 (`origin = user`) | 画面のサーバー、ランナー | 画面のサーバーは開発者が作った worktree と、一覧で外から見つけた worktree、会話を始めるときに予約した worktree を登録する。ランナーは再作成、CLI の会話の引き継ぎ、設計からの実装の開始、AI が作る新しい会話の開始、定期タスクの配達での新しい会話の開始で登録する |
+| `worktrees` の行の作成 (`origin = user`) | 画面のサーバー、ランナー | 画面のサーバーは開発者が作った worktree と、一覧で外から見つけた worktree、会話を始めるときに予約した worktree を登録する。ランナーは再作成、CLI の会話の引き継ぎ、AI が作る新しい会話の開始、定期タスクの配達での新しい会話の開始で登録する |
 | `worktree_preparations` | 画面のサーバー、ランナー | ランナーが会話の作成と同じ取引で行を足す。定期タスクの配達で取得に失敗したときは、ランナーが会話と同じ取引で状態 `ready`・注意の文の行を足す。画面のサーバーが状態・段階・失敗の理由・注意の文を書き、作り直しと起動時の付け替えを行う (`features/worktree-preparation.md`、`features/scheduled-tasks.md`「配達先」) |
-| `design_completions` | ランナー | 設計の完了、作成予約と実装先を記録する。設計の会話を削除したときは外部キーにより対応も消える |
+| `design_completions` | ランナー | 設計の完了と実装の指示の預け入れを承認ごとに記録する。設計の会話を削除したときは外部キーにより記録も消える |
 | `conversation_creations` | ランナー | AI が新しい会話を作る依頼の予約、作った会話と元の会話の対応を記録する。元の会話を削除したときは外部キーにより対応も消え、作った会話を削除しても記録は残る (`features/conversation-creation.md`) |
 | `scheduled_tasks`、`scheduled_task_deliveries`、`scheduled_task_involvements`、`scheduled_task_worktree_reservations` | ランナー | 定期タスクの管理の操作と配達と会話の削除による紐付けの解除を 1 つの列で行うのはランナーである。新しい会話を作る配達で使う worktree の予約も書く。画面のサーバーは読み取り、変更はランナーの口へ渡す (`features/scheduled-tasks.md`) |
 | `scheduled_tasks.edit_conversation_id` | ランナー | 定期タスクの編集の会話の作成と紐付け、会話を消したときの解除と起動時の修復を書くのはランナーである。画面のサーバーは読み取り、変更はランナーの口へ渡す (`features/scheduled-task-chat.md`) |
@@ -299,9 +299,9 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 
 | 会話の状態 | `interrupt` | 動き |
 | --- | --- | --- |
-| `idle` / `stopped` / `failed` / `usage_limited` | どちらでも | 残っている届く前の指示を書いた順に並べ、最後に新しい指示を付けて、すぐに 1 通で届ける。止まっていた会話はこの指示で再開する。`origin` が `child_merged` か `command_stopped` か `schedule` の行はこの 1 通に混ぜず、別の `user_message` として届ける |
+| `idle` / `stopped` / `failed` / `usage_limited` | どちらでも | 残っている届く前の指示を書いた順に並べ、最後に新しい指示を付けて、すぐに 1 通で届ける。止まっていた会話はこの指示で再開する。`origin` が `child_merged` か `command_stopped` か `schedule` か `implementation` の行はこの 1 通に混ぜず、別の `user_message` として届ける |
 | `working` / `waiting_answer` / `waiting_permission` | `false` | `queued_instructions` に預ける |
-| `working` / `waiting_answer` / `waiting_permission` | `true` | AI を止め、届く前の指示を書いた順に並べ、最後に新しい指示を付けて 1 通で届ける。`origin` が `child_merged` か `command_stopped` か `schedule` の行はこの 1 通に混ぜず、別の `user_message` として届ける |
+| `working` / `waiting_answer` / `waiting_permission` | `true` | AI を止め、届く前の指示を書いた順に並べ、最後に新しい指示を付けて 1 通で届ける。`origin` が `child_merged` か `command_stopped` か `schedule` か `implementation` の行はこの 1 通に混ぜず、別の `user_message` として届ける |
 
 1 通にまとめるときは、各指示の本文を空行 1 つで区切ってつなぐ。画像は、まとめた指示の画像を書いた順に並べる。ストックから送った指示も同じで、件の順に件の画像を並べる (`features/stock-thread.md`「画像の持ち方」)。
 
@@ -487,11 +487,11 @@ type SubagentEnded = {
 | `origin` | 出どころ |
 | --- | --- |
 | `developer` | 開発者が入力欄で書いて送った。会話には開発者の発言として出す |
-| `queued` | 届く前の指示を、番の終わりにまとめて届けた。`queued_instructions.origin` に `child_merged` か `command_stopped` か `schedule` があるときは、その値を origin にして記録する |
+| `queued` | 届く前の指示を、番の終わりにまとめて届けた。`queued_instructions.origin` に `child_merged` か `command_stopped` か `schedule` か `implementation` があるときは、その値を origin にして記録する |
 | `interrupt` | 割り込みで、届く前の指示と新しい指示をまとめて届けた |
 | `stock` | ストックの指示を送った (`features/stock-thread.md`) |
 | `resume` | アプリが再開の文を送った。必要なら初回の実装の依頼や、AI が作った会話の最初の指示も添える |
-| `implementation` | 設計の承認後、アプリが新しい会話に送る実装の依頼。開発者の発言には数えない (`features/design-implementation.md`) |
+| `implementation` | 設計の承認後、同じ会話に預けて番の終わりに届ける実装の依頼。開発者の発言には数えない (`features/design-implementation.md`) |
 | `delegation` | AI が新しい会話に送った最初の指示。開発者の発言には数えない (`features/conversation-creation.md`) |
 | `schedule` | 定期タスクが届けた指示。`payload` に `schedule` (`task_id`、`title`、`occurrence_at`) を持つ。会話には「定期タスク」の札で出す (`features/scheduled-tasks.md`) |
 | `flow` | 保存済みの記録を読むためだけに残す。ランナーはもう送らない。会話には「自動フローが指示を送りました」の区切りの行で出す (`features/conversation.md`「会話に並べる行」) |
@@ -787,7 +787,7 @@ SDK が始めた番で受け付けたあとの操作と出来事は、ランナ�
 
 ### 届く前の指示と番の終わり
 
-- 番が `success` で終わったとき、`queued_instructions` に行があれば、`position` の順に 1 通にまとめて届ける。`origin` が `child_merged` か `command_stopped` か `schedule` の行はまとめず、別の `user_message` として届ける (`features/merge-approval.md`「元の会話への知らせ」、`features/scheduled-tasks.md`「配達と管理の操作の順」)
+- 番が `success` で終わったとき、`queued_instructions` に行があれば、`position` の順に 1 通にまとめて届ける。`origin` が `child_merged` か `command_stopped` か `schedule` か `implementation` の行はまとめず、別の `user_message` として届ける (`features/merge-approval.md`「元の会話への知らせ」、`features/scheduled-tasks.md`「配達と管理の操作の順」、`features/design-implementation.md`「配達」)
 - 画像を準備したあと、配達を確定するトランザクションの中で、控えた指示の ID・本文・画像 ID・順序・受付情報・相談コメント・ストック参照を照合する。一致したときだけ実行を開き、指示の削除と `user_message` の追加、`stock_items.sent_seq` の更新を行う。変わっていれば確定せずにトランザクションを抜け、現在の作業場所と最新の指示・画像でやり直す (DESIGN.md「トランザクション境界」)
 - 番が `stopped` で終わったときは届けない (BR-088)。開発者が `queue/deliver` か、指示の送信で届ける
 - 発言の取り消しで中断した番の後も届けない。`stopped` と同じに扱う (本書「送った発言の取り消し」)
@@ -1745,7 +1745,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 
 ### 再開と利用枠の戻り
 
-- 設計から始まった実装の会話と AI が作った会話で最初の応答がない場合は、手動でも利用枠の回復時でも `features/design-implementation.md`「確定後の再開」に従う。通常の再開の操作は、`resumed` を書き、アプリが決めた文「中断したところから続けてください。」だけを `user_message` (`origin: "resume"`) として送る。最後の `stopped` が `background_tasks` を持つときは、本書「ランナーの再起動」の文を後ろに足す。利用枠の戻りの自動の再開でも同じである。届く前の指示は残し、再開した番が正常に終わってから届ける
+- 実装の指示と AI が作った会話の最初の指示で応答がない場合は、手動でも利用枠の回復時でも `features/design-implementation.md`「確定後の再開」に従う。通常の再開の操作は、`resumed` を書き、アプリが決めた文「中断したところから続けてください。」だけを `user_message` (`origin: "resume"`) として送る。最後の `stopped` が `background_tasks` を持つときは、本書「ランナーの再起動」の文を後ろに足す。利用枠の戻りの自動の再開でも同じである。届く前の指示は残し、再開した番が正常に終わってから届ける
 - `usage_limited` の会話は、`resets_at` の 1 分後にタイマーで再開する (`resumed` の `by: "usage_limit"`)。その時刻が過ぎていたら、起動の直後に再開する。終了した会話 (工程が `done`・`design_completed`・`withdrawn`) とそのスレッドでは、タイマーを張らず、自動では再開しない
 - `resets_at` が無いときは、15 分ごとに再開を試みる。再開して再び利用枠切れになったら、新しい `resets_at` でタイマーを張り直す
 - 開発者の再開を受け付けた番が応答に戻る前に利用枠切れになった場合も、その停止にタイマーを張る。期限に達したら、同じ停止の会話が開いていることを確かめてから再開する

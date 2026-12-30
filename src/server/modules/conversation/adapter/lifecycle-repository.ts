@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
   cliSessionImports,
@@ -9,7 +9,6 @@ import {
   conversationPrMerges,
   conversationStageEvents,
   conversations,
-  designCompletions,
   notifications,
   projects,
   settings,
@@ -362,21 +361,6 @@ export function createLifecycleRepository(
     relatedConversationIds(ids) {
       if (ids.length === 0) return [];
       const { db } = database();
-      const rows = db
-        .select({
-          sourceId: designCompletions.sourceId,
-          targetId: designCompletions.targetId,
-        })
-        .from(designCompletions)
-        .where(
-          or(inArray(designCompletions.sourceId, ids), inArray(designCompletions.targetId, ids)),
-        )
-        .all();
-      const candidates = new Set<string>();
-      for (const row of rows) {
-        if (row.targetId !== null && ids.includes(row.sourceId)) candidates.add(row.targetId);
-        if (row.targetId !== null && ids.includes(row.targetId)) candidates.add(row.sourceId);
-      }
       const createdRows = db
         .select({
           sourceId: conversationCreations.sourceId,
@@ -385,6 +369,7 @@ export function createLifecycleRepository(
         .from(conversationCreations)
         .where(inArray(conversationCreations.targetId, ids))
         .all();
+      const candidates = new Set<string>();
       for (const row of createdRows) {
         if (row.targetId !== null && ids.includes(row.targetId)) candidates.add(row.sourceId);
       }

@@ -149,4 +149,47 @@ describe("実装の最初の依頼", () => {
     const thread = fixture([implementation], "thread");
     expect(thread.store.initialImplementationRequest("c")).toBeNull();
   });
+
+  it("実装の指示が複数あれば最後に保存した実装の指示を返す", () => {
+    const f = fixture([
+      implementation,
+      { type: "assistant_text", payload: { text: "1 回目を進めます", parent_tool_use_id: null } },
+      {
+        type: "user_message",
+        payload: { text: "別の対象を実装してください。", images: [], origin: "implementation" },
+      },
+    ]);
+    expect(f.store.initialImplementationRequest("c")).toEqual({
+      seq: 3,
+      text: "別の対象を実装してください。",
+    });
+  });
+
+  it("実装の指示が無ければ、AI が作った会話の最初の指示を返す", () => {
+    const f = fixture([
+      {
+        type: "user_message",
+        payload: { text: "予約の取消期限を実装してください。", images: [], origin: "delegation" },
+      },
+    ]);
+    expect(f.store.initialImplementationRequest("c")).toEqual({
+      seq: 1,
+      text: "予約の取消期限を実装してください。",
+    });
+  });
+
+  it("取り消した実装の指示は数えず、応答が始まっていない最後の実装の指示を返す", () => {
+    const f = fixture([
+      implementation,
+      {
+        type: "user_message",
+        payload: { text: "取り消した実装の指示", images: [], origin: "implementation" },
+      },
+      { type: "retracted", payload: { seq: 2, client_id: "c1" } },
+    ]);
+    expect(f.store.initialImplementationRequest("c")).toEqual({
+      seq: 1,
+      text: "予約の取消期限を実装してください。",
+    });
+  });
 });

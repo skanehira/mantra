@@ -241,10 +241,6 @@ export function skillCommandName(
   return harness.hasSkill(skill) ? `${harness.name}:${skill}` : skill;
 }
 
-export function implementationTitle(subject: string): string {
-  return `実装 · ${subject}`;
-}
-
 function hashRequest(request: CompleteDesignRequest, includeSkill: boolean): string {
   const ordered =
     request.mode === "design_only"
@@ -301,16 +297,17 @@ export function buildImplementationRequest(input: {
   lines.push(`作業場所　${input.worktreePath}`);
   if (input.orchestrator) {
     lines.push(
-      "このプロジェクトのルートで、issue ごとに実装の会話を作って管理してください。実装は子の会話が worktree を作って行います。",
+      "この会話の作業場所のまま、issue ごとに create_conversation で実装の会話を作って管理してください。実装は子の会話が worktree を作って行います。",
+    );
+    lines.push(
+      "設計書が既定ブランチに無ければ、子の会話を作らず、設計書を既定ブランチへ反映するよう開発者に頼んで止まってください。",
     );
     lines.push(
       `指定された実装スキル「${input.skill}」が使えることを確かめ、対象「${input.subject}」と作業場所「${input.worktreePath}」を伝えてください。使えないときは作業を始めず、この会話で再指定を求めてください。再指定の返答があるまでプロジェクトのセットアップや変更を行わず、同じ会話で続けてください。`,
     );
     lines.push("対象外の issue の処理が必要になったら、作業を広げず理由を伝えてください。");
   } else {
-    lines.push(
-      "作成済みのこの worktree を使い、ここでプロジェクトのセットアップを行ってください。別の worktree を作らず、この worktree で実装してください。",
-    );
+    lines.push("この会話の作業場所で実装してください。別の worktree を作らないでください。");
     lines.push(
       `指定された実装スキル「${input.skill}」が使えることを確かめ、対象「${input.subject}」と作業場所「${input.worktreePath}」を伝えてください。使えないときは作業を始めず、この会話で再指定を求めてください。再指定の返答があるまでプロジェクトのセットアップや変更を行わず、同じ会話で続けてください。`,
     );
@@ -331,14 +328,14 @@ export function implementationInstructionsText(): string {
 1. 相談、レビューのみ、設計の取りやめなら、complete_design を呼ばないでください。
 2. 設計の依頼なら、最新の設計が未承認か、差し戻し中か、承認後に設計が変わっていれば、実装の予定も伝えて確定版の承認を待ってください。
 3. 設計が承認済みでも、必要な手順が未完了か失敗しているか判断待ちなら、残りを進めるか、先へ進めない理由を報告してください。
-4. 設計だけの依頼、または実装を取りやめた指定なら、承認と手順の完了を確かめて mode=design_only で complete_design を呼んでください。新しい会話は作られません。
+4. 設計だけの依頼、または実装を取りやめた指定なら、承認と手順の完了を確かめて mode=design_only で complete_design を呼んでください。会話は設計完了になり、実装の指示は預けられません。
 5. 実装に進む設計なら、実装スキルを確かめてください。設計は dev-spec か dev-feat-spec、実装は dev-impl か dev-feat-impl を使います。設計スキルを起動した記録がある会話では、記録の設計スキルで実装スキルが決まります。dev-feat-spec なら dev-feat-impl、dev-spec なら dev-impl です。記録が無い会話 (別のスキルから SKILL.md を読んで設計した場合など) では、skill に渡した実装スキルを使います。
-6. 実装に進む設計で、承認と手順の完了が揃ったら、mode=implement で complete_design を呼んでください。このとき必ず skill に実装スキル (dev-feat-impl か dev-impl) を渡し、設計スキルを起動した記録がある会話では記録に合うもの、無い会話では設計の AI が決めたものを渡します。skill_source は指定しません。
-設計だけの指定がなければ、承認後に別の会話と worktree で実装を始めると伝えてください。開発者の発言と回答を読み、承認された版と必要な手順を確かめてください。手順は依頼とプロジェクトの規則、設計に使ったスキルに従い、検査の成功、反映先のコミット、作成した issue の番号と内容などは実際の結果で確かめてください。反映に PR の merge が必要なら、PR を作っただけでは足りません。会話だけで設計が確定したときは、承認された要件と受け入れ条件を渡してください。設計書や issue は必須にしません。
-history_read で承認した発言の番号を確かめ、最後の報告の前に complete_design を呼び、結果を読んでから報告してください。自分の評価、質問の消去、無回答を承認とみなさないでください。「設計だけ」の指定は、設計を承認しても変わりません。実装中の計画作成や設計書の手直しは新しい設計依頼に数えず、設計側の AI が同じ会話で続けて実装することもありません。
+6. 実装に進む設計で、承認と手順の完了が揃ったら、mode=implement で complete_design を呼んでください。このとき必ず skill に実装スキル (dev-feat-impl か dev-impl) を渡し、設計スキルを起動した記録がある会話では記録に合うもの、無い会話では設計の AI が決めたものを渡します。skill_source は指定しません。実装の指示は同じ会話に預けられ、会話の工程が実装になります。実装は、完了を知らせた番が終わってから預けた指示で始まります。この番では実装を始めず、結果を報告して番を終えてください。
+設計だけの指定がなければ、承認後に同じ会話と作業場所で実装を始めると伝えてください。開発者の発言と回答を読み、承認された版と必要な手順を確かめてください。手順は依頼とプロジェクトの規則、設計に使ったスキルに従い、検査の成功、反映先のコミット、作成した issue の番号と内容などは実際の結果で確かめてください。反映に PR の merge が必要なら、PR を作っただけでは足りません。会話だけで設計が確定したときは、承認された要件と受け入れ条件を渡してください。設計書や issue は必須にしません。承認の範囲が複数の issue に分かれても、まとめて 1 つの指示に渡してください。
+history_read で承認した発言の番号を確かめ、最後の報告の前に complete_design を呼び、結果を読んでから報告してください。自分の評価、質問の消去、無回答を承認とみなさないでください。「設計だけ」の指定は、設計を承認しても変わりません。実装の番では完了を知らせないでください。実装中の計画作成や設計書の手直しは新しい設計依頼に数えません。同じ会話で別の設計を頼まれ、開発者が承認したときは、あらためて完了を知らせてください。
 実装スキルは開発者が指定するものではなく、設計スキルの起動記録と skill からランナーが決めます。設計スキルを起動した記録がある会話では記録に合う実装スキルを、無い会話では設計の AI が決めた実装スキルを skill に渡してください。skill は dev-feat-impl か dev-impl だけを受け付けます。skill_source は指定しません。
 complete_design の引数は次のとおりです。
-- mode: design_only は設計の完了のみ、implement は実装への引き渡しも行います。design_only のときは mode と approval_seq だけを指定します。
+- mode: design_only は設計の完了のみ、implement は同じ会話への実装の指示の預け入れと会話の工程を実装にすることです。design_only のときは mode と approval_seq だけを指定します。
 - approval_seq: history_read で確認した、開発者が設計を承認した発言の番号です。
 - skill: mode=implement のとき必須の実装スキルです。dev-feat-impl か dev-impl だけを指定します。mode=design_only のときは指定しません。
 - subject: 実装の対象を表す 1 行 (1〜40 文字、例: 予約の取消期限) です。題名の接頭辞やスキル名は入れません。
@@ -348,7 +345,7 @@ complete_design の引数は次のとおりです。
 - requirements: 設計書の対象の節、または参照先がないときの確定した要件と受け入れ条件です。
 - instructions: 開発者が明示した実装時の指示です。
 documents・issues・requirements のうち 1 つ以上を指定してください。空白だけの文、空の配列、重複した項目、未定義のキーは受け付けません。文字列はシェルやコマンドとして実行しません。依頼が 8,000 文字を超えるときは、要件や指示を設計書や issue にまとめ、参照先を指定してください。
-成功すると、isError が偽で結果の JSON を返します。設計だけなら result が design_only、実装に進むなら result が started か existing で、conversation_id、title、worktree、run_state を含みます。成功は依頼の受け付けを示し、実装や検証の完了を意味しません。失敗すると isError が真になり、失敗した箇所と直し方が返ります。`;
+成功すると、isError が偽で結果の JSON を返します。設計だけなら result が design_only、実装に進むなら result が started か existing で、conversation_id (呼び出した会話の ID) と run_state を含みます。成功は依頼の受け付けを示し、実装や検証の完了を意味しません。失敗すると isError が真になり、失敗した箇所と直し方が返ります。`;
 }
 
 export function implementationInstructions(conversation: Pick<Conversation, "kind">): string {

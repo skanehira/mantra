@@ -77,7 +77,12 @@ export function createMessageRepository({
         origin,
         ...item
       } = row;
-      if (origin === "child_merged" || origin === "command_stopped" || origin === "schedule")
+      if (
+        origin === "child_merged" ||
+        origin === "command_stopped" ||
+        origin === "schedule" ||
+        origin === "implementation"
+      )
         return null;
       return {
         ...item,
