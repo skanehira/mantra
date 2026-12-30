@@ -36,6 +36,7 @@ import {
   taskOperationOutcome,
   type TaskOperationOutcome,
 } from "../domain/task";
+import { editConversationTitle } from "../domain/edit-conversation";
 import {
   checkDeliveryTarget,
   conversationChangedReason,
@@ -74,6 +75,7 @@ export type CreateTaskInput = {
   agent?: Agent | null;
   apiProvider?: ApiProvider | null;
   model?: string | null;
+  editConversationId?: string;
   actorConversationId?: string;
 };
 
@@ -110,7 +112,10 @@ export type ScheduleServiceRepository = DeliveryRepository & {
   timerCandidate(): number | null;
   retryTargets(conversationId: string): StoredTask[];
   tasksTargetingConversations(conversationIds: string[]): StoredTask[];
+  tasksEditingConversations(conversationIds: string[]): StoredTask[];
   tasksWithMissingTargetConversation(): StoredTask[];
+  tasksWithMissingEditConversation(): StoredTask[];
+  editTasksForConversation(conversationId: string): StoredTask[];
   taskView(task: StoredTask): ScheduleTaskView;
   transaction<T>(operation: () => T): T;
 };
@@ -176,6 +181,23 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
 
   function sameTarget(task: StoredTask, target: ScheduleTargetInput): boolean {
     return target.kind === task.targetKind && target.projectId === task.targetProjectId;
+  }
+
+  function validateEditConversation(
+    conversationId: string,
+    projectId: string,
+  ): Result<void, ScheduleServiceError> {
+    const conversation = repo.conversation(conversationId);
+    if (!conversation) return err(fail(400, "invalid_input", "編集の会話が見つかりません。"));
+    if (conversation.kind !== "chat")
+      return err(fail(400, "invalid_input", "編集の会話は通常の会話にしてください。"));
+    if (conversation.projectId !== projectId)
+      return err(
+        fail(400, "invalid_input", "編集の会話はタスクのプロジェクトの会話にしてください。"),
+      );
+    if (conversation.ended)
+      return err(fail(400, "invalid_input", "終了した会話は編集の会話にできません。"));
+    return ok(undefined);
   }
 
   async function validateAgentGroup(input: {
@@ -358,6 +380,58 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
     });
   }
 
+  async function ensureEditConversation(
+    taskId: string,
+  ): Promise<Result<{ conversationId: string; created: boolean }, ScheduleServiceError>> {
+    return enqueue(async () => {
+      const task = repo.get(taskId);
+      if (!task) return err(fail(404, "not_found", scheduleMessages.notFound));
+      if (task.editConversationId !== null) {
+        const existing = repo.conversation(task.editConversationId);
+        if (existing) return ok({ conversationId: existing.id, created: false });
+      }
+      const project = repo.project(task.targetProjectId);
+      if (!project || project.removedAt !== null)
+        return err(
+          fail(409, "conflict", `${projectRemovedReason}。`, { reason: "target_unavailable" }),
+        );
+      const title = editConversationTitle(task.title);
+      let started: Awaited<ReturnType<typeof deps.runtime.start>>;
+      try {
+        started = await deps.runtime.start({
+          projectId: project.id,
+          kind: "chat",
+          cwd: project.path,
+          title,
+          worktreeId: null,
+          onCreated: (conversationId) => {
+            const current = repo.get(taskId);
+            if (!current) throw new Error("定期タスクが見つかりません。");
+            repo.update({ ...current, editConversationId: conversationId });
+          },
+        });
+      } catch (error) {
+        deps.log(`定期タスクの編集の会話を作れませんでした: ${taskId}`, error);
+        return err(fail(500, "internal", "編集の会話を作れませんでした。もう一度お試しください。"));
+      }
+      if (started.isErr()) {
+        if (started.error.code === "conflict")
+          return err(fail(409, "conflict", started.error.message));
+        deps.log(`定期タスクの編集の会話を作れませんでした: ${taskId}`, started.error);
+        return err(
+          fail(
+            500,
+            "internal",
+            started.error.message || "編集の会話を作れませんでした。もう一度お試しください。",
+          ),
+        );
+      }
+      notify();
+      scheduleTimer();
+      return ok({ conversationId: started.value.conversationId, created: true });
+    });
+  }
+
   async function createTask(
     input: CreateTaskInput,
   ): Promise<Result<StoredTask, ScheduleServiceError>> {
@@ -387,6 +461,14 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
         savedModel: null,
       });
       if (group.isErr()) return err(group.error);
+      const editConversationId = input.editConversationId ?? input.actorConversationId ?? null;
+      if (editConversationId !== null) {
+        const checked = validateEditConversation(
+          editConversationId,
+          target.value.targetProjectId ?? "",
+        );
+        if (checked.isErr()) return err(checked.error);
+      }
       const id = deps.id();
       const task: StoredTask = {
         id,
@@ -407,6 +489,7 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
         lastDeliveryConversationId: null,
         lastError: null,
         historyPruned: false,
+        editConversationId,
         createdAt: now,
         updatedAt: now,
       };
@@ -755,28 +838,44 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
     });
   }
 
-  function writeDetach(find: () => StoredTask[]): StoredTask[] {
+  function writeDetach(
+    findTargets: () => StoredTask[],
+    findEdits: () => StoredTask[] = () => [],
+  ): StoredTask[] {
     const now = clock.now();
     const changed: StoredTask[] = [];
+    let anyChanged = false;
     repo.transaction(() => {
-      for (const listed of find()) {
-        const task = repo.get(listed.id);
-        if (!task || task.targetKind !== "new_once" || task.targetConversationId === null) continue;
+      const targets = new Set(findTargets().map((task) => task.id));
+      const edits = new Set(findEdits().map((task) => task.id));
+      for (const id of new Set([...targets, ...edits])) {
+        const task = repo.get(id);
+        if (!task) continue;
+        const targetChanged =
+          targets.has(id) && task.targetKind === "new_once" && task.targetConversationId !== null;
+        const editChanged = edits.has(id) && task.editConversationId !== null;
+        if (!targetChanged && !editChanged) continue;
         const updated: StoredTask = {
           ...task,
-          targetConversationId: null,
-          lastError:
-            task.lastError !== null && conversationErrorReasons.has(task.lastError)
-              ? null
-              : task.lastError,
-          revision: task.revision + 1,
-          updatedAt: now,
+          ...(targetChanged
+            ? {
+                targetConversationId: null,
+                lastError:
+                  task.lastError !== null && conversationErrorReasons.has(task.lastError)
+                    ? null
+                    : task.lastError,
+                revision: task.revision + 1,
+                updatedAt: now,
+              }
+            : {}),
+          ...(editChanged ? { editConversationId: null } : {}),
         };
         repo.update(updated);
-        changed.push(updated);
+        anyChanged = true;
+        if (targetChanged) changed.push(updated);
       }
     });
-    if (changed.length > 0) notify();
+    if (anyChanged) notify();
     return changed;
   }
 
@@ -796,7 +895,10 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
 
   async function detachConversations(conversationIds: string[]): Promise<void> {
     await enqueue(async () => {
-      const changed = writeDetach(() => repo.tasksTargetingConversations(conversationIds));
+      const changed = writeDetach(
+        () => repo.tasksTargetingConversations(conversationIds),
+        () => repo.tasksEditingConversations(conversationIds),
+      );
       await retryDetached(changed);
       scheduleTimer();
     });
@@ -832,6 +934,7 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
     repo,
     timeZone,
     createTask,
+    ensureEditConversation,
     editTask,
     runNow,
     removeTask,
@@ -845,7 +948,10 @@ export function createScheduleService(deps: ScheduleServiceDependencies) {
       stopped = false;
       await enqueue(async () => {
         try {
-          writeDetach(() => repo.tasksWithMissingTargetConversation());
+          writeDetach(
+            () => repo.tasksWithMissingTargetConversation(),
+            () => repo.tasksWithMissingEditConversation(),
+          );
           await processDue();
         } catch (error) {
           deps.log("定期タスクの起動時の処理に失敗しました。", error);

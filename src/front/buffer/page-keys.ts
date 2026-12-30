@@ -132,7 +132,10 @@ export function usePageKeys(options: PageKeysOptions): { rootProps: PageKeysRoot
         posKey: view,
         url: controller.splitUrl(splitId) ?? url ?? `/${view}`,
         opening: controller.splitOpening(splitId),
-        contains: (target) => target instanceof Node && element.contains(target),
+        contains: (target) =>
+          target instanceof Node &&
+          element.contains(target) &&
+          !(target instanceof Element && target.closest("[data-schedule-conversation]") !== null),
         focus: () => {
           if (!element.contains(document.activeElement)) element.focus();
         },
@@ -155,13 +158,26 @@ export function usePageKeys(options: PageKeysOptions): { rootProps: PageKeysRoot
   const onPointerDownCapture = useCallback(() => {
     discardWaiting(controller);
   }, [controller]);
-  const onFocus = useCallback(() => {
-    const snapshot = controller.snapshot();
-    const id = splitId ?? snapshot.splitId;
-    if (snapshot.splitId !== id || snapshot.active !== "main") controller.focusWindow(id, "main");
-  }, [controller, splitId]);
+  const onFocus = useCallback(
+    (event?: { target: EventTarget | null }) => {
+      const target = event?.target ?? null;
+      if (target instanceof Element && target.closest("[data-schedule-conversation]") !== null)
+        return;
+      if (controller.scheduleConversationFocused()) controller.leaveScheduleConversation();
+      const snapshot = controller.snapshot();
+      const id = splitId ?? snapshot.splitId;
+      if (snapshot.splitId !== id || snapshot.active !== "main") controller.focusWindow(id, "main");
+    },
+    [controller, splitId],
+  );
   const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if (
+      controller.scheduleConversationFocused() ||
+      (event.target instanceof Element &&
+        event.target.closest("[data-schedule-conversation]") !== null)
+    )
+      return;
     const current = config.current;
     const active = current.controller;
     if (active.snapshot().resize !== null) {

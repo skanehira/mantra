@@ -1296,6 +1296,12 @@ describe("会話のステータスを手動で変える API と一覧", () => {
       lastDeliveryConversationId: "work",
       nextRunAt: 6000,
     });
+    seed("t-work-edited", {
+      targetKind: "new",
+      targetConversationId: null,
+      editConversationId: "work",
+      nextRunAt: 7000,
+    });
     seed("t-closed", { targetConversationId: "closed", nextRunAt: 100 });
     seed("t-thread", { targetConversationId: "thread", nextRunAt: 100 });
 
@@ -1337,7 +1343,7 @@ describe("会話のステータスを手動で変える API と一覧", () => {
         sign: "working",
         unread: false,
         scheduleTasks: workTasks,
-        scheduleTaskCount: 3,
+        scheduleTaskCount: 4,
       },
     ]);
   });

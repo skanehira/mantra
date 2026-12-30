@@ -90,7 +90,7 @@ export function registerScheduleTools(
     {
       name: "schedule_create",
       description:
-        "定期タスクを作ります。開発者が頼んだときだけ作ってください。時刻になると、決めた指示を配達先の会話に届けます。時刻は Mac のタイムゾーンで解釈し、1 回 (once: at はずれ付きの RFC 3339)・N 分/時間ごと (every)・毎日 (daily)・毎週 (weekly)・毎月 (monthly)・cron (5 項目) で指定できます。配達先は、最初の実行で作って使い回す会話 (new_once) と実行のたびに新しい会話を作る (new) の 2 種で、どちらも呼び出した会話のプロジェクトに会話を作ります。既存の会話やこの会話を配達先にはできません。エージェントと API プロバイダーとモデルは agent (claude か codex) と api_provider (claude なら default・ollama-cloud・fireworks、codex なら null) と model (空は接続先の既定) を 3 つとも指定するか、3 つとも省略するか null にしてプロジェクトの設定に従わせます。会話 ID やプロジェクトの ID は引数で指定しません。",
+        "定期タスクを作ります。開発者が頼んだときだけ作ってください。時刻になると、決めた指示を配達先の会話に届けます。時刻は Mac のタイムゾーンで解釈し、1 回 (once: at はずれ付きの RFC 3339)・N 分/時間ごと (every)・毎日 (daily)・毎週 (weekly)・毎月 (monthly)・cron (5 項目) で指定できます。配達先は、最初の実行で作って使い回す会話 (new_once) と実行のたびに新しい会話を作る (new) の 2 種で、どちらも呼び出した会話のプロジェクトに会話を作ります。既存の会話やこの会話を配達先にはできません。エージェントと API プロバイダーとモデルは agent (claude か codex) と api_provider (claude なら default・ollama-cloud・fireworks、codex なら null) と model (空は接続先の既定) を 3 つとも指定するか、3 つとも省略するか null にしてプロジェクトの設定に従わせます。会話 ID やプロジェクトの ID は引数で指定しません。作ったタスクの編集の会話は、呼び出したこの会話になります。",
       input: createShape,
       alwaysLoad: true,
       autoAllow: true,

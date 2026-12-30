@@ -1259,6 +1259,93 @@
           "end": "success"
         }
       ]
+    },
+    {
+      "match": "指示をもっと短くして、毎朝 8 時にして",
+      "steps": [
+        {
+          "tool": "mcp__mantra__schedule_view",
+          "input": {
+            "id": "e2e-schedule-edit"
+          },
+          "result": ""
+        },
+        {
+          "tool": "mcp__mantra__schedule_edit",
+          "input": {
+            "id": "e2e-schedule-edit",
+            "action": "update",
+            "prompt": "短い指示",
+            "timing": {
+              "kind": "daily",
+              "time": "08:00"
+            },
+            "expected_revision": 1
+          },
+          "result": ""
+        },
+        {
+          "text": "指示を短くして、毎朝 8 時にしました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
+    },
+    {
+      "match": "題名も変えて",
+      "steps": [
+        {
+          "tool": "mcp__mantra__schedule_view",
+          "input": {
+            "id": "e2e-schedule-edit"
+          },
+          "result": ""
+        },
+        {
+          "tool": "mcp__mantra__schedule_edit",
+          "input": {
+            "id": "e2e-schedule-edit",
+            "action": "update",
+            "title": "AI が変えた題名",
+            "expected_revision": 2
+          },
+          "result": ""
+        },
+        {
+          "text": "題名も変えました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
+    },
+    {
+      "match": "平日の朝 9 時に CI を確かめるタスクを作って",
+      "steps": [
+        {
+          "tool": "mcp__mantra__schedule_create",
+          "input": {
+            "title": "平日の CI",
+            "prompt": "CI を確かめてください。",
+            "timing": {
+              "kind": "weekly",
+              "weekdays": [1, 2, 3, 4, 5],
+              "time": "09:00"
+            },
+            "target": {
+              "kind": "new_once"
+            }
+          },
+          "result": ""
+        },
+        {
+          "text": "作りました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     }
   ],
   "commands": [

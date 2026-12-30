@@ -580,7 +580,7 @@ DESIGN.md「API 一覧」のうち、本機能の 6 本を持つ。エラーの�
 - 本文は、`conversation_events` のうち次の記録から探す。`user_message` は `text` を探し、`answer_text`・`resume`・`flow`・`finish_proposal`・`question_rewrite` の由来を除く。`assistant_text` は `parent_tool_use_id` が null のものの `text` を探す。`question` は `questions[].question` と `questions[].options[].label` を探す。`answer` は `answers` の各値の `text` と `choices` を探す。同じ会話の `retracted` が指す `seq` の発言は除く
 - ツールの実行と結果、差分、サブエージェントの発言は本文に含めない
 - 同じ会話に語が何度出ても結果は 1 件と数える
-- `scheduleTaskCount` は、その会話に結び付いた有効な定期タスクの件数である。終了した会話とスレッドでは 0 にする (`features/scheduled-tasks.md`「会話の見出しの時計と印」)
+- `scheduleTaskCount` は、その会話に結び付いた有効な定期タスクの件数である。結び付いたタスクは、`target_conversation_id`・`last_delivery_conversation_id`・`scheduled_task_involvements`・`edit_conversation_id` のどれかがその会話を指すタスクである。終了した会話とスレッドでは 0 にする (`features/scheduled-tasks.md`「会話の見出しの時計と印」)
 - 400 `invalid_input`: 語が空か、200 文字を超える
 
 ## 実装の配置
@@ -663,7 +663,7 @@ PC の `/search?q=` の URL と `src/front/lib/lifecycle/workspace.tsx` の検�
 スマホの検索 (`src/front/phone/screens/ListScreens.tsx`) は同じ検索 API を使うので本文・質問・回答の一致も並ぶ。
 空の案内文を「会話の題名や本文から探します」に変え、`features/phone.md` の検索の行と空の表示の文も合わせる。
 会話を検索の候補に時計の印を足す。`src/shared/lifecycle.ts` と `src/front/lib/lifecycle/api.ts` の検索の結果に `scheduleTaskCount` を足す。
-`src/server/modules/conversation/adapter/lifecycle-repository.ts` の検索の問い合わせに、有効なタスクのうち `target_conversation_id`・`last_delivery_conversation_id`・`scheduled_task_involvements` のどれかがその会話を指す件数を数える副問い合わせを足す (終了した会話とスレッドは 0)。
+`src/server/modules/conversation/adapter/lifecycle-repository.ts` の検索の問い合わせに、有効なタスクのうち `target_conversation_id`・`last_delivery_conversation_id`・`scheduled_task_involvements`・`edit_conversation_id` のどれかがその会話を指す件数を数える副問い合わせを足す (終了した会話とスレッドは 0)。
 `src/front/components/conversation/ConversationSearch.tsx` の候補の題名の前に `NfIcon` の `clock` (13px、muted、読み上げ名「定期タスク <件数> 件」) を、結び付いた有効な定期タスクがある終了していない会話だけに出す。
 `src/server/modules/conversation/adapter/lifecycle-http.test.ts` の検索の応答の完全一致に `scheduleTaskCount` を足し、`src/front/components/conversation/ConversationSearch.test.tsx` に時計の印のテストを足す。
 `features/phone.md` の検索の結果の行にも同じ時計の印を足し、`src/front/phone/screens/ListScreens.tsx` と `src/front/phone/parts.tsx` の `LinkRow` に印の口を足す。

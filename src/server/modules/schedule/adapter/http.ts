@@ -7,6 +7,7 @@ import {
   patchScheduleTaskBodySchema,
   runScheduleTaskBodySchema,
   scheduleDeliveriesQuerySchema,
+  scheduleEditConversationBodySchema,
 } from "../../../../shared/schedule/api";
 import type { ScheduleReadRepository } from "./repository";
 
@@ -49,6 +50,12 @@ export function createScheduleRoutes(deps: ScheduleServerDependencies) {
       return c.json({ error: { code: "not_found", message: "定期タスクが見つかりません。" } }, 404);
     return c.json(result);
   });
+  app.get("/schedule/conversations/:conversationId/task", (c) => {
+    const task = deps.repository.getTaskByEditConversation(c.req.param("conversationId"));
+    if (!task)
+      return c.json({ error: { code: "not_found", message: "定期タスクが見つかりません。" } }, 404);
+    return c.json({ task });
+  });
   app.post("/schedule/tasks", async (c) => {
     const parsed = createScheduleTaskBodySchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success)
@@ -84,6 +91,17 @@ export function createScheduleRoutes(deps: ScheduleServerDependencies) {
       "POST",
       `/schedule/tasks/${encodeURIComponent(c.req.param("id"))}/edit`,
       parsed.data,
+    );
+  });
+  app.post("/schedule/tasks/:id/edit-conversation", async (c) => {
+    const parsed = scheduleEditConversationBodySchema.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success) return c.json(invalid("入力を確認してください。"), 400);
+    return forward(
+      "POST",
+      `/schedule/tasks/${encodeURIComponent(c.req.param("id"))}/edit-conversation`,
+      {},
     );
   });
   app.post("/schedule/tasks/:id/run", async (c) => {

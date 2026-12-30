@@ -674,7 +674,7 @@ export class ConversationSession {
         prompt?.draftBinding?.kind === "queue" &&
         this.controller.right.current === null;
       const ownsFocusedPrompt =
-        this.mainSplitId === undefined || this.mainSplitId === this.controller.splitWindows.focused;
+        this.mainSplitId === undefined || this.controller.isActiveHost(this.mainSplitId);
       if (
         !keptQueueEdit &&
         ownsFocusedPrompt &&
@@ -972,8 +972,7 @@ export class ConversationSession {
       this.controller.splitPromptsFor(splitId)
     )
       return;
-    const active =
-      splitId === this.controller.splitWindows.focused ? this.controller.snapshot().active : "main";
+    const active = this.controller.hostActive(splitId);
     const origin = active === "tree" || active === "side" ? active : "main";
     const spec = this.openablePrompt();
     if (spec) this.controller.openPrompt(spec, origin, splitId);
@@ -1376,7 +1375,7 @@ export class ConversationSession {
         const initialText = current?.text ?? "";
         const imageAllowed = question.payload.source === "ask_developer";
         const images = imageAllowed ? [...(current?.images ?? [])] : [];
-        const splitId = this.controller.splitWindows.focused;
+        const splitId = this.promptSplitId();
         const answerState: AnswerPromptState = {
           questionSeq: question.seq,
           index,
@@ -2541,12 +2540,8 @@ export class ConversationSession {
   }
   private splitPrompt(): { prompt: PromptSpec; promptId: number; splitId: string } | undefined {
     const splitId = this.promptSplitId();
-    if (splitId === this.controller.splitWindows.focused) {
-      const { prompt, promptId } = this.controller.snapshot();
-      return prompt ? { prompt, promptId, splitId } : undefined;
-    }
-    const prompt = this.controller.splitWindows.state(splitId)?.prompt;
-    return prompt ? { prompt: prompt.spec, promptId: prompt.promptId, splitId } : undefined;
+    const state = this.controller.promptStateFor(splitId);
+    return state ? { prompt: state.prompt, promptId: state.promptId, splitId } : undefined;
   }
 
   private syncDraftPrompt({

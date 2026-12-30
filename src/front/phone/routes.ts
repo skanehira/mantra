@@ -6,7 +6,14 @@ export type PhoneScreen =
   | { kind: "projects" }
   | { kind: "search"; query: string }
   | { kind: "project"; id: string }
-  | { kind: "conversation"; id: string; thread: string | null; tail: boolean; seq: number | null }
+  | {
+      kind: "conversation";
+      id: string;
+      thread: string | null;
+      tail: boolean;
+      seq: number | null;
+      scheduleNew: boolean;
+    }
   | { kind: "files"; scope: FileScope; query: string }
   | { kind: "file"; scope: FileScope; path: string; line: number | null }
   | { kind: "improvements" }
@@ -70,6 +77,7 @@ export function phoneScreen(url: string): PhoneScreen {
       thread: route.thread ?? null,
       tail,
       seq,
+      scheduleNew: params.get("schedule_new") === "1",
     };
   if ((route.kind === "project" || route.kind === "conversation") && route.id) {
     const scope: FileScope = {

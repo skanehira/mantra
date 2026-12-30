@@ -455,6 +455,7 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
     lastDeliveredAt: null,
     lastError: null,
     historyPruned: false,
+    editConversationId: null,
     createdAt: 100,
     updatedAt: 100,
     lastDelivery: null,
@@ -484,6 +485,7 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
     lastDeliveredAt: null,
     lastError: null,
     historyPruned: false,
+    editConversationId: null,
     createdAt: 100,
     updatedAt: 100,
     lastDelivery: null,
@@ -513,6 +515,7 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
     lastDeliveredAt: null,
     lastError: null,
     historyPruned: false,
+    editConversationId: null,
     createdAt: 100,
     updatedAt: 100,
     lastDelivery: null,
@@ -542,6 +545,7 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
     lastDeliveredAt: 5000,
     lastError: null,
     historyPruned: false,
+    editConversationId: null,
     createdAt: 100,
     updatedAt: 100,
     lastDelivery: {
@@ -577,6 +581,7 @@ it("詳細は閉じた会話・解除したプロジェクト・まだ会話を�
     lastDeliveredAt: null,
     lastError: null,
     historyPruned: false,
+    editConversationId: null,
     createdAt: 100,
     updatedAt: 100,
     lastDelivery: null,
@@ -667,4 +672,78 @@ it("会話の詳細と一覧・ツリーの応答に結び付いた有効な定�
     .find((row) => row.id === "c1");
   expect(openRow?.scheduleTasks?.map((task) => task.id)).toEqual(["t-involved", "t-early"]);
   expect(openRow?.scheduleTaskCount).toBe(3);
+});
+
+it("（US-103）タスクの形に editConversationId を足し、残っていない会話を指す紐付けは null にする", async () => {
+  seedTask({ id: "linked", editConversationId: "c1" });
+  seedTask({ id: "missing", editConversationId: "gone" });
+  const linked = await request("/schedule/tasks/linked");
+  expect(linked.body.task.editConversationId).toBe("c1");
+  const missing = await request("/schedule/tasks/missing");
+  expect(missing.body.task.editConversationId).toBeNull();
+});
+
+it("（US-103）編集の会話を用意する口は空のオブジェクトだけを受け付けてランナーへ渡し、会話からタスクを引く口は最も新しく作られたタスクを返す", async () => {
+  forward.mockResolvedValueOnce(Response.json({ conversationId: "c1", created: true }));
+  const prepared = await request("/schedule/tasks/t1/edit-conversation", json("POST", {}));
+  expect(prepared.status).toBe(200);
+  expect(prepared.body).toEqual({ conversationId: "c1", created: true });
+  expect(forward).toHaveBeenLastCalledWith("POST", "/schedule/tasks/t1/edit-conversation", {});
+  forward.mockClear();
+  const invalid = await request(
+    "/schedule/tasks/t1/edit-conversation",
+    json("POST", { conversationId: "c1" }),
+  );
+  expect(invalid.status).toBe(400);
+  expect(invalid.body.error.code).toBe("invalid_input");
+  expect(forward).not.toHaveBeenCalled();
+
+  seedTask({ id: "older", editConversationId: "c1", createdAt: 100 });
+  seedTask({ id: "newer", editConversationId: "c1", createdAt: 200 });
+  const found = await request("/schedule/conversations/c1/task");
+  expect(found.status).toBe(200);
+  expect(found.body.task.id).toBe("newer");
+  const none = await request("/schedule/conversations/c2/task");
+  expect(none.status).toBe(404);
+  expect(none.body.error.code).toBe("not_found");
+
+  forward.mockResolvedValueOnce(Response.json({ task: { id: "t1" } }, { status: 201 }));
+  await request(
+    "/schedule/tasks",
+    json("POST", {
+      title: "確認",
+      prompt: "状態を見て",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new_once", projectId: "p" },
+      edit_conversation_id: "c1",
+    }),
+  );
+  expect(forward).toHaveBeenLastCalledWith(
+    "POST",
+    "/schedule/tasks",
+    expect.objectContaining({ edit_conversation_id: "c1" }),
+  );
+});
+
+it("（US-103）会話の詳細と一覧とツリーに、編集の会話になっているタスクを結び付いたタスクとして数える", async () => {
+  seedTask({
+    id: "t-edit",
+    title: "編集の会話のタスク",
+    targetKind: "new",
+    targetConversationId: null,
+    editConversationId: "c1",
+    nextRunAt: 2000,
+  });
+  const detail = (await request("/conversations/c1")).body;
+  expect(detail.scheduleTasks.map((task: { id: string }) => task.id)).toEqual(["t-edit"]);
+  const board = inboxResponseSchema.parse((await request("/inbox")).body);
+  const openCard = board.columns.flatMap((column) => column.cards).find((card) => card.id === "c1");
+  expect(openCard?.scheduleTasks?.map((task) => task.id)).toEqual(["t-edit"]);
+  expect(openCard?.scheduleTaskCount).toBe(1);
+  const tree = projectsResponseSchema.parse((await request("/projects")).body);
+  const openRow = tree.projects
+    .flatMap((project) => project.conversations)
+    .find((row) => row.id === "c1");
+  expect(openRow?.scheduleTasks?.map((task) => task.id)).toEqual(["t-edit"]);
+  expect(openRow?.scheduleTaskCount).toBe(1);
 });

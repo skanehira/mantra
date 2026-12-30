@@ -50,6 +50,19 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 input, textarea, select { color:var(--ink); }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
 .phone-thread-band { padding-left: 16px; padding-right: 16px; gap: 8px; }
+.sched-conv-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.sched-conv-form { min-width: 0; }
+.sched-conv-pane { display: none; min-width: 0; }
+.sched-conv-open { display: inline-flex; }
+.sched-pair-grid { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.sched-agent-grid { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+@container (width >= 28rem) { .sched-pair-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (width >= 40rem) { .sched-agent-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (width >= 56rem) {
+  .sched-conv-grid { grid-template-columns: minmax(0, 1fr) 32rem; }
+  .sched-conv-pane { display: block; }
+  .sched-conv-open { display: none; }
+}
 @media (max-width: 360px) { .phone-thread-band { padding-left: 10px; padding-right: 10px; gap: 4px; } }
 .phone-nav-split-left, .phone-nav-split-right { flex: 1 1 0; min-width: 0; }
 .phone-nav-split-left { padding-left: 16px; padding-right: 8px; }
@@ -7850,7 +7863,7 @@ function Phone() {
             <button type="button" role="tab" aria-selected={tab === "ルール"} onClick={() => go({ p: "schedule-task", id: t.id })} className={`min-h-[44px] flex-1 border-b-2 text-[15px] ${tab === "ルール" ? "border-accent font-bold text-accent" : "border-transparent text-muted"}`}>ルール</button>
             <button type="button" role="tab" aria-selected={tab === "記録"} onClick={() => go({ p: "schedule-task", id: t.id, tab: "records" })} className={`min-h-[44px] flex-1 border-b-2 text-[15px] ${tab === "記録" ? "border-accent font-bold text-accent" : "border-transparent text-muted"}`}>記録</button>
           </div>
-          <div className="flex-1 overflow-auto px-4 py-3 text-[15px] leading-6">
+          <div ref={(el) => { if (el && s.chat) { requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; }); setTimeout(() => { el.scrollTop = el.scrollHeight; }, 300); } }} className="flex-1 overflow-auto px-4 py-3 text-[15px] leading-6">
             {tab === "記録" ? <>
               <p className="text-[12px] text-muted">新しい順に 20 件ずつ読み込みます。</p>
               {SCHEDULE_RECORDS.map((r, i) => <div key={i} className="mt-3 rounded-lg border border-line bg-surface p-3">
@@ -7864,7 +7877,7 @@ function Phone() {
               {t.error || s.unavailable ? <p role="alert" className="mb-3 rounded-lg border border-wait bg-ground px-3 py-2 text-[13px] text-wait">配達できません: {t.error || "配達先の会話が終了しています。続きを送って応答に戻すと配達できます。"}</p> : null}
               <div className="flex flex-col gap-3">
                 <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">定期タスクの名前</span><input readOnly data-1p-ignore="" value={t.title} className={fld} /></label>
-                <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">指示</span><textarea readOnly data-1p-ignore="" rows={3} value={t.prompt} className={fld} /></label>
+                <SchedPromptField value={s.conv === "none" ? t.prompt : SCHEDULE_CHAT_PROMPT} phone />
                 <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">配達先</span><PhoneSelect defaultValue={t.targetKind}><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></PhoneSelect></label>
                 <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">プロジェクト</span><PhoneSelect defaultValue={t.project}>{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</PhoneSelect></label>
                 <span className="-mt-1 block text-[12px] text-muted">配達先: {t.targetKind === "最初の実行で会話を作り、使い回す" && (s.noConversation || !t.conversation) ? "まだ会話を作っていません" : t.target}</span>
@@ -7891,6 +7904,8 @@ function Phone() {
                 <button type="button" aria-disabled={actionsLocked} className={`ml-auto h-11 rounded-lg border px-4 text-[15px] ${actionsLocked ? disabledAction : "border-wait bg-surface text-wait"}`}>削除する</button>
               </div>
               {actionReason ? <p className="mt-2 text-[12px] text-muted">{actionReason}</p> : null}
+              <button type="button" className="mt-4 h-11 w-full rounded-lg border border-line bg-surface text-[15px]">AI と編集する</button>
+              <p className="mt-1 text-[12px] text-muted">話して頼むと、AI がタスクを変えて保存します。少しの直しは上の欄で直接できます。</p>
             </>}
           </div>
           <StatusRow />
@@ -7898,10 +7913,10 @@ function Phone() {
       })()}
       {s.p === "schedule-new" && (<>
         <Bar title="新しい定期タスク" sub="プロジェクトに会話を作って指示を届けます" />
-        <div className="flex-1 overflow-auto px-4 py-3 text-[15px] leading-6">
+        <div ref={(el) => { if (el && s.chat) { requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; }); setTimeout(() => { el.scrollTop = el.scrollHeight; }, 300); } }} className="flex-1 overflow-auto px-4 py-3 text-[15px] leading-6">
           <div className="flex flex-col gap-3">
             <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">定期タスクの名前</span><input readOnly data-1p-ignore="" placeholder="例: デプロイの確認" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px]" /></label>
-            <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">指示</span><textarea readOnly data-1p-ignore="" rows={4} placeholder="時刻になったら AI に届ける指示を書きます" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px]" /></label>
+            <SchedPromptField value="" placeholder="時刻になったら AI に届ける指示を書きます" phone />
             <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">配達先</span><PhoneSelect defaultValue="最初の実行で会話を作り、使い回す"><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></PhoneSelect></label>
             <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">プロジェクト</span><PhoneSelect defaultValue="shop-api">{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</PhoneSelect></label>
             <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">エージェント</span><PhoneSelect defaultValue={s.aiAgent ?? "プロジェクトの設定に従う"}><option>プロジェクトの設定に従う</option><option>Claude Code</option><option>Codex</option></PhoneSelect>{!s.aiAgent || s.aiAgent === "プロジェクトの設定に従う" ? <span className="mt-1 block text-[12px] text-muted">プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定</span> : null}</label>
@@ -7909,6 +7924,8 @@ function Phone() {
             <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">モデル</span><PhoneSelect defaultValue={!s.aiAgent || s.aiAgent === "プロジェクトの設定に従う" ? "プロジェクトの設定に従う" : s.aiAgent === "Codex" ? (s.aiModel ?? "Codex の既定") : s.aiProvider === "Ollama Cloud" ? (s.aiModel ?? CLOUD_DEFAULT) : s.aiProvider === "Fireworks" ? (s.aiModel ?? FW_DEFAULT) : (s.aiModel ?? "Claude Code の既定")} disabled={!s.aiAgent || s.aiAgent === "プロジェクトの設定に従う"}>{!s.aiAgent || s.aiAgent === "プロジェクトの設定に従う" ? <option>プロジェクトの設定に従う</option> : s.aiAgent === "Codex" ? <><option>Codex の既定</option><option>gpt-5</option></> : s.aiProvider === "Ollama Cloud" ? <>{CLOUD_MODELS.map((m) => <option key={m}>{m === CLOUD_DEFAULT ? m + " (既定)" : m}</option>)}</> : s.aiProvider === "Fireworks" ? <option>{FW_DEFAULT} (既定)</option> : <><option>Claude Code の既定</option><option>opus</option><option>sonnet</option><option>haiku</option></>}</PhoneSelect></label>
             <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">実行時刻</span><PhoneSelect defaultValue="1 回"><option>1 回</option><option>N 分ごと</option><option>N 時間ごと</option><option>毎日</option><option>毎週</option><option>毎月</option><option>cron</option></PhoneSelect><span className="mt-2 flex gap-2"><input readOnly data-1p-ignore="" value="2026-12-27" aria-label="日付" className="h-11 max-w-[10rem] rounded-lg border border-line bg-ground px-3 text-[16px]" /><input readOnly data-1p-ignore="" value="18:30" aria-label="時刻" className="h-11 max-w-[7rem] rounded-lg border border-line bg-ground px-3 text-[16px]" /></span><span className="mt-1 block text-[12px] text-muted">時刻は Mac のタイムゾーン (Asia/Tokyo) で解釈します。</span></label>
           </div>
+          <button type="button" className="mt-4 h-11 w-full rounded-lg border border-line bg-surface text-[15px]">AI と話して作る</button>
+          <p className="mt-1 text-[12px] text-muted">話して頼むと、AI がタスクを作ります。決まると詳細の画面を開きます。</p>
         </div>
         <Foot><button type="button" onClick={() => go({ p: "schedule-task", id: "st1" })} className="h-12 flex-1 rounded-lg bg-accent font-bold text-surface">作成する</button><button type="button" onClick={pop} className="h-12 flex-1 rounded-lg border border-line bg-surface">やめる</button></Foot>
       </>)}
@@ -8085,8 +8102,8 @@ const SCREENS = [
     "phone-chat--threads-error / phone-chat--band-empty。" +
     "終了したスレッドだけのときは帯が出ないのは phone-chat--band-all-closed", "US-029, 081"],
   ["スマホ", "改善案", "下のタブの「改善案」から開く改善案の画面。一覧の上の「改善案 n 件」の帯からも開ける。改善案が 0 件でも開け、改善案ごとに題・状態・直す先・AI の説明を出し、改善案ごとに却下する・採用するを選び、変更の背景で反映後の方針と場面を縦に並べ、根拠をタップで開閉する。ファイルごとに開閉する変更の単位の差分とコメントを並べ、コメントはシートで書く。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
-  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。左のツリー・切り替えの窓・会話を検索の会話の行にも時計の印を示す (pc-home--tree-expanded、pc-conv--switch、pc-search)。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。PC では Space をプレフィックスとして続けて押せるキーの候補を出す (pc-schedule--prefix、pc-schedule-task--prefix。Space を押した状態を静的に描いた見本)。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は pc-schedule-task--run-waiting、再開できないときの状態は pc-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は pc-schedule-task--no-conversation に示す (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)", "US-103, UC-019"],
-  ["スマホ", "定期タスク", "下のタブの「定期タスク」から開く一覧と、詳細 (ルールと記録)・新規の画面、会話の上の帯の時計から開くシート。スマホの検索の結果の行にも時計の印を示す (phone-search--schedule)。削除は確認を挟まずにすぐ実行する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は phone-schedule-task--run-waiting、再開できないときの状態は phone-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は phone-schedule-task--no-conversation に示す (phone-schedule-new--explicit、phone-schedule-new--key-missing、phone-schedule-new--codex、phone-schedule-task--new-conversation、phone-schedule-task--new-conversation-explicit、phone-schedule-task--ai-changed)", "US-103, UC-019"],
+  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。左のツリー・切り替えの窓・会話を検索の会話の行にも時計の印を示す (pc-home--tree-expanded、pc-conv--switch、pc-search)。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。PC では Space をプレフィックスとして続けて押せるキーの候補を出す (pc-schedule--prefix、pc-schedule-task--prefix。Space を押した状態を静的に描いた見本)。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は pc-schedule-task--run-waiting、再開できないときの状態は pc-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は pc-schedule-task--no-conversation に示す (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)。指示の欄は入力に合わせて伸びる複数行の欄で、見出しの右に文字数 (n / 8,000) を出す。詳細と新規の画面は、主のウィンドウが 56rem 以上のとき左に編集の会話 (通常の会話の画面と同じ Vim のバッファ)、右に設定の欄を並べる。狭いときは設定の欄だけを出し、操作の行の下の「AI と編集する」「AI と話して作る」のボタンで会話の画面を開く。会話がまだ無いときは左の列 (狭いときはボタン) から「会話を始める」で会話を作る。会話が無い状態は pc-schedule-task--no-chat、新規の会話ありは pc-schedule-new--chat に示す (features/scheduled-task-chat.md)", "US-103, UC-019"],
+  ["スマホ", "定期タスク", "下のタブの「定期タスク」から開く一覧と、詳細 (ルールと記録)・新規の画面、会話の上の帯の時計から開くシート。スマホの検索の結果の行にも時計の印を示す (phone-search--schedule)。削除は確認を挟まずにすぐ実行する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は phone-schedule-task--run-waiting、再開できないときの状態は phone-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は phone-schedule-task--no-conversation に示す (phone-schedule-new--explicit、phone-schedule-new--key-missing、phone-schedule-new--codex、phone-schedule-task--new-conversation、phone-schedule-task--new-conversation-explicit、phone-schedule-task--ai-changed)。指示の欄は入力に合わせて伸びる複数行の欄で、見出しの右に文字数 (n / 8,000) を出す。詳細の画面は操作の行の下の「AI と編集する」、新規の画面は「AI と話して作る」のボタンで会話の画面 (通常の会話の画面) を開き、戻ると設定の画面に戻る (features/scheduled-task-chat.md)", "US-103, UC-019"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
 const FLOWS = [
@@ -8245,7 +8262,7 @@ const keysScreen = (demo = {}, values = {}) => pc({ s: "settings", keys: true },
 });
 /* 定期タスク (features/scheduled-tasks.md)。PC の一覧・詳細・記録・新規の見本 */
 const SCHEDULE_TASKS = [
-  { id: "st1", title: "デプロイの確認", prompt: "デプロイの状態を確認してください。問題があれば原因と直し方を報告してください。", kind: "毎日 09:00", targetKind: "最初の実行で会話を作り、使い回す", target: "作った会話へ　デプロイの確認", project: "shop-api", conversation: "デプロイの確認", status: "有効", next: "12/28 09:00", rel: "あと 2 時間", error: null, timing: "daily", time: "09:00", day: "", weekdays: [], interval: "", cron: "" },
+  { id: "st1", title: "デプロイの確認", prompt: "デプロイの状態を確認してください。問題があれば原因と直し方を報告してください。\n\n1. 本番のヘルスチェックと直近のデプロイの履歴を確かめる\n2. エラーがあればログから原因を切り分ける\n3. 直し方が分かれば具体的な手順を報告する", kind: "毎日 09:00", targetKind: "最初の実行で会話を作り、使い回す", target: "作った会話へ　デプロイの確認", project: "shop-api", conversation: "デプロイの確認", status: "有効", next: "12/28 09:00", rel: "あと 2 時間", error: null, timing: "daily", time: "09:00", day: "", weekdays: [], interval: "", cron: "" },
   { id: "st2", title: "見張りの PR チェック", prompt: "開いている PR の CI が失敗していないか確かめてください。", kind: "15 分ごと", targetKind: "実行のたびに新しい会話を作る", target: "notes-cli", project: "notes-cli", conversation: null, agent: null, provider: null, model: null, status: "有効", next: "12/27 17:45", rel: "あと 3 分", error: null, timing: "interval", time: "", day: "", weekdays: [], interval: "15", cron: "" },
   { id: "st3", title: "週報の下書き", prompt: "今週の会話から、週報に書く進捗と詰まりをまとめてください。", kind: "毎週 月・水・金 18:00", targetKind: "最初の実行で会話を作り、使い回す", target: "作った会話へ　週報の下書き", project: "notes-cli", conversation: "週報の下書き", agent: "Claude Code", provider: "Ollama Cloud", model: CLOUD_DEFAULT, status: "一時停止", next: null, rel: null, error: null, timing: "weekly", time: "18:00", day: "", weekdays: ["月", "水", "金"], interval: "", cron: "" },
   { id: "st4", title: "依存の更新確認", prompt: "依存の新しい版があるか確かめ、安全に上げられるか調べてください。", kind: "1 回", targetKind: "最初の実行で会話を作り、使い回す", target: "作った会話へ　依存の更新", project: "booking-web", conversation: "依存の更新", status: "終了", next: null, rel: null, error: null, timing: "once", time: "09:00", day: "", weekdays: [], interval: "", cron: "", at: "2026-12-27" },
@@ -8272,6 +8289,70 @@ function PhoneSelect({ className = "", children, ...props }) {
 function SchedField({ label, children, hint }) {
   return <label className="block max-w-[36rem]"><span className="mb-1 block text-[12px] font-medium text-muted">{label}</span>{children}{hint ? <span className="mt-1 block text-[12px] text-muted">{hint}</span> : null}</label>;
 }
+const SCHEDULE_CHAT_PROMPT = "デプロイの状態を確認し、問題があれば原因と直し方を報告してください。\n\n1. 本番のヘルスチェックと直近のデプロイを確かめる\n2. エラーがあればログから原因を切り分ける\n3. 直し方を具体的な手順で書く";
+const SCHEDULE_CHAT_DEMO = [
+  { author: "developer", at: "12/27 17:30", body: "指示をもっと短くまとめて。" },
+  { author: "ai", at: "12/27 17:30", body: "手順の 3 つは残したまま、指示を短くまとめ直しました。", changed: ["指示"] },
+];
+const SCHEDULE_CHAT_NEW_DEMO = [
+  { author: "developer", at: "12/27 17:30", body: "平日の朝 9 時に、開いている PR の CI が失敗していないか確かめるタスクを作って。" },
+  { author: "ai", at: "12/27 17:30", body: "配達先は「実行のたびに新しい会話を作る」でよいですか? 最初の実行で作った会話を使い回すこともできます。" },
+];
+function SchedPromptField({ value = "", placeholder, phone }) {
+  return (
+    <div className="block" data-sketch-change="schedule-prompt:指示の欄">
+      <div className="mb-1 flex items-baseline justify-between gap-2">
+        <span className={`text-[12px] ${phone ? "font-bold" : "font-medium"} text-muted`}>指示</span>
+        <span aria-hidden="true" className="text-[12px] text-muted tabular-nums">{Array.from(value).length.toLocaleString("en-US")} / 8,000</span>
+      </div>
+      <textarea readOnly data-1p-ignore="" aria-label="指示" rows={phone ? 5 : 6} value={value} placeholder={placeholder} style={{ fieldSizing: "content" }} className={`field-sizing-content w-full resize-none rounded-md border border-line px-3 py-2.5 text-ink ${phone ? "min-h-[10rem] max-h-[50vh] rounded-lg bg-ground text-[16px] leading-[1.6]" : "min-h-[9rem] max-h-[60vh] bg-surface text-[14px] leading-[1.7]"}`} />
+    </div>
+  );
+}
+const SCHEDULE_CONV_DEMO = [
+  { author: "developer", body: "指示をもっと短くまとめて。" },
+  { author: "ai", body: "手順の 3 つは残したまま、指示を短くまとめ直しました。" },
+  { author: "tool", body: "mcp__mantra__schedule_edit" },
+];
+const SCHEDULE_CONV_NEW_DEMO = [
+  { author: "developer", body: "平日の朝 9 時に、開いている PR の CI が失敗していないか確かめるタスクを作って。" },
+  { author: "ai", body: "平日 09:00 に、実行のたびに新しい会話で CI を確かめるタスクを作りました。" },
+  { author: "tool", body: "mcp__mantra__schedule_create" },
+];
+function SchedConversationPane({ v, isNew }) {
+  const hasChat = v.conv !== "none";
+  const lines = isNew ? SCHEDULE_CONV_NEW_DEMO : SCHEDULE_CONV_DEMO;
+  return (
+    <div data-sketch-change="schedule-task-chat:編集の会話">
+      <div className="mb-2 flex items-center gap-2">
+        <h2 className="min-w-0 flex-1 truncate text-[13px] font-bold">{isNew ? "新しい定期タスク" : "デプロイの確認 の編集"}</h2>
+        <button type="button" className="h-8 shrink-0 rounded-md border border-line bg-surface px-3 text-[12px]">会話の画面で開く</button>
+      </div>
+      {hasChat ? (
+        <div className="rounded-lg border border-line bg-surface p-3 text-[13px] leading-6">
+          <div className="flex flex-col gap-1">
+            {lines.map((l, i) => l.author === "developer" ? (
+              <div key={i} className="rounded-md bg-raised px-2 py-1"><span aria-hidden="true" className="mr-1 text-muted">›</span>{l.body}</div>
+            ) : l.author === "ai" ? (
+              <div key={i} className="flex gap-1"><span aria-hidden="true" className="text-muted">•</span><span>{l.body}</span></div>
+            ) : (
+              <div key={i} className="flex gap-1 text-muted"><span aria-hidden="true">●</span><span className="font-mono text-[12px]">{l.body}</span></div>
+            ))}
+          </div>
+          <div className="mt-3 rounded-md border border-line bg-ground px-2 py-1.5">
+            <div className="text-[13px] text-ink">{isNew ? "平日の朝 9 時に CI を確かめるタスクを作って。" : "指示をもっと短くして、毎朝 8 時にして。"}</div>
+            <div className="mt-1 flex items-center justify-between text-[11px] text-muted"><span>i で入力欄を開く / Esc で閉じる</span><span className="font-mono">INSERT</span></div>
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-lg border border-dashed border-line bg-ground p-4 text-[13px]">
+          <p className="text-muted">{isNew ? "まだ会話はありません。会話を始めると、AI と話してタスクを作れます。" : "まだ会話はありません。会話を始めると、AI と話してこのタスクを直せます。"}</p>
+          <button type="button" className="mt-2 h-9 rounded-md border border-line bg-surface px-4 text-[13px]">会話を始める</button>
+        </div>
+      )}
+    </div>
+  );
+}
 function SchedulePage({ v, open }) {
   const [confirm, setConfirm] = useState(!!v.deleteConfirm);
   const [status, setStatus] = useState(v.ended ? "終了" : v.empty ? "有効" : "有効");
@@ -8279,13 +8360,16 @@ function SchedulePage({ v, open }) {
   if (v.new) {
     return (
       <div className="flex-1 min-h-0 overflow-auto bg-ground p-5 text-[13px] leading-6" data-sketch-change="schedule:新規の画面">
-        <div className="mx-auto max-w-[52rem] rounded-xl border border-line bg-surface p-4">
+        <div className="mx-auto max-w-[72rem] rounded-xl border border-line bg-surface p-4">
           <button type="button" onClick={() => open({ s: "schedule" })} className="mb-2 text-[12px] text-muted hover:underline">‹ 一覧へ戻る</button>
           <h1 className="text-[18px] font-bold">新しい定期タスク</h1>
           <p className="mt-1 text-[12px] text-muted">時刻になると、プロジェクトに会話を作って、決めた指示を届けます。</p>
-          <div className="mt-3 flex flex-col gap-2">
+          <div className="sched-conv-grid mt-3">
+            <div className="sched-conv-pane"><SchedConversationPane v={v} isNew={true} /></div>
+            <div className="sched-conv-form">
+          <div className="flex flex-col gap-2" style={{ containerType: "inline-size" }}>
             <SchedField label="定期タスクの名前"><input readOnly data-1p-ignore="" value="" placeholder="例: デプロイの確認" className={schedInput} /></SchedField>
-            <SchedField label="指示"><textarea readOnly data-1p-ignore="" rows={2} value="" placeholder="時刻になったら AI に届ける指示を書きます" className="w-full rounded-md border border-line bg-surface px-3 py-2 text-[13px]" /></SchedField>
+            <SchedPromptField value="" placeholder="時刻になったら AI に届ける指示を書きます" />
             <SchedField label="配達先"><SchedSelect defaultValue="最初の実行で会話を作り、使い回す"><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></SchedSelect></SchedField>
             <SchedField label="プロジェクト"><SchedSelect defaultValue="shop-api">{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</SchedSelect></SchedField>
             <SchedField label="エージェント" hint={!v.aiAgent || v.aiAgent === "プロジェクトの設定に従う" ? <span className="block text-[12px] text-muted">プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定</span> : null}><SchedSelect defaultValue={v.aiAgent ?? "プロジェクトの設定に従う"}><option>プロジェクトの設定に従う</option><option>Claude Code</option><option>Codex</option></SchedSelect></SchedField>
@@ -8303,6 +8387,9 @@ function SchedulePage({ v, open }) {
           <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
             <button type="button" onClick={() => open({ s: "schedule", id: "st1" })} className="h-9 rounded-md bg-accent px-4 text-[13px] font-bold text-surface">作成する</button>
             <button type="button" onClick={() => open({ s: "schedule" })} className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]">やめる</button>
+          </div>
+          <button type="button" className="sched-conv-open mt-4 h-9 w-full items-center justify-center rounded-md border border-line bg-surface px-4 text-[13px]">AI と話して作る</button>
+            </div>
           </div>
         </div>
       </div>
@@ -8322,7 +8409,7 @@ function SchedulePage({ v, open }) {
     const actionReason = actionsLocked ? "保存するか変更を取り消してから操作してください" : resumeDisabled ? "次に実行する時刻がありません。時刻を変えてから再開してください。" : v.runWaiting ? "前の配達から 60 秒たっていません。17:45:12 以降に実行できます。" : unavailable || task.error ? "配達先の会話が終了しているため、今すぐ実行できません" : task.rel ? `次 ${task.next} (${task.rel})` : "";
     return (
       <div className="flex-1 min-h-0 overflow-auto bg-ground p-4 text-[13px] leading-6" data-sketch-change="schedule:詳細の画面">
-        <div className="mx-auto max-w-[52rem] rounded-xl border border-line bg-surface p-4">
+        <div className="mx-auto max-w-[72rem] rounded-xl border border-line bg-surface p-4">
           <button type="button" onClick={() => open({ s: "schedule" })} className="mb-2 text-[12px] text-muted hover:underline">‹ 一覧へ戻る</button>
           <div className="flex items-start gap-3">
             <h1 className="flex-1 text-[18px] font-bold">{task.title}</h1>
@@ -8351,20 +8438,24 @@ function SchedulePage({ v, open }) {
             </div>
           ) : (
             <div className="mt-4">
+              <div className="sched-conv-grid">
+                <div className="sched-conv-pane"><SchedConversationPane v={v} isNew={false} /></div>
+                <div className="sched-conv-form">
+              <div style={{ containerType: "inline-size" }}>
               {paused ? <p className="mb-3 rounded-md border border-line bg-raised px-3 py-2 text-[13px]">一時停止中です。再開すると次の回から配達します。</p> : null}
               {ended ? <p className="mb-3 rounded-md border border-line bg-raised px-3 py-2 text-[13px]">終了しました。時刻を変えると有効に戻ります。</p> : null}
               {task.error || unavailable ? <p className="mb-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px] text-wait" role="alert">配達できません: {task.error || "配達先の会話が終了しています。続きを送って応答に戻すと配達できます。"}</p> : null}
               {v.conflict ? <div className="mb-3 flex items-center gap-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px]" role="alert"><span className="flex-1 text-wait">ほかでタスクが変わりました。最新を読み込んでから、もう一度編集してください。</span><button type="button" className="h-8 shrink-0 rounded-md border border-line bg-surface px-3">最新を読み込む</button></div> : null}
               <div className="flex flex-col gap-2">
                 <SchedField label="定期タスクの名前"><input readOnly data-1p-ignore="" value={task.title} className={schedInput} /></SchedField>
-                <SchedField label="指示"><textarea readOnly data-1p-ignore="" rows={2} value={task.prompt} className="w-full rounded-md border border-line bg-surface px-3 py-2 text-[13px]" /></SchedField>
-                <div className="grid grid-cols-2 gap-2">
+                <SchedPromptField value={v.conv === "none" ? task.prompt : SCHEDULE_CHAT_PROMPT} />
+                <div className="sched-pair-grid">
                   <SchedField label="配達先"><SchedSelect defaultValue={task.targetKind}><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></SchedSelect></SchedField>
                   <SchedField label="プロジェクト"><SchedSelect defaultValue={task.project}>{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</SchedSelect></SchedField>
                 </div>
                 <p className="text-[12px] text-muted">配達先: {task.targetKind === "最初の実行で会話を作り、使い回す" && (v.noConversation || !task.conversation) ? "まだ会話を作っていません" : task.target}</p>
                 <>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="sched-agent-grid">
                     <SchedField label="エージェント" hint={!task.agent ? <span className="block text-[12px] text-muted">プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定</span> : null}><SchedSelect defaultValue={task.agent ?? "プロジェクトの設定に従う"}><option>プロジェクトの設定に従う</option><option>Claude Code</option><option>Codex</option></SchedSelect></SchedField>
                     <SchedField label="API プロバイダー"><SchedSelect defaultValue={task.agent === "Codex" ? "OpenAI" : task.agent ? (task.provider ?? "デフォルト") : "プロジェクトの設定に従う"} disabled={!task.agent || task.agent === "Codex"}>{task.agent === "Codex" ? <option>OpenAI</option> : task.agent ? <><option>デフォルト</option><option disabled={!!v.noKey}>Ollama Cloud</option><option disabled={!!v.noKey}>Fireworks</option></> : <option>プロジェクトの設定に従う</option>}</SchedSelect>{v.noKey ? <><span role="status" className="mt-1 block text-[12px] text-wait">Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。</span></> : null}</SchedField>
                     <SchedField label="モデル"><SchedSelect defaultValue={!task.agent ? "プロジェクトの設定に従う" : task.agent === "Codex" ? (task.model ?? "Codex の既定") : task.provider === "Ollama Cloud" ? (task.model ?? CLOUD_DEFAULT) : task.provider === "Fireworks" ? (task.model ?? FW_DEFAULT) : (task.model ?? "Claude Code の既定")} disabled={!task.agent}>{!task.agent ? <option>プロジェクトの設定に従う</option> : task.agent === "Codex" ? <><option>Codex の既定</option><option>gpt-5</option></> : task.provider === "Ollama Cloud" ? <>{CLOUD_MODELS.map((m) => <option key={m}>{m === CLOUD_DEFAULT ? m + " (既定)" : m}</option>)}</> : task.provider === "Fireworks" ? <option>{FW_DEFAULT} (既定)</option> : <><option>Claude Code の既定</option><option>opus</option><option>sonnet</option><option>haiku</option></>}</SchedSelect></SchedField>
@@ -8391,6 +8482,10 @@ function SchedulePage({ v, open }) {
                 <button type="button" aria-disabled={runDisabled} className={`h-9 rounded-md border px-4 text-[13px] ${runDisabled ? disabledAction : enabledAction}`} data-sketch-change={runDisabled ? "schedule:押せないボタン" : undefined}>今すぐ実行</button>
                 <span className="text-[12px] text-muted">{actionReason}</span>
                 <button type="button" aria-disabled={actionsLocked} onClick={() => setConfirm(true)} className={`ml-auto h-9 rounded-md border px-4 text-[13px] ${actionsLocked ? disabledAction : "border-wait bg-surface text-wait"}`}>削除する</button>
+              </div>
+              </div>
+              <button type="button" className="sched-conv-open mt-4 h-9 w-full items-center justify-center rounded-md border border-line bg-surface px-4 text-[13px]">AI と編集する</button>
+                </div>
               </div>
             </div>
           )}
@@ -8775,7 +8870,7 @@ const SKETCH_VIEWS = {
   "pc-schedule-task--unavailable": pc({ s: "schedule", id: "st5", unavailable: true }),
   "pc-schedule-task--run-waiting": pc({ s: "schedule", id: "st1", runWaiting: true }),
   "pc-schedule-task--resume-disabled": pc({ s: "schedule", id: "st3", resumeDisabled: true }),
-  "pc-schedule-new": pc({ s: "schedule", new: true }),
+  "pc-schedule-new": pc({ s: "schedule", new: true, conv: "none" }),
   "pc-schedule-new--key-missing": pc({ s: "schedule", new: true, noKey: true, aiAgent: "Claude Code" }),
   "pc-schedule-new--codex": pc({ s: "schedule", new: true, aiAgent: "Codex" }),
   "pc-schedule-new--explicit": pc({ s: "schedule", new: true, aiAgent: "Claude Code", aiProvider: "Ollama Cloud" }),
@@ -8783,6 +8878,8 @@ const SKETCH_VIEWS = {
   "pc-schedule-task--new-conversation-explicit": pc({ s: "schedule", id: "st3" }),
   "pc-schedule-task--no-conversation": pc({ s: "schedule", id: "st1", noConversation: true }),
   "pc-schedule-task--ai-changed": pc({ s: "schedule", id: "st3", aiChanged: true }),
+  "pc-schedule-task--no-chat": pc({ s: "schedule", id: "st1", conv: "none" }),
+  "pc-schedule-new--chat": pc({ s: "schedule", new: true, conv: "messages" }),
   "pc-conv--schedule-clock": pc({ ...CONV_V, scheduleClock: true }),
   "pc-home--schedule-mark": pc({ s: "home", scheduleMark: true }),
   "pc-404": pc({ s: "404", tab: 0 }),

@@ -212,6 +212,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
     f.conversation("target");
     f.conversation("delivered");
     f.conversation("involved");
+    f.conversation("edited");
     f.conversation("none");
     f.conversation("closed", { closedAt: 30 });
     f.conversation("thread", { kind: "thread", parentConversationId: "target" });
@@ -247,6 +248,12 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
       .insert(scheduledTaskInvolvements)
       .values({ taskId: "t-involved", conversationId: "involved" })
       .run();
+    seed("t-edited", {
+      targetKind: "new",
+      targetConversationId: null,
+      editConversationId: "edited",
+      nextRunAt: 4000,
+    });
     seed("t-paused", { targetConversationId: "target", status: "paused", nextRunAt: null });
     seed("t-ended", { targetConversationId: "target", status: "ended", nextRunAt: null });
     seed("t-closed", { targetConversationId: "closed", nextRunAt: 100 });
@@ -260,6 +267,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
       ),
     ).toEqual({
       delivered: 1,
+      edited: 1,
       involved: 1,
       none: 0,
       target: 1,

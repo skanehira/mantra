@@ -60,6 +60,7 @@ import { SchedulePage } from "./pages/schedule/schedule-page";
 import {
   ScheduleDetailPage,
   ScheduleNewPage,
+  scheduleNewChatId,
   scheduleNewInitialProject,
   scheduleTabFromQuery,
 } from "./pages/schedule/schedule-detail-page";
@@ -477,6 +478,11 @@ function startDesktop(
   const stockApi = createStockApi(request);
   const workspaceApi = createWorkspaceApi(request);
   let worktrees: ReturnType<typeof createWorktreeWorkspace> | undefined;
+  const scheduleApi = createScheduleApi(request);
+  let scheduleTimeZoneValue = systemTimeZone();
+  void scheduleApi.timeZone().then((zone) => {
+    scheduleTimeZoneValue = zone;
+  });
   const conversations = createConversationWorkspace(
     conversationApi,
     controller,
@@ -527,6 +533,7 @@ function startDesktop(
       },
       terminalDestination: (id) => worktrees?.terminalDestination(id) ?? null,
       scheduleTimeZone: () => scheduleTimeZoneValue,
+      schedule: { taskForConversation: (id) => scheduleApi.taskForConversation(id) },
       openConversationInSplit: async (direction, id) => {
         const included = await workspaceApi
           .contains(space.id, "conversation", id)
@@ -659,11 +666,6 @@ function startDesktop(
   });
   const stopSettingsCommands = registerSettingsCommands(controller, projectSettings);
   const improvementsApi = createImprovementsApi(request);
-  const scheduleApi = createScheduleApi(request);
-  let scheduleTimeZoneValue = systemTimeZone();
-  void scheduleApi.timeZone().then((zone) => {
-    scheduleTimeZoneValue = zone;
-  });
   const improvementCount = createImprovementsStore({
     api: improvementsApi,
     subscribe: conversations.subscribeChanges,
@@ -708,6 +710,17 @@ function startDesktop(
               controller={controller}
               api={scheduleApi}
               initialProjectId={scheduleNewInitialProject(route.query)}
+              chatId={scheduleNewChatId(route.query)}
+              conversationServices={{
+                load: (id) => conversations.loadConversation(id),
+                subscribe: (session) => conversations.subscribeSession(session),
+              }}
+              startConversation={async (projectId) => {
+                const { conversation } = await conversationApi.start(projectId, false);
+                return conversation.id;
+              }}
+              subscribeChanges={conversations.subscribeChanges}
+              scheduleTaskForConversation={(id) => scheduleApi.taskForConversation(id)}
               now={() => Date.now()}
             />
           ),
@@ -725,6 +738,10 @@ function startDesktop(
               taskId={route.id}
               tab={scheduleTabFromQuery(route.query)}
               subscribeChanges={conversations.subscribeChanges}
+              conversation={{
+                load: (id) => conversations.loadConversation(id),
+                subscribe: (session) => conversations.subscribeSession(session),
+              }}
               schedule={timer.schedule}
               now={() => Date.now()}
             />

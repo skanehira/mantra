@@ -255,6 +255,13 @@ describe("定期タスクの AI のツール", () => {
     expect(
       f.sqlite.prepare("SELECT task_id, conversation_id FROM scheduled_task_involvements").all(),
     ).toEqual([{ task_id: "task-1", conversation_id: "c1" }]);
+    expect(
+      f.sqlite
+        .prepare(
+          "SELECT edit_conversation_id AS editConversationId FROM scheduled_tasks WHERE id = ?",
+        )
+        .get("task-1"),
+    ).toEqual({ editConversationId: "c1" });
     const viewed = await f.call("schedule_view", { id: "task-1" });
     expect(viewed.json).toEqual(created.json);
     const updated = await f.call("schedule_edit", {
@@ -787,5 +794,28 @@ describe("定期タスクの AI のツール", () => {
       text: "Codex の候補に無いモデルです。モデルを選び直してください。",
       json: null,
     });
+  });
+});
+
+it("（US-103）終了した会話からは schedule_create でタスクを作れず、理由を返す", async () => {
+  const f = fixture();
+  f.sqlite
+    .prepare(
+      "UPDATE conversations SET stage = 'done', stage_changed_at = 1, stage_manual = 1 WHERE id = 'c1'",
+    )
+    .run();
+  const result = await f.call("schedule_create", {
+    title: "確認",
+    prompt: "状態を見て",
+    timing: { kind: "daily", time: "09:00" },
+    target: { kind: "new_once" },
+  });
+  expect(result).toEqual({
+    isError: true,
+    text: "終了した会話は編集の会話にできません。",
+    json: null,
+  });
+  expect(f.sqlite.prepare("SELECT COUNT(*) AS count FROM scheduled_tasks").get()).toEqual({
+    count: 0,
   });
 });

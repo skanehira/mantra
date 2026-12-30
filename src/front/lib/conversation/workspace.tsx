@@ -67,6 +67,7 @@ export function createConversationWorkspace(
     mainWidth,
     terminalDestination,
     scheduleTimeZone,
+    schedule,
     openConversationInSplit,
   }: {
     progress?: Pick<WorkMonitorOptions, "api" | "storage" | "motion">;
@@ -84,6 +85,7 @@ export function createConversationWorkspace(
     mainWidth?: (splitId?: string) => number;
     terminalDestination?: (terminalId: string) => string | null;
     scheduleTimeZone?: () => string;
+    schedule?: { taskForConversation(id: string): Promise<{ id: string } | null> };
     openConversationInSplit?: (direction: SplitDirection, id: string) => void | Promise<void>;
   } = {},
 ) {
@@ -447,6 +449,15 @@ export function createConversationWorkspace(
       const n = Number(value);
       return value !== null && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
     };
+    const scheduleNew =
+      new URLSearchParams(route.query).get("schedule_new") === "1" && schedule !== undefined
+        ? {
+            subscribe: subscribeChanges,
+            loadTask: () => schedule.taskForConversation(session.id),
+            openTask: (taskId: string) =>
+              void controller.replace(`/schedule/${encodeURIComponent(taskId)}`),
+          }
+        : undefined;
     return {
       kind: "ready",
       title: session.snapshot().data!.conversation.title || "(題名なし)",
@@ -458,6 +469,7 @@ export function createConversationWorkspace(
           session={session}
           subscribe={subscribeConversation}
           openAtTail={openAtTail}
+          scheduleNew={scheduleNew}
           recordSeq={Number.isSafeInteger(seq) && seq > 0 ? seq : undefined}
           recordLine={nonnegative("quoteLine")}
           recordColumn={nonnegative("quoteColumn")}
@@ -667,6 +679,7 @@ export function createConversationWorkspace(
     statusLine,
     loadScreen,
     loadConversation,
+    subscribeSession: (session: ConversationSession) => subscribe(session),
     stockSession: stock?.session,
     stopConversation: api.stop,
     connection,

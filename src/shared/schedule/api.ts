@@ -46,6 +46,7 @@ export const scheduleTaskViewSchema = z.object({
   lastDeliveredAt: z.number().nullable(),
   lastError: z.string().nullable(),
   historyPruned: z.boolean(),
+  editConversationId: z.string().nullable(),
   createdAt: z.number(),
   updatedAt: z.number(),
   lastDelivery: scheduleLastDeliveryViewSchema.nullable(),
@@ -89,6 +90,12 @@ export const scheduleRunResponseSchema = z.object({
 });
 export const scheduleDeleteResponseSchema = z.object({ id: z.string(), deleted: z.literal(true) });
 export const scheduleClearEndedResponseSchema = z.object({ deleted: z.number() });
+export const scheduleEditConversationResponseSchema = z.object({
+  conversationId: z.string(),
+  created: z.boolean(),
+});
+export const scheduleConversationTaskResponseSchema = z.object({ task: scheduleTaskViewSchema });
+export const scheduleEditConversationBodySchema = z.strictObject({});
 
 const revision = z.number().int().min(1);
 
@@ -100,6 +107,7 @@ export const createScheduleTaskBodySchema = z.strictObject({
   agent: agentSchema.nullable().optional(),
   apiProvider: apiProviderSchema.nullable().optional(),
   model: z.string().nullable().optional(),
+  edit_conversation_id: z.string().min(1).optional(),
 });
 export type CreateScheduleTaskBody = z.infer<typeof createScheduleTaskBodySchema>;
 

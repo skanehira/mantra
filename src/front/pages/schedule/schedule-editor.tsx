@@ -32,13 +32,13 @@ import {
 const inputClass =
   "h-9 w-full rounded-md border border-line bg-surface px-3 text-[13px] text-ink read-only:bg-raised read-only:text-muted";
 const textareaClass =
-  "w-full rounded-md border border-line bg-surface px-3 py-2 text-[13px] text-ink read-only:bg-raised read-only:text-muted";
+  "w-full rounded-md border border-line bg-surface px-3 py-2 text-ink read-only:bg-raised read-only:text-muted";
 const selectClass =
   "h-9 w-full appearance-none rounded-md border border-line bg-surface pl-3 pr-8 text-[13px] text-ink disabled:opacity-60";
 const phoneInputClass =
   "h-11 w-full rounded-lg border border-line bg-ground px-3 text-[16px] text-ink read-only:bg-raised read-only:text-muted";
 const phoneTextareaClass =
-  "w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] text-ink read-only:bg-raised read-only:text-muted";
+  "w-full rounded-lg border border-line bg-ground px-3 py-2 text-ink read-only:bg-raised read-only:text-muted";
 const phoneSelectClass =
   "h-11 w-full appearance-none rounded-lg border border-line bg-ground pl-3 pr-8 text-[16px] text-ink disabled:opacity-60";
 
@@ -95,14 +95,21 @@ function Field({
   label,
   children,
   hint,
+  aside,
+  className = "block max-w-[36rem]",
 }: {
   label: string;
   children: ReactNode;
   hint?: ReactNode;
+  aside?: ReactNode;
+  className?: string;
 }) {
   return (
-    <label className="block max-w-[36rem]">
-      <span className="mb-1 block text-[12px] font-medium text-muted">{label}</span>
+    <label className={className}>
+      <span className="mb-1 flex items-baseline justify-between gap-2">
+        <span className="text-[12px] font-medium text-muted">{label}</span>
+        {aside}
+      </span>
       {children}
       {hint ? <span className="mt-1 block text-[12px] text-muted">{hint}</span> : null}
     </label>
@@ -315,6 +322,7 @@ export function ScheduleEditor({
   phone = false,
   projectsError = null,
   onRetryProjects,
+  projectLocked = false,
 }: {
   api: ScheduleApi;
   values: EditorValues;
@@ -329,6 +337,7 @@ export function ScheduleEditor({
   phone?: boolean;
   projectsError?: string | null;
   onRetryProjects?: () => void;
+  projectLocked?: boolean;
 }) {
   const input = phone ? phoneInputClass : inputClass;
   const textarea = phone ? phoneTextareaClass : textareaClass;
@@ -413,16 +422,27 @@ export function ScheduleEditor({
           onChange={(event) => set({ title: event.target.value })}
         />
       </Field>
-      <Field label="指示">
+      <Field
+        label="指示"
+        className="block w-full"
+        aside={
+          <span className="text-[12px] text-muted">
+            {`${Array.from(values.prompt).length.toLocaleString("en-US")} / 8,000`}
+          </span>
+        }
+      >
         <textarea
           id={`${ids}-prompt`}
           aria-label="指示"
           data-1p-ignore=""
-          rows={3}
           value={values.prompt}
           readOnly={locked}
           placeholder="時刻になったら AI に届ける指示を書きます"
-          className={textarea}
+          className={`${textarea} field-sizing-content resize-none overflow-y-auto leading-[1.7] ${
+            phone
+              ? "max-h-[50vh] min-h-[10rem] text-[16px]"
+              : "max-h-[60vh] min-h-[9rem] text-[14px]"
+          }`}
           onChange={(event) => set({ prompt: event.target.value })}
         />
       </Field>
@@ -447,13 +467,20 @@ export function ScheduleEditor({
           </select>
         </SelectBox>
       </Field>
-      <Field label="プロジェクト">
+      <Field
+        label="プロジェクト"
+        hint={
+          projectLocked ? (
+            <span className="block text-[12px] text-muted">会話を始めたプロジェクトのままです</span>
+          ) : undefined
+        }
+      >
         <SelectBox>
           <select
             className={selectClassFor(phone)}
             aria-label="プロジェクト"
             value={values.projectId}
-            disabled={!hasProjects || locked}
+            disabled={!hasProjects || locked || projectLocked}
             onChange={(event) => set({ projectId: event.target.value })}
           >
             {hasProjects ? null : <option value="">プロジェクトがありません</option>}

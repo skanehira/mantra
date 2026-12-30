@@ -3,6 +3,8 @@ import { endsPartialReply } from "../../../shared/events";
 import { messageRetractionWindowMs } from "../../../shared/conversation/api";
 import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import { Fragment, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+// oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 新規作成の画面から開いた会話で、配信を購読してタスクができたら詳細へ移る
+import { useEffect } from "react";
 import { destinationName } from "../../../shared/agent";
 import { ConversationSettings } from "../../components/conversation/ConversationSettings";
 import { NfIcon } from "../../components/NfIcon";
@@ -96,6 +98,7 @@ import {
 import { formatStatusLine, statusLineElements } from "../../lib/status-line/format";
 import { scheduleTaskLine, sortScheduleTasks } from "../../components/conversation/ScheduleClock";
 import { systemTimeZone } from "../../../shared/schedule/timing";
+import type { ScheduleApi } from "../../lib/schedule/api";
 import type { StatusLineSource, StatusLineValues } from "../../lib/status-line/use-status-line";
 import type { EndedWorktree } from "../../../shared/lifecycle";
 import type { LifecycleApi } from "../../lib/lifecycle/api";
@@ -181,7 +184,7 @@ export type PhoneConversationServices = {
   selection: PhoneSelection;
   lifecycle: Pick<LifecycleApi, "remaining" | "complete" | "withdraw">;
   observeOverflow?: ObserveOverflow;
-  schedule?: { timeZone: () => string };
+  schedule?: { timeZone: () => string; api?: Pick<ScheduleApi, "taskForConversation"> };
 };
 type Opening = ReturnType<typeof openPosition> & { focusSeq?: number | null };
 type Item = { kind: "event"; event: Event; asked?: string[] } | { kind: "tools"; events: Event[] };
@@ -3816,6 +3819,7 @@ export function ConversationScreen({
   id,
   tail,
   focusSeq = null,
+  scheduleNew = false,
   services,
   navigation,
   title = conversationTitle,
@@ -3825,6 +3829,7 @@ export function ConversationScreen({
   id: string;
   tail: boolean;
   focusSeq?: number | null;
+  scheduleNew?: boolean;
   services: PhoneConversationServices;
   navigation: PhoneNavigation;
   title?: (data: NonNullable<ConversationStore["state"]["data"]>) => string;
@@ -3846,6 +3851,26 @@ export function ConversationScreen({
       revalidateIfStale: false,
     },
   );
+  const watch = services.watchTimeline;
+  const taskForConversation = services.schedule?.api?.taskForConversation;
+  useEffect(() => {
+    if (!scheduleNew || !watch || !taskForConversation) return;
+    let cancelled = false;
+    const off = watch("app", (message) => {
+      if (message && message.type !== "schedule_changed") return;
+      void taskForConversation(id)
+        .then((task) => {
+          if (cancelled || !task) return;
+          cancelled = true;
+          navigation.replace(`/schedule/${encodeURIComponent(task.id)}`);
+        })
+        .catch(() => undefined);
+    });
+    return () => {
+      cancelled = true;
+      off();
+    };
+  }, [scheduleNew, watch, taskForConversation, id, navigation]);
 
   if (error && !opening)
     return (

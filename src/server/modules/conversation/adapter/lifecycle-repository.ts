@@ -493,6 +493,7 @@ function search(
         WHERE t.status = 'active' AND (
           t.target_conversation_id = c.id
           OR t.last_delivery_conversation_id = c.id
+          OR t.edit_conversation_id = c.id
           OR EXISTS (
             SELECT 1 FROM scheduled_task_involvements i
             WHERE i.task_id = t.id AND i.conversation_id = c.id

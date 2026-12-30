@@ -103,6 +103,7 @@
 
 ### この機能の前提
 
+- 会話の画面の URL に `schedule_new=1` が付いているときは、新規作成の画面から開いた会話として扱う。配信の `schedule_changed` を受けたら `GET /api/schedule/conversations/:id/task` を読み、タスクがあればそのタスクの詳細の画面に置き換える (`features/scheduled-task-chat.md`「画面 (PC)」)
 - 会話のイベントの保存、配信、ランナーへの操作の送り方、Agent SDK の Port と偽物は `features/runtime.md` が正本である。本書は、そのイベントをどう表示し、操作をどう扱うかを決める
 - 主のウィンドウ・入力欄・メニューの行の作りは `features/buffer-ui.md` が正本である。本書は、会話の画面に出す行と、会話に固有のキーを決める
 - 会話を完了にする・取り下げる・削除する・終了した会話の一覧は `features/conversation-lifecycle.md`、設計を承認した後の会話と worktree の作成は `features/design-implementation.md`、通常の worktree の作成は `features/worktree-terminal.md`、ストックとスレッドは `features/stock-thread.md` が持つ

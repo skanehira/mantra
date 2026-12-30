@@ -981,7 +981,7 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
 - `merge` は、マージの状態 (`queued`・`merging`・`failed`・`merged`) があるカードに `features/merge-approval.md`「マージの進み具合と失敗の記録」の形で入れ、どちらでもなければ `null` にする。マージ待ちのカードはマージ承認のカラムに置き、`sign` を待ちにする。マージ中のカードは、会話の工程が完了でもマージ承認のカラムに置き、`sign` を作業中にする。`merged` はカードの置き場所を変えない (マージが済んだ直後は会話の工程が完了なので完了のカラムに置かれ、その後の工程の変化に従う)
 - `prMerge` は、PR の自動マージの記録があるカードに `features/merge-approval.md`「PR の自動マージの状態 (`prMerge`)」の形で入れ、行が無ければ `null` にする。`prMerge.state` が `waiting_human` のカードのうち、判断待ちの行を除くものはセクションを指示待ちにし、`status` に理由の文を入れる。`creating` のカードは `status` を `PR を作っています…` とする
 - `workDurationMs` は、完了のカラムの記号が完了のカードだけに、作業にかかった時間をミリ秒で入れる。ほかのカードと、時間を出せないカードでは `null` とする。求め方は「完了のカードの作業にかかった時間」に従う
-- `scheduleTasks` と `scheduleTaskCount` は、その会話に結び付いた有効な定期タスクの一覧 (次の回の早い順に 2 件まで、`{ "id", "title", "frequency", "nextRunAt" }`) と、その件数である。終了した会話では `scheduleTasks` を空配列にし、`scheduleTaskCount` を 0 にする (`features/scheduled-tasks.md`「配信と更新」)
+- `scheduleTasks` と `scheduleTaskCount` は、その会話に結び付いた有効な定期タスクの一覧 (次の回の早い順に 2 件まで、`{ "id", "title", "frequency", "nextRunAt" }`) と、その件数である。結び付いたタスクは、`target_conversation_id`・`last_delivery_conversation_id`・`scheduled_task_involvements`・`edit_conversation_id` のどれかがその会話を指すタスクである (`features/scheduled-tasks.md`「会話の見出しの時計と印」)。終了した会話では `scheduleTasks` を空配列にし、`scheduleTaskCount` を 0 にする (`features/scheduled-tasks.md`「配信と更新」)
 - 失敗: `project` のプロジェクトが無いか解除済みなら 404 `not_found`
 
 ### GET /api/projects

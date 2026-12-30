@@ -182,6 +182,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `design_completions` | ランナー | 設計の完了、作成予約と実装先を記録する。設計の会話を削除したときは外部キーにより対応も消える |
 | `conversation_creations` | ランナー | AI が新しい会話を作る依頼の予約、作った会話と元の会話の対応を記録する。元の会話を削除したときは外部キーにより対応も消え、作った会話を削除しても記録は残る (`features/conversation-creation.md`) |
 | `scheduled_tasks`、`scheduled_task_deliveries`、`scheduled_task_involvements` | ランナー | 定期タスクの管理の操作と配達と会話の削除による紐付けの解除を 1 つの列で行うのはランナーである。画面のサーバーは読み取り、変更はランナーの口へ渡す (`features/scheduled-tasks.md`) |
+| `scheduled_tasks.edit_conversation_id` | ランナー | 定期タスクの編集の会話の作成と紐付け、会話を消したときの解除と起動時の修復を書くのはランナーである。画面のサーバーは読み取り、変更はランナーの口へ渡す (`features/scheduled-task-chat.md`) |
 | `worktrees.keep_after_conversation` | ランナー | CLI の会話から引き継ぐ worktree に付け、会話の確定と同時に書く (`features/conversation-resume.md`「CLI の会話を開く」) |
 | `cli_session_imports` | ランナー、画面のサーバー | ランナーが試行と成功の記録を書く。画面のサーバーは、会話の削除と同時に対応行のリンクを外す |
 | `conversations.codex_import_tools` | ランナー | Codex の引き継ぎとスレッドの分岐、エージェントの切り替えで書く (`features/agent.md`「アプリのツール」) |
@@ -255,13 +256,14 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/improvement-items/:id/comments` | 変更の単位にコメントし、AI に返信を頼む。コメントと引用を保存して返信を列に入れたら応答を返す (`features/improvements.md`「コメントと AI の返信」) | `body` (1〜2,000 文字)、`quote?` (引用。`source` (`diff` / `file` / `background`)、`path`・`start`・`end` (`diff` と `file` のとき)、`lines`。200 行・合計 20,000 文字まで) | `comment` (`id`・`author`・`body`・`quote`・`changedDiff`・`failed`・`createdAt`) |
 | POST | `/improvements/round` | 手動の回を始める。拾う会話の件数 (`pickLimit`) を指定できる。改善を止めているときは `pickLimit` を指定したときだけ始め、無ければ 409 を返す。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」、`features/improvements.md`「POST `/api/improvements/round`」) | `pickLimit?` (1 以上の整数。手動の回で拾う会話の件数。改善を止めているときは必須。省略時は上限なし) | なし (202) |
 | POST | `/improvements/round/retry` | やり直しの回を始める。拾う会話は拾わず、`improvement_retry_items` に残した候補と教訓だけを処理する。改善を止めていても始める。回が動いていれば 409、やり直す対象が無ければ 409 を返す。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」、`features/improvements.md`「POST `/api/improvements/round/retry`」) | なし | なし (202) |
-| POST | `/schedule/tasks` | 定期タスクを作る (`features/scheduled-tasks.md`「API」) | `title`、`prompt`、`timing`、`target`、`actor_conversation_id?` | 作ったタスク |
+| POST | `/schedule/tasks` | 定期タスクを作る (`features/scheduled-tasks.md`「API」) | `title`、`prompt`、`timing`、`target`、`actor_conversation_id?`、`edit_conversation_id?` | 作ったタスク |
 | POST | `/schedule/tasks/:id/edit` | 定期タスクを変える。一時停止と再開もここで行う | `expected_revision`、`title?`、`prompt?`、`timing?`、`target?`、`active?`、`actor_conversation_id?` | 変えたタスク |
 | POST | `/schedule/tasks/:id/run` | 定期タスクの指示を今すぐ 1 回配達する | `expected_revision` | `conversation_id`、`conversation_title`、`delivered_at` |
 | POST | `/schedule/tasks/:id/delete` | 定期タスクと配達の記録を消す | `expected_revision` | `deleted: true` |
 | POST | `/schedule/tasks/clear-ended` | 終了した定期タスクと配達の記録を消す | なし | `deleted` (件数) |
 | POST | `/schedule/retry` | 終了した会話が応答に戻ったときに、その会話を `new_once` の配達先とする配達できない有効なタスクをもう一度試す (`features/scheduled-tasks.md`「配達と管理の操作の順」) | `conversation_id` | なし |
 | POST | `/schedule/detach` | 削除した会話を配達先にしていた `new_once` のタスクの紐付けを解除する (`features/scheduled-tasks.md`「会話の削除による紐付けの解除」) | `conversation_ids` (消した会話とスレッドの ID の配列) | なし |
+| POST | `/schedule/tasks/:id/edit-conversation` | 定期タスクの編集の会話を用意する。無ければ会話を作って紐付け、残っている会話があればそれを返す (`features/scheduled-task-chat.md`「会話の作成と紐付け」) | なし | `conversation_id`、`created` |
 | POST | `/test/clock/advance` | テスト用の時計を進める。`MANTRA_FAKE_CLOCK=1` のときだけ登録する (`features/operations.md`「環境変数」) | `ms` | `now` |
 | GET | `/agents/:agent/models` | エージェントのモデル一覧と接続先の利用可否 | クエリ `apiProvider?` | `models`、`apiProviders` (`features/agent.md`「モデルの一覧」) |
 | GET | `/health` | 生きているかと版 | なし | `pid`、`started_at`、`version` |
@@ -1030,7 +1032,7 @@ type ClientMessage =
 - 一覧、ツリー、プロジェクトの画面は `inbox` を購読する。`changed` を受けたら、表示している一覧を API で読み直す
 - 改善案の画面、左のツリー、スマホの一覧は `improvements` を購読する。`changed` を受けたら、`GET /api/improvements` で読み直す (`features/improvements.md`「一覧のツリーの件数」)。改善案の画面が開いているあいだだけ、まだ消費していない会話の数の store が `inbox` も購読し、`changed` を受けたら数だけを `GET /api/improvements/unconsumed-conversations` で読み直す (`features/improvements.md`「画面 (PC)」)。左のツリーとスマホの一覧の件数の store は `inbox` を購読しない
 - 改善案の進捗の画面は `improvements` と `app` を購読し、`changed` か `settings_changed` を受けたら、`GET /api/improvements/progress` で読み直す (`features/improvements.md`「改善案の進捗の画面 (PC)」)
-- 定期タスクの一覧と詳細の画面、会話の画面、一覧のボードは `app` を購読し、`schedule_changed` を受けたら、それぞれの API (`GET /api/schedule/tasks`、`GET /api/conversations/:id`、`GET /api/inbox` など) で読み直す (`features/scheduled-tasks.md`「配信と更新」)
+- 定期タスクの一覧と詳細の画面、会話の画面、一覧のボードは `app` を購読し、`schedule_changed` を受けたら、それぞれの API (`GET /api/schedule/tasks`、`GET /api/conversations/:id`、`GET /api/inbox` など) で読み直す (`features/scheduled-tasks.md`「配信と更新」))
 - `inbox` の購読要求に `ack: true` があれば、サーバーは購読を登録してから、要求した接続だけに `subscribed` を返す。`payload` は `{}` とする。受付の確認と所属変更の扱いは `features/workspaces.md`「読み込みと配信の順」に従う
 - 画面のサーバーは、ランナーの `project` の知らせを受けるたびに、`inbox` へ `changed` を出す。`conversation` と `conversation_parts` の知らせでは、次の表で出すかを決める。`conversations_deleted` では、常に消した会話の ID とプロジェクトの ID を付けて出す
 
@@ -1121,7 +1123,7 @@ type OpenParams = {
   model: string | null; // 実行時のモデル。Ollama Cloud と Fireworks では既定を使うときも ID を渡す
   permissionMode: "bypassPermissions" | "default" | "acceptEdits" | "plan";
   appendSystemPrompt: string; // 追加の指示 (features/conversation.md「AI の実行の設定」)
-  systemPromptSnapshot?: boolean; // false のとき、記録したシステムプロンプトを使わず要求ごとに作り直す (features/stock-thread.md「スレッドの AI への指示」)
+  systemPromptSnapshot?: boolean; // false のとき、記録したシステムプロンプトを使わず要求ごとに作り直す (features/stock-thread.md「スレッドの AI への指示」、features/scheduled-task-chat.md)
   readOnlyTools?: { roots: readonly string[] }; // 改善案の AI のセッションで、読み取りと検索のツールだけを渡す (features/improvements.md「改善案の AI のセッション」)。roots は読み取りを許すパス (ディレクトリかファイル。個人の指示では対象のパス)
   effort?: string | null; // 実行の effort。Claude Code のクラウド接続でモデルの既定より高い effort を使うとき (features/agent.md「改善案の AI のセッション」)。Codex は呼び出し元から渡さず、アダプターが既定のモデルの supportedReasoningEfforts の最後の値を使う
   harness?: { path: string }; // 渡すハーネスのディレクトリ (features/harness.md「実行に渡すもの」)。ディレクトリが無ければ渡さない
@@ -1199,7 +1201,7 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 | 再開 | `options.resume` に保存した `session_id`、`cwd` に `conversations.cwd` を渡す。許可の設定・アプリのツールは毎回同じものを渡す |
 | 共通の `options` | `cwd`、`model` (`null` なら渡さない)、`permissionMode` (既定は `bypassPermissions` と `allowDangerouslySkipPermissions: true`)、`includePartialMessages: true`、`forwardSubagentText: true` (サブエージェントの発言を流させる。`features/subagent.md`)、`canUseTool`、`mcpServers`、`allowedTools` (`AppTool.autoAllow` が真のアプリのツール。`features/conversation.md`「AI に渡すツール」)、`settings` (`cleanupPeriodDays: 36500` と「Claude Code の実行でタイムラインを渡す」の `enabledPlugins`)。`OpenParams.harness` があれば `plugins` も渡す (`features/harness.md`「実行に渡すもの」)。Ollama Cloud の会話では `effort: "max"` も渡す (`features/agent.md`「Claude Code から Ollama Cloud に接続する」)。会話の実行では `settingSources` は渡さない (端末と同じ設定を読む) |
 | 追加のディレクトリ | `OpenParams.additionalDirectories` があれば `options.additionalDirectories` に渡す。反映に失敗したときの会話で、2 つ目以降の改善案の作業場所を渡す (`features/improvements.md`「改善案の AI のセッション」)。Codex では、`thread/start` と `thread/resume` の `runtimeWorkspaceRoots` に `cwd` と合わせて渡す |
-| 追加の指示 | `systemPrompt: { type: "preset", preset: "claude_code", append: <appendSystemPrompt>, ...(OpenParams.systemPromptSnapshot === false && { snapshot: false }) }` で、Claude Code のシステムプロンプトの末尾に足す。再開のたびに同じ文を渡す。`snapshot: false` のときは、会話で記録したシステムプロンプトを使わず、毎回作り直した文を送る |
+| 追加の指示 | `systemPrompt: { type: "preset", preset: "claude_code", append: <appendSystemPrompt>, ...(OpenParams.systemPromptSnapshot === false && { snapshot: false }) }` で、Claude Code のシステムプロンプトの末尾に足す。再開のたびに同じ文を渡す。`snapshot: false` のときは、会話で記録したシステムプロンプトを使わず、毎回作り直した文を送る (スレッドと定期タスクの編集の会話) |
 | 指示の送信 | `{ type: "user", message: { role: "user", content }, parent_tool_use_id: null, origin: { kind: "human" } }` を入力の流れへ足す。画像は base64 の `image` ブロックにする |
 | 停止 | `Query.interrupt()` を呼ぶ。続けて、最後に受けた `background_tasks_changed` の集合のタスクごとに `stopTask(taskId)` を呼ぶ。前景のツールは `Query.interrupt()` が止め、`stopTask` は呼ばない (下の「停止で止めるタスク」)。`stopTask` が失敗しても止める操作は失敗にせず、ログに残す |
 | 発言の手前からの作り直し | `options.resume` に保存した `session_id`、`options.resumeSessionAt` に `resumeAt.sessionAt`、`options.resumeDropsTurn` に `resumeAt.dropsTurn` を渡して開く。`Query.initializationResult()` を待ち、失敗ならその文を返す。`session_id` は変わらない (同じ記録のファイルに枝分かれして追記される) |

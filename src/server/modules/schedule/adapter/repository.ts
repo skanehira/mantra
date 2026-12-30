@@ -41,6 +41,7 @@ type TaskRow = {
   last_delivery_conversation_id: string | null;
   last_error: string | null;
   history_pruned: number;
+  edit_conversation_id: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -76,6 +77,7 @@ function toTask(row: TaskRow): StoredTask {
     lastDeliveryConversationId: row.last_delivery_conversation_id,
     lastError: row.last_error,
     historyPruned: row.history_pruned === 1,
+    editConversationId: row.edit_conversation_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -128,6 +130,10 @@ export function createScheduleReadRepository(sqlite: Database.Database) {
       lastDeliveredAt: task.lastDeliveredAt,
       lastError: task.lastError,
       historyPruned: task.historyPruned,
+      editConversationId:
+        task.editConversationId !== null && conversationRow(task.editConversationId) !== undefined
+          ? task.editConversationId
+          : null,
       createdAt: task.createdAt,
       updatedAt: task.updatedAt,
       lastDelivery:
@@ -154,6 +160,14 @@ export function createScheduleReadRepository(sqlite: Database.Database) {
     const row = sqlite.prepare("SELECT * FROM scheduled_tasks WHERE id = ?").get(id) as
       | TaskRow
       | undefined;
+    return row ? toTask(row) : null;
+  };
+  const getStoredByEditConversation = (conversationId: string): StoredTask | null => {
+    const row = sqlite
+      .prepare(
+        "SELECT * FROM scheduled_tasks WHERE edit_conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT 1",
+      )
+      .get(conversationId) as TaskRow | undefined;
     return row ? toTask(row) : null;
   };
   const projectResolved = (id: string): ResolvedAgent | null => {
@@ -208,6 +222,10 @@ export function createScheduleReadRepository(sqlite: Database.Database) {
     listTasks: (): ScheduleTaskView[] => sortTasksForList(allTasks()).map(taskView),
     getTask: (id: string): ScheduleTaskView | null => {
       const task = getStored(id);
+      return task ? taskView(task) : null;
+    },
+    getTaskByEditConversation: (conversationId: string): ScheduleTaskView | null => {
+      const task = getStoredByEditConversation(conversationId);
       return task ? taskView(task) : null;
     },
     listDeliveries: (

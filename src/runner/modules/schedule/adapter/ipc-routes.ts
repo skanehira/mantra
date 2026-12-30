@@ -4,6 +4,7 @@ import {
   scheduleCreateIpcSchema,
   scheduleDeleteIpcSchema,
   scheduleDetachIpcSchema,
+  scheduleEditConversationIpcSchema,
   scheduleEditIpcSchema,
   scheduleRetryIpcSchema,
   scheduleRunIpcSchema,
@@ -28,6 +29,9 @@ export function createScheduleIpcRoutes(deps: { service: ScheduleService }): Hon
       agent: parsed.data.agent,
       apiProvider: parsed.data.apiProvider,
       model: parsed.data.model,
+      ...(parsed.data.edit_conversation_id === undefined
+        ? {}
+        : { editConversationId: parsed.data.edit_conversation_id }),
       ...(parsed.data.actor_conversation_id === undefined
         ? {}
         : { actorConversationId: parsed.data.actor_conversation_id }),
@@ -77,6 +81,15 @@ export function createScheduleIpcRoutes(deps: { service: ScheduleService }): Hon
     });
     if (result.isErr()) return c.json(result.error.body, result.error.status as 400);
     return c.json({ task: service.repo.taskView(result.value) });
+  });
+  app.post("/schedule/tasks/:id/edit-conversation", async (c) => {
+    const parsed = scheduleEditConversationIpcSchema.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsed.success) return c.json(invalid(), 400);
+    const result = await service.ensureEditConversation(c.req.param("id"));
+    if (result.isErr()) return c.json(result.error.body, result.error.status as 400);
+    return c.json(result.value);
   });
   app.post("/schedule/tasks/:id/run", async (c) => {
     const parsed = scheduleRunIpcSchema.safeParse(await c.req.json().catch(() => null));

@@ -41,6 +41,7 @@ type TaskRow = {
   last_delivery_conversation_id: string | null;
   last_error: string | null;
   history_pruned: number;
+  edit_conversation_id: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -81,6 +82,7 @@ function toTask(row: TaskRow): StoredTask {
     lastDeliveryConversationId: row.last_delivery_conversation_id,
     lastError: row.last_error,
     historyPruned: row.history_pruned === 1,
+    editConversationId: row.edit_conversation_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -148,8 +150,8 @@ export function createScheduleRepository(
     sqlite
       .prepare(
         `INSERT INTO scheduled_tasks
-          (id, title, prompt, timing, target_kind, target_conversation_id, target_project_id, agent, api_provider, model, status, next_run_at, revision, last_delivered_at, last_occurrence_at, last_delivery_conversation_id, last_error, history_pruned, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, title, prompt, timing, target_kind, target_conversation_id, target_project_id, agent, api_provider, model, status, next_run_at, revision, last_delivered_at, last_occurrence_at, last_delivery_conversation_id, last_error, history_pruned, edit_conversation_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         task.id,
@@ -170,6 +172,7 @@ export function createScheduleRepository(
         task.lastDeliveryConversationId,
         task.lastError,
         task.historyPruned ? 1 : 0,
+        task.editConversationId,
         task.createdAt,
         task.updatedAt,
       );
@@ -183,7 +186,7 @@ export function createScheduleRepository(
           target_project_id = ?, agent = ?, api_provider = ?, model = ?, status = ?,
           next_run_at = ?, revision = ?,
           last_delivered_at = ?, last_occurrence_at = ?, last_delivery_conversation_id = ?,
-          last_error = ?, history_pruned = ?, updated_at = ?
+          last_error = ?, history_pruned = ?, edit_conversation_id = ?, updated_at = ?
          WHERE id = ?`,
       )
       .run(
@@ -204,6 +207,7 @@ export function createScheduleRepository(
         task.lastDeliveryConversationId,
         task.lastError,
         task.historyPruned ? 1 : 0,
+        task.editConversationId,
         task.updatedAt,
         task.id,
       );
@@ -286,6 +290,10 @@ export function createScheduleRepository(
       lastDeliveredAt: task.lastDeliveredAt,
       lastError: task.lastError,
       historyPruned: task.historyPruned,
+      editConversationId:
+        task.editConversationId !== null && conversationRow(task.editConversationId) !== undefined
+          ? task.editConversationId
+          : null,
       createdAt: task.createdAt,
       updatedAt: task.updatedAt,
       lastDelivery:
@@ -358,6 +366,42 @@ export function createScheduleRepository(
           .all(...conversationIds) as TaskRow[]
       ).map(toTask);
     },
+    tasksEditingConversations: (conversationIds: string[]): StoredTask[] => {
+      if (conversationIds.length === 0) return [];
+      const placeholders = conversationIds.map(() => "?").join(", ");
+      return (
+        sqlite
+          .prepare(
+            `SELECT * FROM scheduled_tasks
+             WHERE edit_conversation_id IN (${placeholders})
+             ORDER BY created_at ASC, id ASC`,
+          )
+          .all(...conversationIds) as TaskRow[]
+      ).map(toTask);
+    },
+    tasksWithMissingEditConversation: (): StoredTask[] =>
+      (
+        sqlite
+          .prepare(
+            `SELECT * FROM scheduled_tasks
+             WHERE edit_conversation_id IS NOT NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM conversations WHERE conversations.id = scheduled_tasks.edit_conversation_id
+               )
+             ORDER BY created_at ASC, id ASC`,
+          )
+          .all() as TaskRow[]
+      ).map(toTask),
+    editTasksForConversation: (conversationId: string): StoredTask[] =>
+      (
+        sqlite
+          .prepare(
+            `SELECT * FROM scheduled_tasks
+             WHERE edit_conversation_id = ?
+             ORDER BY created_at ASC, id ASC`,
+          )
+          .all(conversationId) as TaskRow[]
+      ).map(toTask),
     tasksWithMissingTargetConversation: (): StoredTask[] =>
       (
         sqlite

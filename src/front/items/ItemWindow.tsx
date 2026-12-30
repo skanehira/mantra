@@ -79,6 +79,7 @@ const METRICS: Record<BufferSide, { fontSize: number; lineHeight: number; markWi
   main: { fontSize: 14, lineHeight: 26, markWidth: 20 },
   side: { fontSize: 14, lineHeight: 26, markWidth: 20 },
   right: { fontSize: 13, lineHeight: 22, markWidth: 16 },
+  "schedule-conversation": { fontSize: 14, lineHeight: 26, markWidth: 20 },
 };
 const PAD_RIGHT: Record<BufferSide, number> = {
   tree: 8,
@@ -87,6 +88,7 @@ const PAD_RIGHT: Record<BufferSide, number> = {
   main: 16,
   side: 16,
   right: 12,
+  "schedule-conversation": 16,
 };
 const FULL_PAD_LEFT = 4;
 // scrollWidth は整数に丸めた値で、文字の幅の端数を切り捨てることがある

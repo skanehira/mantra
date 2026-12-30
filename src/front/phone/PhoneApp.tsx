@@ -292,6 +292,7 @@ function Screen({
           id={screen.thread ?? screen.id}
           tail={screen.tail}
           focusSeq={screen.seq}
+          scheduleNew={screen.scheduleNew}
           services={services.conversations}
           navigation={navigation}
           {...(screen.thread ? { title: threadTitle, parent: screen.id } : {})}
@@ -573,6 +574,13 @@ export function mountPhone(): void {
     now,
     schedule,
     notify: flash.show,
+    startConversation: async (projectId) => {
+      const started = await createConversationRequest(request)<{
+        conversation: Conversation;
+        notice: string | null;
+      }>("/conversations", "POST", { projectId, workspace: { kind: "project" } });
+      return started.conversation.id;
+    },
   };
   const conversations: PhoneConversationServices = {
     store: (id) => {

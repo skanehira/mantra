@@ -142,6 +142,7 @@ export type StoredTask = {
   lastDeliveryConversationId: string | null;
   lastError: string | null;
   historyPruned: boolean;
+  editConversationId: string | null;
   createdAt: number;
   updatedAt: number;
 };

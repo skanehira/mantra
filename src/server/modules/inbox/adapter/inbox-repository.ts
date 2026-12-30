@@ -237,6 +237,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
           (task) =>
             task.targetConversationId === conversationId ||
             task.lastDeliveryConversationId === conversationId ||
+            task.editConversationId === conversationId ||
             involved.has(task.id),
         )
         .map((task) => ({

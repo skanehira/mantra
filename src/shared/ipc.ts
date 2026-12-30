@@ -19,6 +19,7 @@ import {
   patchScheduleTaskBodySchema,
   runScheduleTaskBodySchema,
   scheduleDetachBodySchema,
+  scheduleEditConversationBodySchema,
   scheduleRetryBodySchema,
 } from "./schedule/api";
 
@@ -201,6 +202,7 @@ export const scheduleEditIpcSchema = patchScheduleTaskBodySchema.extend({
 export const scheduleRunIpcSchema = runScheduleTaskBodySchema;
 export const scheduleDeleteIpcSchema = deleteScheduleTaskBodySchema;
 export const scheduleClearEndedIpcSchema = clearEndedScheduleTasksBodySchema;
+export const scheduleEditConversationIpcSchema = scheduleEditConversationBodySchema;
 export const scheduleRetryIpcSchema = scheduleRetryBodySchema;
 export const scheduleDetachIpcSchema = scheduleDetachBodySchema;
 export const RELEASE_RESERVATION_PREFIX = "runner-release:";

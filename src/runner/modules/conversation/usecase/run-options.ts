@@ -78,6 +78,7 @@ export class RunOptions {
   private designReview?: DesignReviewDelivery;
   private stockBatch?: StockBatchPreparer;
   private providers: ((conversation: Conversation, harness: AgentHarness | null) => string)[] = [];
+  private systemPromptRebuilds: ((conversation: Conversation) => boolean)[] = [];
   private directories: ((conversation: Conversation) => string[])[] = [];
   private guards: ((
     conversation: Conversation,
@@ -99,6 +100,9 @@ export class RunOptions {
     provider: (conversation: Conversation, harness: AgentHarness | null) => string,
   ): void {
     this.providers.push(provider);
+  }
+  registerSystemPromptRebuild(predicate: (conversation: Conversation) => boolean): void {
+    this.systemPromptRebuilds.push(predicate);
   }
   registerAdditionalDirectories(provider: (conversation: Conversation) => string[]): void {
     this.directories.push(provider);
@@ -217,7 +221,10 @@ export class RunOptions {
       appTools: this.tools.all(conversation.kind),
       ...this.projectSettings(conversation),
       appendSystemPrompt: this.instructions(conversation, harness),
-      ...(conversation.kind === "thread" && { systemPromptSnapshot: false }),
+      ...((conversation.kind === "thread" ||
+        this.systemPromptRebuilds.some((predicate) => predicate(conversation))) && {
+        systemPromptSnapshot: false,
+      }),
     };
   }
   instructions(conversation: Conversation, harness: AgentHarness | null = this.harness()): string {

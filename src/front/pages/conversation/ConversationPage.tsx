@@ -1,4 +1,4 @@
-import { useContext, useSyncExternalStore, type ReactNode } from "react";
+import { useContext, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { queuedStockIds } from "../../../shared/conversation/api";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 会話画面のキーと入力欄の操作を登録し、画面を離れると解除する
 import { useEffect } from "react";
@@ -33,6 +33,7 @@ export function ConversationPage({
   columns,
   monitor,
   aside,
+  scheduleNew,
 }: {
   session: ConversationSession;
   activity?: ReactNode;
@@ -50,9 +51,35 @@ export function ConversationPage({
   columns?: ColumnDef[];
   monitor?: WorkMonitor;
   aside?: ReactNode;
+  scheduleNew?: {
+    subscribe: (topic: string, listener: (message?: { type: string }) => void) => () => void;
+    loadTask: () => Promise<{ id: string } | null>;
+    openTask: (taskId: string) => void;
+  };
 }) {
   const splitId = useContext(SplitWindowContext) ?? undefined;
+  const scheduleNewRef = useRef(scheduleNew);
+  scheduleNewRef.current = scheduleNew;
+  const scheduleNewSubscribe = scheduleNew?.subscribe;
+  const scheduleNewOpened = useRef(false);
   const { data } = useSyncExternalStore(session.subscribe, session.snapshot, session.snapshot);
+  useEffect(() => {
+    if (!scheduleNewSubscribe) return;
+    const off = scheduleNewSubscribe("app", (message) => {
+      if (message && message.type !== "schedule_changed") return;
+      const config = scheduleNewRef.current;
+      if (!config || scheduleNewOpened.current) return;
+      void config
+        .loadTask()
+        .then((task) => {
+          if (!task || scheduleNewOpened.current) return;
+          scheduleNewOpened.current = true;
+          config.openTask(task.id);
+        })
+        .catch(() => undefined);
+    });
+    return off;
+  }, [scheduleNewSubscribe, session.id]);
   useEffect(() => {
     const disconnect = session.connect(monitor, splitId);
     const unsubscribe = subscribe?.(session, monitor, splitId);

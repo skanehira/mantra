@@ -123,6 +123,7 @@ import { createScheduleService } from "./modules/schedule/usecase/schedule-servi
 import { registerScheduleTools } from "./modules/schedule/adapter/schedule-tools";
 import { createScheduleIpcRoutes } from "./modules/schedule/adapter/ipc-routes";
 import { systemTimeZone } from "../shared/schedule/timing";
+import { editConversationInstructions } from "./modules/schedule/domain/edit-conversation";
 import { questionGuidance } from "./modules/recap/domain/question-guidance";
 import { TitleSummaries } from "./modules/conversation/usecase/summarize-title";
 import { createTaskCategoryClassifier } from "./modules/conversation/usecase/classify-task-categories";
@@ -477,6 +478,19 @@ export async function startRunnerApp(options: {
         }),
     });
     const implementationStore = createImplementationStore(database.sqlite);
+    const schedule = createScheduleService({
+      runtime,
+      repo: createScheduleRepository(database.sqlite, {
+        ...defaultRetentionLimits,
+        ...options.scheduleRetention,
+      }),
+      models: (selected, apiProvider) => agent.models(selected, apiProvider),
+      clock,
+      id: ulid,
+      timeZone: options.timeZone ?? systemTimeZone(),
+      changed: () => changes.publish({ kind: "schedule" }),
+      log: (message, error) => log({ level: "warn", component: "runner.schedule", message, error }),
+    });
     runtime.runOptions.registerHarness(harness);
     runtime.runOptions.registerInstructions(questionGuidance);
     runtime.runOptions.registerInstructions(stageInstructions);
@@ -489,6 +503,12 @@ export async function startRunnerApp(options: {
     runtime.runOptions.registerInstructions(() => historyInstructions);
     runtime.runOptions.registerInstructions((_conversation, current) =>
       harnessInstructions(current),
+    );
+    runtime.runOptions.registerInstructions((conversation) =>
+      editConversationInstructions(schedule.repo.editTasksForConversation(conversation.id)),
+    );
+    runtime.runOptions.registerSystemPromptRebuild(
+      (conversation) => schedule.repo.editTasksForConversation(conversation.id).length > 0,
     );
     runtime.subscribe((signal) => {
       if (signal.type === "conversationCompleted")
@@ -887,19 +907,6 @@ export async function startRunnerApp(options: {
     });
     registerTimelineTools(runtime.tools, store);
     registerHistoryTools(runtime.tools, store);
-    const schedule = createScheduleService({
-      runtime,
-      repo: createScheduleRepository(database.sqlite, {
-        ...defaultRetentionLimits,
-        ...options.scheduleRetention,
-      }),
-      models: (selected, apiProvider) => agent.models(selected, apiProvider),
-      clock,
-      id: ulid,
-      timeZone: options.timeZone ?? systemTimeZone(),
-      changed: () => changes.publish({ kind: "schedule" }),
-      log: (message, error) => log({ level: "warn", component: "runner.schedule", message, error }),
-    });
     registerScheduleTools(runtime.tools, {
       service: schedule,
       conversation: (id) => {

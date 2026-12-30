@@ -10,7 +10,9 @@ import {
   scheduleClearEndedResponseSchema,
   scheduleDeleteResponseSchema,
   scheduleDeliveriesResponseSchema,
+  scheduleConversationTaskResponseSchema,
   scheduleDetailResponseSchema,
+  scheduleEditConversationResponseSchema,
   scheduleListResponseSchema,
   scheduleProjectsResponseSchema,
   scheduleRunResponseSchema,
@@ -137,6 +139,21 @@ export function createScheduleApi(fetcher: typeof fetch) {
       return scheduleClearEndedResponseSchema.parse(
         await send("POST", "/api/schedule/tasks/clear-ended", {}),
       );
+    },
+    editConversation: async (id: string): Promise<{ conversationId: string; created: boolean }> => {
+      return scheduleEditConversationResponseSchema.parse(
+        await send("POST", `${taskUrl(id)}/edit-conversation`, {}),
+      );
+    },
+    taskForConversation: async (conversationId: string): Promise<ScheduleTaskView | null> => {
+      try {
+        return scheduleConversationTaskResponseSchema.parse(
+          await request(`/api/schedule/conversations/${encodeURIComponent(conversationId)}/task`),
+        ).task;
+      } catch (error) {
+        if (error instanceof ScheduleApiError && error.status === 404) return null;
+        throw error;
+      }
     },
     timeZone: async (): Promise<string> => {
       try {

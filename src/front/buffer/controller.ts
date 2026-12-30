@@ -93,6 +93,9 @@ type KeymapSaveResult =
 
 export const NOTIFICATIONS_SIDE = "notifications";
 export const SIDE_FILE = "side";
+export const SCHEDULE_CONVERSATION_SIDE = "schedule-conversation";
+export const scheduleConversationHost = (splitId: string): string =>
+  `${splitId}:${SCHEDULE_CONVERSATION_SIDE}`;
 export const SplitWindowContext = createContext<string | null>(null);
 const conversationSplitViews = ["conversation", "side-file", "side-markdown-file"];
 export type SideWindowControls = { close(): void; only(fromSide: boolean): void };
@@ -113,6 +116,7 @@ export type PromptSpec = {
   itemId?: string;
   label: string;
   registration?: () => ReactNode;
+  embedded?: true;
   target: string;
   verb: string;
   initialText?: string;
@@ -373,6 +377,30 @@ type ActionInterceptor = {
   run(context: ActionContext): boolean | Promise<boolean>;
 };
 type WindowRegistration = { handle: WindowHandle; initialized: boolean };
+type SavedWindowState = {
+  active: string;
+  mode: Mode;
+  prefix: string;
+  prefixChoices: readonly KeymapEntry[];
+  number: string;
+  prompt: PromptSpec | null;
+  promptId: number;
+  promptImage: string | null;
+  promptDraft: string;
+  promptOrigin: string;
+};
+type ScheduleConversationScope = {
+  active: "schedule-conversation" | "prompt";
+  mode: Mode;
+  prefix: string;
+  prefixChoices: readonly KeymapEntry[];
+  number: string;
+  prompt: PromptSpec | null;
+  promptId: number;
+  promptImage: string | null;
+  promptDraft: string;
+  promptOrigin: string;
+};
 export type OuterButton = { open(this: void): void | Promise<void> };
 type OuterMenuRegistration = { view: string; menu: () => OuterMenu<OuterButton> };
 const noOuterMenu: OuterMenu<OuterButton> = { before: [], after: [] };
@@ -420,8 +448,8 @@ const imeActions: [string, string, string][] = [
 ];
 
 export class BufferController {
-  readonly actions = new ActionRegistry(describeDynamicAction, () => this.splitWindows?.focused);
-  readonly commands = new CommandRegistry(() => this.splitWindows?.focused);
+  readonly actions = new ActionRegistry(describeDynamicAction, () => this.activeSplitScope());
+  readonly commands = new CommandRegistry(() => this.activeSplitScope());
   readonly positions: PositionStore;
   readonly right: RightWindow;
   readonly jumps: JumpHistory;
@@ -432,6 +460,10 @@ export class BufferController {
   private state: BufferSnapshot;
   private listeners = new Set<() => void>();
   private windows = new Map<string, WindowRegistration>();
+  private scheduleScopes = new Map<string, ScheduleConversationScope>();
+  private pageWindowStates = new Map<string, SavedWindowState>();
+  private scheduleFocused: string | null = null;
+  private schedulePromptRenderers = new Map<string, (spec: PromptSpec) => ReactNode>();
   private boardMarks = new Map<string, BoardMarksStatus>();
   private splitPrompts = new Map<string, () => PromptSpec | undefined>();
   private promptUpdates = new Map<string, (text: string, cursorToEnd?: boolean) => void>();
@@ -779,7 +811,7 @@ export class BufferController {
           }
           if (line?.editLabel && line.action) return this.run(line.action);
           const prompt = this.windowPrompts.get(this.context().view);
-          const splitPrompt = this.splitPrompts.get(this.splitWindows.focused);
+          const splitPrompt = this.splitPrompts.get(this.promptHostKey());
           const spec = prompt ? prompt() : splitPrompt ? splitPrompt() : this.options.prompt?.();
           if (spec) this.openPrompt(spec);
         },
@@ -1120,7 +1152,21 @@ export class BufferController {
     if (previous.resize !== null && (overlayOpened || next.active !== previous.active))
       next.resize = null;
     this.state = next;
-    this.syncSplitRuntime(previous, this.state);
+    if (this.scheduleFocused !== null) {
+      const scope = this.ensureScheduleScope(this.scheduleFocused);
+      scope.active = next.active === "prompt" ? "prompt" : SCHEDULE_CONVERSATION_SIDE;
+      scope.mode = next.mode;
+      scope.prefix = next.prefix;
+      scope.prefixChoices = next.prefixChoices;
+      scope.number = next.number;
+      scope.prompt = next.prompt;
+      scope.promptId = next.promptId;
+      scope.promptImage = next.promptImage;
+      scope.promptDraft = this.promptDraft;
+      scope.promptOrigin = this.promptOrigin;
+    } else {
+      this.syncSplitRuntime(previous, this.state);
+    }
     const after = this.state.commandFocused ? "command" : this.state.active;
     if (!previous.number && this.state.number)
       this.numberedLines = this.busy(after) ? [] : this.window(after)?.lines();
@@ -1448,10 +1494,222 @@ export class BufferController {
       this.update({ notice: null });
   }
   private windowKey(side: string, splitId = this.splitWindows.focused): string {
-    return side === "main" || side === SIDE_FILE ? `${splitId}:${side}` : side;
+    return side === "main" || side === SIDE_FILE || side === SCHEDULE_CONVERSATION_SIDE
+      ? `${splitId}:${side}`
+      : side;
   }
   private window(side: string, splitId = this.splitWindows.focused): WindowHandle | undefined {
     return this.windows.get(this.windowKey(side, splitId))?.handle;
+  }
+  private scheduleHostSplit(hostKey: string): string | null {
+    const suffix = `:${SCHEDULE_CONVERSATION_SIDE}`;
+    if (!hostKey.endsWith(suffix)) return null;
+    const splitId = hostKey.slice(0, -suffix.length);
+    return this.splitWindows.has(splitId) ? splitId : null;
+  }
+  private activeSplitScope(): string {
+    return this.scheduleFocused !== null
+      ? scheduleConversationHost(this.scheduleFocused)
+      : this.splitWindows.focused;
+  }
+  private promptHostKey(): string {
+    return this.activeSplitScope();
+  }
+  private ensureScheduleScope(splitId: string): ScheduleConversationScope {
+    let scope = this.scheduleScopes.get(splitId);
+    if (!scope) {
+      scope = {
+        active: SCHEDULE_CONVERSATION_SIDE,
+        mode: "NORMAL",
+        prefix: "",
+        prefixChoices: [],
+        number: "",
+        prompt: null,
+        promptId: 0,
+        promptImage: null,
+        promptDraft: "",
+        promptOrigin: SCHEDULE_CONVERSATION_SIDE,
+      };
+      this.scheduleScopes.set(splitId, scope);
+    }
+    return scope;
+  }
+  private captureWindowState(): SavedWindowState {
+    return {
+      active: this.state.active,
+      mode: this.state.mode,
+      prefix: this.state.prefix,
+      prefixChoices: this.state.prefixChoices,
+      number: this.state.number,
+      prompt: this.state.prompt,
+      promptId: this.state.promptId,
+      promptImage: this.state.promptImage,
+      promptDraft: this.promptDraft,
+      promptOrigin: this.promptOrigin,
+    };
+  }
+  private enterScheduleScope(splitId: string): void {
+    if (this.scheduleFocused === splitId) return;
+    if (this.scheduleFocused !== null) this.leaveScheduleScope();
+    this.pageWindowStates.set(splitId, this.captureWindowState());
+    const scope = this.ensureScheduleScope(splitId);
+    this.scheduleFocused = splitId;
+    this.promptDraft = scope.promptDraft;
+    this.promptOrigin = scope.promptOrigin;
+    this.update(
+      {
+        active: scope.active,
+        mode: scope.mode,
+        prefix: scope.prefix,
+        prefixChoices: scope.prefixChoices,
+        number: scope.number,
+        prompt: scope.prompt,
+        promptId: scope.promptId,
+        promptImage: scope.promptImage,
+      },
+      false,
+    );
+  }
+  private leaveScheduleScope(): void {
+    const splitId = this.scheduleFocused;
+    if (splitId === null) return;
+    const scope = this.ensureScheduleScope(splitId);
+    scope.active = this.state.active === "prompt" ? "prompt" : SCHEDULE_CONVERSATION_SIDE;
+    scope.mode = this.state.mode;
+    scope.prefix = this.state.prefix;
+    scope.prefixChoices = this.state.prefixChoices;
+    scope.number = this.state.number;
+    scope.prompt = this.state.prompt;
+    scope.promptId = this.state.promptId;
+    scope.promptImage = this.state.promptImage;
+    scope.promptDraft = this.promptDraft;
+    scope.promptOrigin = this.promptOrigin;
+    const saved = this.pageWindowStates.get(splitId) ?? {
+      active: "main",
+      mode: "NORMAL" as Mode,
+      prefix: "",
+      prefixChoices: [],
+      number: "",
+      prompt: null,
+      promptId: 0,
+      promptImage: null,
+      promptDraft: "",
+      promptOrigin: "main",
+    };
+    this.pageWindowStates.delete(splitId);
+    this.scheduleFocused = null;
+    this.promptDraft = saved.promptDraft;
+    this.promptOrigin = saved.promptOrigin;
+    this.update(
+      {
+        active: saved.active,
+        mode: saved.mode,
+        prefix: saved.prefix,
+        prefixChoices: saved.prefixChoices,
+        number: saved.number,
+        prompt: saved.prompt,
+        promptId: saved.promptId,
+        promptImage: saved.promptImage,
+      },
+      false,
+    );
+  }
+  registerSchedulePromptRenderer(
+    splitId: string,
+    renderer: (spec: PromptSpec) => ReactNode,
+  ): () => void {
+    this.schedulePromptRenderers.set(splitId, renderer);
+    return () => {
+      if (this.schedulePromptRenderers.get(splitId) === renderer)
+        this.schedulePromptRenderers.delete(splitId);
+    };
+  }
+  scheduleConversationPrompt(splitId: string, conversationId: string | null): PromptSpec | null {
+    if (conversationId === null) return null;
+    const prompt =
+      this.scheduleFocused === splitId && this.state.prompt
+        ? this.state.prompt
+        : (this.scheduleScopes.get(splitId)?.prompt ?? null);
+    return prompt?.scope === conversationId ? prompt : null;
+  }
+  schedulePromptId(splitId: string): number {
+    if (this.scheduleFocused === splitId && this.state.prompt) return this.state.promptId;
+    return this.scheduleScopes.get(splitId)?.promptId ?? 0;
+  }
+  schedulePromptImage(splitId: string): string | null {
+    if (this.scheduleFocused === splitId) return this.state.promptImage;
+    return this.scheduleScopes.get(splitId)?.promptImage ?? null;
+  }
+  schedulePromptActive(splitId: string): boolean {
+    return (
+      this.scheduleFocused === splitId &&
+      this.state.active === "prompt" &&
+      this.state.prompt !== null
+    );
+  }
+  scheduleConversationFocused(): boolean {
+    return this.scheduleFocused !== null;
+  }
+  leaveScheduleConversation(): void {
+    this.leaveScheduleScope();
+  }
+  clearScheduleConversation(splitId: string): void {
+    if (this.scheduleFocused === splitId) this.leaveScheduleScope();
+    const scope = this.scheduleScopes.get(splitId);
+    if (!scope) return;
+    this.scheduleScopes.delete(splitId);
+    if (scope.prompt) scope.prompt.close(scope.promptDraft);
+  }
+  focusScheduleConversation(splitId: string, insert = false): void {
+    const scope = this.ensureScheduleScope(splitId);
+    this.enterScheduleScope(splitId);
+    if (scope.active === "prompt" && this.state.prompt) this.focus("prompt", insert);
+    else this.focus(SCHEDULE_CONVERSATION_SIDE, insert);
+  }
+  isActiveHost(hostKey: string): boolean {
+    const scheduleSplit = this.scheduleHostSplit(hostKey);
+    if (scheduleSplit !== null) return this.scheduleFocused === scheduleSplit;
+    return hostKey === this.splitWindows.focused;
+  }
+  hostActive(hostKey: string): string {
+    const scheduleSplit = this.scheduleHostSplit(hostKey);
+    if (scheduleSplit !== null) {
+      if (this.scheduleFocused === scheduleSplit) return this.state.active;
+      return this.scheduleScopes.get(scheduleSplit)?.active ?? "main";
+    }
+    if (hostKey === this.splitWindows.focused) return this.state.active;
+    return "main";
+  }
+  promptStateFor(hostKey: string, scope?: string): { prompt: PromptSpec; promptId: number } | null {
+    const scheduleSplit = this.scheduleHostSplit(hostKey);
+    if (scheduleSplit !== null) {
+      if (this.scheduleFocused === scheduleSplit && this.state.prompt) {
+        const prompt = this.state.prompt;
+        if (scope !== undefined && prompt.scope !== scope) return null;
+        return { prompt, promptId: this.state.promptId };
+      }
+      const stored = this.scheduleScopes.get(scheduleSplit);
+      if (!stored?.prompt) return null;
+      if (scope !== undefined && stored.prompt.scope !== scope) return null;
+      return { prompt: stored.prompt, promptId: stored.promptId };
+    }
+    if (hostKey === this.splitWindows.focused) {
+      return this.state.prompt
+        ? { prompt: this.state.prompt, promptId: this.state.promptId }
+        : null;
+    }
+    const stored = this.splitWindows.state(hostKey)?.prompt;
+    return stored ? { prompt: stored.spec, promptId: stored.promptId } : null;
+  }
+  focusHostPrompt(hostKey: string): void {
+    const scheduleSplit = this.scheduleHostSplit(hostKey);
+    if (scheduleSplit !== null) {
+      this.enterScheduleScope(scheduleSplit);
+      if (this.state.prompt) this.focus("prompt");
+      return;
+    }
+    if (hostKey !== this.splitWindows.focused) this.focusSplit(hostKey);
+    this.focus("prompt");
   }
   windowOf(target: EventTarget | null): { splitId: string | null; side: string } | null {
     for (const [key, { handle }] of this.windows) {
@@ -1464,6 +1722,19 @@ export class BufferController {
     return null;
   }
   splitPromptsFor(splitId: string): SplitPromptState | null {
+    const scheduleSplit = this.scheduleHostSplit(splitId);
+    if (scheduleSplit !== null) {
+      const state = this.promptStateFor(splitId);
+      if (!state) return null;
+      const scope = this.ensureScheduleScope(scheduleSplit);
+      return {
+        spec: state.prompt,
+        promptId: state.promptId,
+        draft: scope.promptDraft,
+        image: scope.promptImage,
+        origin: scope.promptOrigin,
+      };
+    }
     return this.splitWindows.state(splitId)?.prompt ?? null;
   }
   private focusOverlay(): "command" | "modal" | "workspace" | null {
@@ -1527,7 +1798,9 @@ export class BufferController {
   ): () => void {
     const key = this.windowKey(side, splitId);
     const ownSplit =
-      side === "main" || side === SIDE_FILE ? (splitId ?? this.splitWindows.focused) : null;
+      side === "main" || side === SIDE_FILE || side === SCHEDULE_CONVERSATION_SIDE
+        ? (splitId ?? this.splitWindows.focused)
+        : null;
     const current = ownSplit === null || ownSplit === this.splitWindows.focused;
     const registration = { handle, initialized: false };
     this.windows.set(key, registration);
@@ -1569,7 +1842,7 @@ export class BufferController {
     if (id === this.splitWindows.focused) this.queueDelivery();
   }
   private activePromptCallback<T>(map: Map<string, T>): T | undefined {
-    return map.get(this.splitWindows.focused);
+    return map.get(this.promptHostKey());
   }
   registerPromptUpdate(
     update: (text: string, cursorToEnd?: boolean) => void,
@@ -1677,6 +1950,13 @@ export class BufferController {
     this.positions.setScreen(key, { ...current, ...patch });
   }
   rememberActive(side: string, splitId = this.splitWindows.focused): void {
+    if (side === SCHEDULE_CONVERSATION_SIDE) {
+      if (splitId !== this.splitWindows.focused) return;
+      this.enterScheduleScope(splitId);
+      return;
+    }
+    if (side === "prompt") return;
+    if (this.scheduleFocused !== null) this.leaveScheduleScope();
     if (side !== "main" && side !== SIDE_FILE && side !== "right") return;
     this.writeScreen({ active: side }, splitId);
     this.splitWindows.setActive(splitId, side === SIDE_FILE ? "side" : (side as SplitActive));
@@ -1693,6 +1973,21 @@ export class BufferController {
     this.update({ active: promptActive ? "prompt" : resolved }, false);
   }
   focus(side: string, insert = false): void {
+    if (side === SCHEDULE_CONVERSATION_SIDE) {
+      const splitId = this.splitWindows.focused;
+      const target = this.window(side, splitId);
+      if (!target) return;
+      this.enterScheduleScope(splitId);
+      this.leavePromptImages();
+      target.focus();
+      const leavingCommand = this.state.commandFocused;
+      this.update({
+        active: side,
+        commandFocused: false,
+        ...(leavingCommand ? { mode: this.splitWindows.current().mode } : {}),
+      });
+      return;
+    }
     if (this.commandOwnedBy(side)) {
       if (side === "right") this.rememberActive("right");
       this.focusCommandLine(side);
@@ -1742,6 +2037,7 @@ export class BufferController {
     return "main";
   }
   private persistCurrentSplit(): void {
+    if (this.scheduleFocused !== null) return;
     const splitId = this.splitWindows.focused;
     const remembered = this.positions.screen(this.currentScreenKey())?.active;
     const active =
@@ -1823,6 +2119,7 @@ export class BufferController {
       if (forcedSide) this.focus(forcedSide);
       return true;
     }
+    if (this.scheduleFocused !== null) this.leaveScheduleScope();
     this.leaveResize();
     if (this.state.prompt && this.promptOrigin === "right")
       this.closeSplitPrompt(this.splitWindows.focused);
@@ -3478,17 +3775,14 @@ export class BufferController {
     previous: string,
     next: string,
     preserve = false,
-    splitId = this.splitWindows.focused,
+    splitId = this.promptHostKey(),
   ): void {
     if (previous === next || this.promptText(splitId) === next) return;
     if (!preserve && this.promptText(splitId) === previous)
       this.replacePromptText(next, false, splitId);
   }
-  refreshFinishText(splitId = this.splitWindows.focused): boolean {
-    const prompt =
-      splitId === this.splitWindows.focused
-        ? this.state.prompt
-        : (this.splitWindows.state(splitId)?.prompt?.spec ?? null);
+  refreshFinishText(splitId = this.promptHostKey()): boolean {
+    const prompt = this.promptStateFor(splitId)?.prompt ?? null;
     const binding = prompt?.draftBinding;
     if (binding?.kind !== "finish") return false;
     const text = binding.currentText();
@@ -3496,18 +3790,36 @@ export class BufferController {
     this.replacePromptText(text, true, splitId);
     return true;
   }
-  replacePromptText(text: string, cursorToEnd = false, splitId = this.splitWindows.focused): void {
+  replacePromptText(text: string, cursorToEnd = false, splitId = this.promptHostKey()): void {
+    const scheduleSplit = this.scheduleHostSplit(splitId);
+    if (scheduleSplit !== null) {
+      const scope = this.ensureScheduleScope(scheduleSplit);
+      scope.promptDraft = text;
+      if (this.scheduleFocused === scheduleSplit) this.promptDraft = text;
+      this.promptUpdates.get(splitId)?.(text, cursorToEnd);
+      return;
+    }
     if (splitId === this.splitWindows.focused) {
       this.promptDraft = text;
     }
     this.splitWindows.setPromptDraft(splitId, text);
     this.promptUpdates.get(splitId)?.(text, cursorToEnd);
   }
-  showPromptItem(
-    patch: Partial<PromptSpec>,
-    text: string,
-    splitId = this.splitWindows.focused,
-  ): void {
+  showPromptItem(patch: Partial<PromptSpec>, text: string, splitId = this.promptHostKey()): void {
+    const scheduleSplit = this.scheduleHostSplit(splitId);
+    if (scheduleSplit !== null) {
+      const scope = this.ensureScheduleScope(scheduleSplit);
+      if (!scope.prompt) return;
+      scope.prompt = { ...scope.prompt, ...patch };
+      scope.promptDraft = text;
+      if (this.scheduleFocused === scheduleSplit) {
+        if (this.state.promptImage !== null) this.focus("prompt");
+        this.promptDraft = text;
+        this.update({ prompt: scope.prompt });
+        this.activePromptCallback(this.promptUpdates)?.(text, true);
+      } else this.update({});
+      return;
+    }
     if (splitId !== this.splitWindows.focused) {
       const prompt = this.splitWindows.state(splitId)?.prompt;
       if (!prompt) return;
@@ -3539,7 +3851,30 @@ export class BufferController {
       if (this.promptLabels.get(splitId) === changed) this.promptLabels.delete(splitId);
     };
   }
-  patchPrompt(patch: Partial<PromptSpec>, splitId = this.splitWindows.focused): void {
+  patchPrompt(patch: Partial<PromptSpec>, splitId = this.promptHostKey()): void {
+    const scheduleSplit = this.scheduleHostSplit(splitId);
+    if (scheduleSplit !== null) {
+      const scope = this.ensureScheduleScope(scheduleSplit);
+      const prompt = scope.prompt;
+      if (!prompt) return;
+      if (patch.label !== undefined && patch.label !== prompt.label)
+        this.promptLabels.get(splitId)?.();
+      const images = patch.pastedImages;
+      if (
+        scope.promptImage !== null &&
+        images &&
+        !images.some(({ id }) => id === scope.promptImage)
+      ) {
+        const index = prompt.pastedImages?.findIndex(({ id }) => id === scope.promptImage) ?? 0;
+        const next = images[Math.min(Math.max(index, 0), images.length - 1)];
+        scope.promptImage = next?.id ?? null;
+      }
+      scope.prompt = { ...prompt, ...patch };
+      if (this.scheduleFocused === scheduleSplit)
+        this.update({ prompt: scope.prompt, promptImage: scope.promptImage });
+      else this.update({});
+      return;
+    }
     if (splitId !== this.splitWindows.focused) {
       const stored = this.splitWindows.state(splitId)?.prompt;
       if (!stored) return;
@@ -3572,19 +3907,62 @@ export class BufferController {
     this.update({ prompt: { ...prompt, ...patch }, promptImage: next?.id ?? null });
     if (!next) this.focus("prompt");
   }
-  promptText(splitId = this.splitWindows.focused): string {
+  promptText(splitId = this.promptHostKey()): string {
+    const scheduleSplit = this.scheduleHostSplit(splitId);
+    if (scheduleSplit !== null) {
+      if (this.scheduleFocused === scheduleSplit) return this.promptDraft;
+      return this.scheduleScopes.get(scheduleSplit)?.promptDraft ?? "";
+    }
     if (splitId === this.splitWindows.focused) return this.promptDraft;
     return this.splitWindows.state(splitId)?.prompt?.draft ?? "";
   }
   promptOpenedFrom(): string | null {
     return this.state.prompt ? this.promptOrigin : null;
   }
-  setPromptDraft(text: string, splitId = this.splitWindows.focused): void {
+  setPromptDraft(text: string, splitId = this.promptHostKey()): void {
+    const scheduleSplit = this.scheduleHostSplit(splitId);
+    if (scheduleSplit !== null) {
+      const scope = this.ensureScheduleScope(scheduleSplit);
+      scope.promptDraft = text;
+      if (this.scheduleFocused === scheduleSplit) {
+        this.promptDraft = text;
+        if (this.state.prompt?.registration) this.update({});
+      }
+      return;
+    }
     if (splitId === this.splitWindows.focused) this.promptDraft = text;
     this.splitWindows.setPromptDraft(splitId, text);
     if (splitId === this.splitWindows.focused && this.state.prompt?.registration) this.update({});
   }
-  openPrompt(spec: PromptSpec, origin?: string, splitId = this.splitWindows.focused): void {
+  private openSchedulePrompt(splitId: string, spec: PromptSpec): void {
+    const scope = this.ensureScheduleScope(splitId);
+    const wrapped: PromptSpec = { ...spec, embedded: true };
+    wrapped.registration = () => this.schedulePromptRenderers.get(splitId)?.(wrapped) ?? null;
+    scope.prompt = wrapped;
+    scope.promptId += 1;
+    scope.promptDraft = spec.initialText ?? "";
+    scope.promptImage = null;
+    scope.promptOrigin = SCHEDULE_CONVERSATION_SIDE;
+    scope.active = "prompt";
+    scope.mode = "INSERT";
+    if (this.scheduleFocused === splitId) {
+      this.promptDraft = scope.promptDraft;
+      this.promptOrigin = SCHEDULE_CONVERSATION_SIDE;
+      this.update({
+        prompt: wrapped,
+        promptId: scope.promptId,
+        promptImage: null,
+        mode: "INSERT",
+        active: "prompt",
+      });
+    } else this.update({});
+  }
+  openPrompt(spec: PromptSpec, origin?: string, splitId = this.promptHostKey()): void {
+    const scheduleSplit = this.scheduleHostSplit(splitId);
+    if (scheduleSplit !== null) {
+      this.openSchedulePrompt(scheduleSplit, spec);
+      return;
+    }
     if (spec.registration) this.dismissConfirmation();
     if (splitId === this.splitWindows.focused) {
       this.flushPrompt();
@@ -3633,6 +4011,22 @@ export class BufferController {
     restoreFocus = true,
     splitId = this.splitWindows.focused,
   ): void {
+    const scopeHost =
+      this.scheduleFocused !== null ? scheduleConversationHost(this.scheduleFocused) : null;
+    if (scopeHost !== null && (splitId === this.splitWindows.focused || splitId === scopeHost)) {
+      const spec = this.state.prompt;
+      if (!spec) return;
+      if (spec.preventClose?.()) return;
+      const before = this.promptDraft;
+      this.flushPrompt();
+      const text = given === undefined || this.promptDraft !== before ? this.promptDraft : given;
+      this.update({ prompt: null, promptImage: null, mode: "NORMAL", workspaceMode: undefined });
+      spec.close(text);
+      if (!restoreFocus) return;
+      if (origin?.id && this.window(origin.side)?.focusControl?.(origin.id)) return;
+      this.restoreInputFocus(origin?.side ?? this.promptOrigin);
+      return;
+    }
     if (splitId !== this.splitWindows.focused) {
       this.closeSplitPrompt(splitId, restoreFocus);
       return;
@@ -3871,6 +4265,7 @@ export class BufferController {
     restoringPosition = false,
     jump: Jump | null = null,
   ): boolean {
+    if (this.scheduleFocused !== null) this.leaveScheduleScope();
     const target = this.splitWindows.targetForScreen(url);
     const targetState = this.splitWindows.state(target.id);
     const same = !!targetState && targetState.url === url && targetState.entry === entry;
@@ -4202,7 +4597,12 @@ export class BufferController {
     });
   }
   private atDeliveryPoint(): boolean {
-    const side = this.state.active === "prompt" ? "main" : this.state.active;
+    const side =
+      this.state.active === "prompt"
+        ? this.scheduleFocused !== null
+          ? SCHEDULE_CONVERSATION_SIDE
+          : "main"
+        : this.state.active;
     const registration = this.windows.get(this.windowKey(side));
     return (
       this.rebuilt("main") &&

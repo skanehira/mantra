@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { SWRConfig } from "swr";
@@ -24,6 +24,15 @@ import type { KeymapConfig } from "../../buffer/keymap/registry";
 import { Layout } from "../../buffer/Layout";
 import { press } from "../../items/item-window.test-support";
 import { ScheduleApiError, type ScheduleApi } from "../../lib/schedule/api";
+import type { ConversationSession } from "../../lib/conversation/session";
+import type { Event } from "../../lib/conversation/types";
+import { EditorView } from "@codemirror/view";
+import {
+  createEditConversationSession,
+  editConversationMessage,
+  editConversationSnapshot,
+  fakeConversationApi,
+} from "../../components/schedule/EditConversation.test-support";
 import { createScheduleStore } from "../../lib/schedule/store";
 import { SchedulePage } from "./schedule-page";
 import {
@@ -78,6 +87,7 @@ function taskView(overrides: Partial<ScheduleTaskView> = {}): ScheduleTaskView {
     lastDeliveredAt: Date.parse("2026-12-27T09:00:00+09:00"),
     lastError: null,
     historyPruned: false,
+    editConversationId: null,
     createdAt: Date.parse("2026-12-27T08:00:00+09:00"),
     updatedAt: Date.parse("2026-12-27T08:00:00+09:00"),
     lastDelivery: {
@@ -134,6 +144,8 @@ function apiMock(overrides: Partial<ScheduleApi> = {}): ScheduleApi {
     })),
     remove: vi.fn(async (id: string) => ({ id, deleted: true as const })),
     clearEnded: vi.fn(async () => ({ deleted: 0 })),
+    editConversation: vi.fn(async () => ({ conversationId: "edit-chat", created: true })),
+    taskForConversation: vi.fn(async () => null),
     timeZone: vi.fn(async () => TZ),
     projects: vi.fn(async () => [{ id: "p", name: "shop-api" }]),
     models: vi.fn(async () => modelsResponse()),
@@ -2465,5 +2477,562 @@ describe("PC の定期タスクの画面のキーの割り当て", () => {
       press(root(), key);
     }
     expect(Object.values(runs).every((run) => run.mock.calls.length === 0)).toBe(true);
+  });
+});
+
+describe("定期タスクの指示の欄と会話の並び (PC)", () => {
+  function mockMainWidth(widthPx: number) {
+    const original = Reflect.get(Element.prototype, "getBoundingClientRect") as (
+      this: Element,
+    ) => DOMRect;
+    return vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (
+        this.hasAttribute("data-main-window") ||
+        this.hasAttribute("data-schedule-detail") ||
+        this.hasAttribute("data-schedule-new")
+      )
+        return new DOMRect(0, 0, widthPx, 800);
+      return original.call(this);
+    });
+  }
+  function stubSession(id = "edit-chat", title = "デプロイの確認 の編集", projectId = "p") {
+    const snapshot = { data: { conversation: { title, projectId, runState: "idle" } } };
+    const working = {
+      outputTokens: 0,
+      decode: null,
+      decodeReceivedAt: 0,
+      heldRate: 0,
+      online: true,
+      runnerConnected: true,
+    };
+    return {
+      id,
+      snapshot: () => snapshot,
+      subscribe: () => () => {},
+      subscribeWorking: () => () => {},
+      workingSnapshot: () => working,
+      connect: () => () => {},
+      bind: () => {},
+      bodyLines: () => [],
+      eventRecords: () => [],
+      receivedThrough: () => 0,
+      clock: { now: () => 0, schedule: () => () => {} },
+    } as unknown as ConversationSession;
+  }
+  const conversationServices = (session = stubSession()) => ({
+    load: vi.fn(async () => session),
+    subscribe: vi.fn(() => () => {}),
+  });
+
+  it("（US-103）指示の欄は画面の幅いっぱいに広がり、入力に合わせて伸び、見出しの右に 8,000 文字までの文字数を出す", async () => {
+    const task = taskView({ prompt: "デプロイの状態を確認してください。" });
+    const api = apiMock({ get: vi.fn(async () => task) });
+    renderSwr(
+      <ScheduleDetailPage
+        controller={controller()}
+        api={api}
+        taskId={task.id}
+        tab="rules"
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+    );
+    const prompt = (await screen.findByLabelText("指示")) as HTMLTextAreaElement;
+    expect(prompt.className).toContain("w-full");
+    expect(prompt.className).toContain("field-sizing-content");
+    expect(prompt.className).toContain("min-h-[9rem]");
+    expect(prompt.className).toContain("max-h-[60vh]");
+    expect(prompt.className).toContain("overflow-y-auto");
+    expect(prompt.className).toContain("resize-none");
+    expect(prompt.className).toContain("text-[14px]");
+    expect(prompt.className).toContain("leading-[1.7]");
+    expect(prompt.className).not.toContain("min-h-[10rem]");
+    expect(prompt.className).not.toContain("max-h-[50vh]");
+    expect(prompt.className).not.toContain("text-[16px]");
+    const initial = `${Array.from(task.prompt).length.toLocaleString("en-US")} / 8,000`;
+    expect(screen.getByText(initial)).toBeInTheDocument();
+    fireEvent.change(prompt, { target: { value: "あ😀" } });
+    expect(screen.getByText("2 / 8,000")).toBeInTheDocument();
+    fireEvent.change(prompt, { target: { value: "あ".repeat(8000) } });
+    expect(screen.getByText("8,000 / 8,000")).toBeInTheDocument();
+    cleanup();
+    renderSwr(<ScheduleNewPage controller={controller()} api={apiMock()} now={() => NOW} />);
+    const created = (await screen.findByLabelText("指示")) as HTMLTextAreaElement;
+    expect(created.className).toContain("field-sizing-content");
+    expect(created.className).toContain("min-h-[9rem]");
+    expect(created.className).toContain("max-h-[60vh]");
+    expect(created.className).toContain("text-[14px]");
+    expect(created.className).toContain("leading-[1.7]");
+    expect(screen.getByText("0 / 8,000")).toBeInTheDocument();
+  });
+
+  it("（US-103）PC の主のウィンドウが 56rem 以上のときは左に会話、右に設定の欄が並び、会話が無ければ「会話を始める」を出す", async () => {
+    mockMainWidth(1200);
+    const task = taskView({ editConversationId: null });
+    const api = apiMock({
+      get: vi.fn(async () => task),
+      editConversation: vi.fn(async () => ({ conversationId: "edit-chat", created: true })),
+    });
+    const c = controller();
+    registerHome(c);
+    const services = conversationServices();
+    renderWithLayout(
+      <ScheduleDetailPage
+        controller={c}
+        api={api}
+        taskId={task.id}
+        tab="rules"
+        conversation={services}
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      c,
+    );
+    expect(
+      await screen.findByText(
+        "まだ会話はありません。会話を始めると、AI と話してこのタスクを直せます。",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "会話を始める" })).toBeInTheDocument();
+    expect(screen.getByLabelText("定期タスクの名前")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "AI と編集する" })).not.toBeInTheDocument();
+    const left = document.querySelector<HTMLElement>("[data-schedule-conversation]")!;
+    const settings = screen.getByLabelText("定期タスクの名前");
+    expect(left.contains(settings)).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "会話を始める" }));
+    await waitFor(() => expect(api.editConversation).toHaveBeenCalledWith("t1"));
+    await waitFor(() => expect(services.load).toHaveBeenCalledWith("edit-chat"));
+    expect(await screen.findByRole("button", { name: "会話の画面で開く" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "会話を始める" })).not.toBeInTheDocument();
+  });
+
+  it("（US-103）広い画面で編集の会話があるときは本文にフォーカスを置き、Tab で設定の欄と会話の本文を行き来でき、会話の窓で Space のプレフィックスが働く", async () => {
+    mockMainWidth(1200);
+    const task = taskView({ editConversationId: "edit-chat" });
+    const api = apiMock({ get: vi.fn(async () => task) });
+    const c = controller();
+    registerHome(c);
+    const services = conversationServices();
+    renderWithLayout(
+      <ScheduleDetailPage
+        controller={c}
+        api={api}
+        taskId={task.id}
+        tab="rules"
+        conversation={services}
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      c,
+    );
+    expect(await screen.findByRole("button", { name: "会話の画面で開く" })).toBeInTheDocument();
+    const body = document.querySelector<HTMLElement>("[data-schedule-conversation] .cm-content")!;
+    await waitFor(() => expect(document.activeElement).toBe(body));
+    const title = screen.getByLabelText("定期タスクの名前");
+    fireEvent.keyDown(body, { key: "Tab" });
+    expect(document.activeElement).toBe(title);
+    const deleteButton = screen.getByRole("button", { name: "削除する" });
+    deleteButton.focus();
+    fireEvent.keyDown(deleteButton, { key: "Tab" });
+    expect(document.activeElement).toBe(body);
+    await waitFor(() => expect(c.snapshot().active).toBe("schedule-conversation"));
+    const before = c.snapshot().treeOpen;
+    act(() => {
+      fireEvent.keyDown(body, { key: " " });
+    });
+    expect(c.snapshot().prefix).toBe("<Space>");
+    expect(document.querySelector('[aria-label="続けて押せるキー"]')).toBeTruthy();
+    act(() => {
+      fireEvent.keyDown(body, { key: "m" });
+    });
+    expect(c.snapshot().treeOpen).toBe(!before);
+    expect(c.snapshot().prefix).toBe("");
+  });
+
+  it("（US-103）56rem より狭い画面では設定の欄だけを出し、「AI と編集する」で会話を開き、無ければ作ってから開く", async () => {
+    const task = taskView({ editConversationId: null });
+    const api = apiMock({
+      get: vi.fn(async () => task),
+      editConversation: vi.fn(async () => ({ conversationId: "edit-chat", created: true })),
+    });
+    const c = controller();
+    registerHome(c);
+    renderWithLayout(
+      <ScheduleDetailPage
+        controller={c}
+        api={api}
+        taskId={task.id}
+        tab="rules"
+        conversation={conversationServices()}
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      c,
+    );
+    const title = await screen.findByLabelText("定期タスクの名前");
+    expect(document.querySelector("[data-schedule-conversation]")).toBeNull();
+    expect(
+      screen.queryByText("まだ会話はありません。会話を始めると、AI と話してこのタスクを直せます。"),
+    ).not.toBeInTheDocument();
+    expect(title).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "AI と編集する" });
+    expect(button).toBeInTheDocument();
+    fireEvent.click(button);
+    await waitFor(() => expect(api.editConversation).toHaveBeenCalledWith("t1"));
+    await waitFor(() => expect(c.navigate).toHaveBeenCalledWith("/conversations/edit-chat"));
+  });
+
+  it("（US-103）狭い画面で編集の会話があるときは作らずに会話の画面を開き、作れないときは理由を出す", async () => {
+    const task = taskView({ editConversationId: "edit-chat" });
+    const editConversation = vi.fn(async () => ({ conversationId: "new-chat", created: true }));
+    const api = apiMock({ get: vi.fn(async () => task), editConversation });
+    const c = controller();
+    registerHome(c);
+    renderWithLayout(
+      <ScheduleDetailPage
+        controller={c}
+        api={api}
+        taskId={task.id}
+        tab="rules"
+        conversation={conversationServices()}
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      c,
+    );
+    const button = await screen.findByRole("button", { name: "AI と編集する" });
+    fireEvent.click(button);
+    expect(editConversation).not.toHaveBeenCalled();
+    expect(c.navigate).toHaveBeenCalledWith("/conversations/edit-chat");
+    cleanup();
+
+    const failing = apiMock({
+      get: vi.fn(async () => taskView({ editConversationId: null })),
+      editConversation: vi.fn(async () => {
+        throw new ScheduleApiError(
+          409,
+          "conflict",
+          "配達先のプロジェクトの登録が解除されています。",
+          { reason: "target_unavailable" },
+        );
+      }),
+    });
+    const second = controller();
+    registerHome(second);
+    renderWithLayout(
+      <ScheduleDetailPage
+        controller={second}
+        api={failing}
+        taskId="t1"
+        tab="rules"
+        conversation={conversationServices()}
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      second,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "AI と編集する" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "配達先のプロジェクトの登録が解除されています。",
+    );
+    expect(screen.getByLabelText("定期タスクの名前")).toHaveValue("デプロイの確認");
+  });
+
+  it("（US-103）新規作成の画面を広い画面で開くと左に会話、右に作成の欄が並び、「会話を始める」で会話を作って URL を置き換える", async () => {
+    mockMainWidth(1200);
+    const api = apiMock({ projects: vi.fn(async () => [{ id: "p", name: "shop-api" }]) });
+    const c = controller();
+    registerHome(c);
+    const replaceViewUrl = vi.spyOn(c, "replaceViewUrl");
+    const startConversation = vi.fn(async () => "new-chat");
+    const services = conversationServices(stubSession("new-chat", "新しい会話", "p"));
+    renderWithLayout(
+      <ScheduleNewPage
+        controller={c}
+        api={api}
+        chatId={null}
+        conversationServices={services}
+        startConversation={startConversation}
+        subscribeChanges={vi.fn(() => () => {})}
+        scheduleTaskForConversation={vi.fn(async () => null)}
+        now={() => NOW}
+      />,
+      c,
+    );
+    expect(await screen.findByRole("button", { name: "会話を始める" })).toBeInTheDocument();
+    expect(screen.getByLabelText("定期タスクの名前")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "AI と話して作る" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("定期タスクの名前"), {
+      target: { value: "作成中のタスク" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "会話を始める" }));
+    await waitFor(() => expect(startConversation).toHaveBeenCalledWith("p"));
+    expect(replaceViewUrl).toHaveBeenCalledWith("/schedule/new?chat=new-chat");
+    await waitFor(() => expect(services.load).toHaveBeenCalledWith?.("new-chat"));
+    expect(screen.getByLabelText("プロジェクト")).toBeDisabled();
+    expect(screen.getByText("会話を始めたプロジェクトのままです")).toBeInTheDocument();
+    expect(screen.getByLabelText("定期タスクの名前")).toHaveValue("作成中のタスク");
+    expect(api.create).not.toHaveBeenCalled();
+  });
+
+  it("（US-103）新規作成の画面で会話を始めたあとに作成すると、その会話を edit_conversation_id にして作成する", async () => {
+    mockMainWidth(1200);
+    const create = vi.fn(async () => taskView({ id: "created" }));
+    const api = apiMock({
+      projects: vi.fn(async () => [{ id: "p", name: "shop-api" }]),
+      create,
+    });
+    const c = controller();
+    registerHome(c);
+    const services = conversationServices(stubSession("chat-1", "新しい会話", "p"));
+    renderWithLayout(
+      <ScheduleNewPage
+        controller={c}
+        api={api}
+        chatId="chat-1"
+        conversationServices={services}
+        startConversation={vi.fn(async () => "chat-1")}
+        subscribeChanges={vi.fn(() => () => {})}
+        scheduleTaskForConversation={vi.fn(async () => null)}
+        now={() => NOW}
+      />,
+      c,
+    );
+    const title = await screen.findByLabelText("定期タスクの名前");
+    await waitFor(() => expect(screen.getByLabelText("プロジェクト")).toHaveValue("p"));
+    expect(screen.getByLabelText("プロジェクト")).toBeDisabled();
+    expect(screen.getByText("会話を始めたプロジェクトのままです")).toBeInTheDocument();
+    fireEvent.change(title, { target: { value: "会話から作るタスク" } });
+    fireEvent.change(screen.getByLabelText("指示"), { target: { value: "確認してください。" } });
+    fireEvent.click(screen.getByRole("button", { name: "作成する" }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "会話から作るタスク",
+          prompt: "確認してください。",
+          edit_conversation_id: "chat-1",
+          target: { kind: "new_once", projectId: "p" },
+        }),
+      ),
+    );
+  });
+
+  it("（US-103）新規作成の画面で会話の AI がタスクを作ると、配信を受けて作ったタスクの詳細を開く", async () => {
+    mockMainWidth(1200);
+    const api = apiMock({ projects: vi.fn(async () => [{ id: "p", name: "shop-api" }]) });
+    const c = controller();
+    registerHome(c);
+    const subscribeChanges = vi.fn(
+      (_topic: string, _listener: (m?: ServerMessage) => void) => () => {},
+    );
+    const scheduleTaskForConversation = vi.fn(async () => taskView({ id: "created-by-ai" }));
+    renderWithLayout(
+      <ScheduleNewPage
+        controller={c}
+        api={api}
+        chatId="chat-1"
+        conversationServices={conversationServices(stubSession("chat-1", "新しい会話", "p"))}
+        startConversation={vi.fn(async () => "chat-1")}
+        subscribeChanges={subscribeChanges}
+        scheduleTaskForConversation={scheduleTaskForConversation}
+        now={() => NOW}
+      />,
+      c,
+    );
+    await screen.findByLabelText("定期タスクの名前");
+    const listener = subscribeChanges.mock.calls.find(([topic]) => topic === "app")?.[1];
+    expect(listener).toBeDefined();
+    act(() =>
+      listener!({
+        topic: "app",
+        seq: 1,
+        type: "schedule_changed",
+        payload: {},
+      } as ServerMessage),
+    );
+    await waitFor(() => expect(scheduleTaskForConversation).toHaveBeenCalledWith("chat-1"));
+    await waitFor(() => expect(c.navigate).toHaveBeenCalledWith("/schedule/created-by-ai"));
+  });
+
+  it("（US-103）狭い画面の新規作成では「AI と話して作る」で会話を作って会話の画面に置き換え、作れないときは理由を出す", async () => {
+    const api = apiMock({ projects: vi.fn(async () => [{ id: "p", name: "shop-api" }]) });
+    const c = controller();
+    registerHome(c);
+    const replace = vi.spyOn(c, "replace");
+    const startConversation = vi.fn(async () => "new-chat");
+    renderWithLayout(
+      <ScheduleNewPage
+        controller={c}
+        api={api}
+        chatId={null}
+        conversationServices={conversationServices()}
+        startConversation={startConversation}
+        subscribeChanges={vi.fn(() => () => {})}
+        scheduleTaskForConversation={vi.fn(async () => null)}
+        now={() => NOW}
+      />,
+      c,
+    );
+    const button = await screen.findByRole("button", { name: "AI と話して作る" });
+    expect(screen.queryByRole("button", { name: "会話を始める" })).not.toBeInTheDocument();
+    fireEvent.click(button);
+    await waitFor(() => expect(startConversation).toHaveBeenCalledWith("p"));
+    expect(replace).toHaveBeenCalledWith("/conversations/new-chat?schedule_new=1");
+    cleanup();
+
+    const failing = controller();
+    registerHome(failing);
+    renderWithLayout(
+      <ScheduleNewPage
+        controller={failing}
+        api={api}
+        chatId={null}
+        conversationServices={conversationServices()}
+        startConversation={vi.fn(async () => {
+          throw new Error("会話を始められませんでした。");
+        })}
+        subscribeChanges={vi.fn(() => () => {})}
+        scheduleTaskForConversation={vi.fn(async () => null)}
+        now={() => NOW}
+      />,
+      failing,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "AI と話して作る" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("会話を始められませんでした。");
+    expect(screen.getByLabelText("定期タスクの名前")).toBeInTheDocument();
+  });
+
+  it("（US-103）広い画面の会話の欄では、通常の会話の画面と同じキーで入力欄を開き、Normal の Enter で送り、Esc で本文に戻る", async () => {
+    mockMainWidth(1200);
+    const task = taskView({ editConversationId: "edit-chat" });
+    const api = apiMock({ get: vi.fn(async () => task) });
+    const conversationApi = fakeConversationApi({
+      get: async () => ({
+        ...structuredClone(editConversationSnapshot),
+        conversation: { ...editConversationSnapshot.conversation, lastSeq: 1 },
+      }),
+      events: async () => ({ events: [editConversationMessage], lastSeq: 1, hasMore: false }),
+    });
+    const c = controller();
+    registerHome(c);
+    const session = createEditConversationSession("edit-chat", conversationApi, c);
+    const services = {
+      load: vi.fn(async () => {
+        await session.load();
+        return session;
+      }),
+      subscribe: vi.fn(() => () => {}),
+    };
+    renderWithLayout(
+      <ScheduleDetailPage
+        controller={c}
+        api={api}
+        taskId={task.id}
+        tab="rules"
+        conversation={services}
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      c,
+    );
+    await screen.findByRole("button", { name: "会話の画面で開く" });
+    const body = document.querySelector<HTMLElement>("[data-schedule-conversation] .cm-content")!;
+    await waitFor(() => expect(document.activeElement).toBe(body));
+    const view = EditorView.findFromDOM(body)!;
+    act(() => {
+      fireEvent.keyDown(view.contentDOM, { key: "i" });
+    });
+    const conversation = document.querySelector<HTMLElement>("[data-schedule-conversation]")!;
+    const prompt = await within(conversation).findByRole("textbox", { name: "指示" });
+    expect(c.snapshot().active).toBe("prompt");
+    expect(c.snapshot().mode).toBe("INSERT");
+    expect(document.activeElement).toBe(prompt);
+    const promptView = EditorView.findFromDOM(prompt)!;
+    act(() => {
+      promptView.dispatch({
+        changes: { from: 0, insert: "指示を短くして" },
+        selection: { anchor: "指示を短くして".length },
+      });
+    });
+    act(() => {
+      fireEvent.keyDown(promptView.contentDOM, { key: "Escape" });
+    });
+    act(() => {
+      fireEvent.keyDown(promptView.contentDOM, { key: "Enter" });
+    });
+    await waitFor(() =>
+      expect(conversationApi.send).toHaveBeenCalledWith(
+        "edit-chat",
+        expect.objectContaining({ text: "指示を短くして" }),
+      ),
+    );
+    await waitFor(() => expect(c.snapshot().active).toBe("schedule-conversation"));
+    expect(document.activeElement).toBe(body);
+  });
+
+  it("（US-103）編集の会話の AI が失敗しても、通常の会話の失敗の表示が出て設定の欄は使えるままである", async () => {
+    mockMainWidth(1200);
+    const task = taskView({ editConversationId: "edit-chat" });
+    const api = apiMock({ get: vi.fn(async () => task) });
+    const stopped: Event = {
+      seq: 1,
+      createdAt: 0,
+      type: "stopped",
+      payload: {
+        reason: "error",
+        detail: "作業に失敗しました",
+        resets_at: null,
+        question_cancelled: false,
+      },
+    } as unknown as Event;
+    const conversationApi = fakeConversationApi({
+      get: async () => ({
+        ...structuredClone(editConversationSnapshot),
+        conversation: {
+          ...editConversationSnapshot.conversation,
+          runState: "failed",
+          stopReason: "error",
+          lastSeq: 1,
+        },
+      }),
+      events: async () => ({ events: [stopped], lastSeq: 1, hasMore: false }),
+    });
+    const c = controller();
+    registerHome(c);
+    const session = createEditConversationSession("edit-chat", conversationApi, c);
+    const services = {
+      load: vi.fn(async () => {
+        await session.load();
+        return session;
+      }),
+      subscribe: vi.fn(() => () => {}),
+    };
+    renderWithLayout(
+      <ScheduleDetailPage
+        controller={c}
+        api={api}
+        taskId={task.id}
+        tab="rules"
+        conversation={services}
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      c,
+    );
+    await screen.findByRole("button", { name: "会話の画面で開く" });
+    await waitFor(() =>
+      expect(document.querySelector("[data-schedule-conversation]")?.textContent ?? "").toContain(
+        "止まっています: 作業に失敗しました",
+      ),
+    );
+    expect(document.querySelector("[data-schedule-conversation]")?.textContent ?? "").toContain(
+      "再開する",
+    );
+    const title = screen.getByLabelText("定期タスクの名前");
+    expect(title).toHaveValue("デプロイの確認");
+    fireEvent.change(title, { target: { value: "書きかけの題名" } });
+    expect(title).toHaveValue("書きかけの題名");
   });
 });

@@ -427,16 +427,12 @@ export function PromptEditor({
       const next = vimMode(view);
       setMode(next);
       if (next !== "INSERT") host.hideLabel();
-      if (splitId === controller.splitWindows.focused) controller.update({ mode: next });
+      if (controller.isActiveHost(splitId)) controller.update({ mode: next });
       refreshCompletion();
     };
     const splitPrompt = () => {
-      if (splitId === controller.splitWindows.focused) {
-        const { prompt, promptId } = controller.snapshot();
-        return { prompt, promptId };
-      }
-      const stored = controller.splitWindows.state(splitId)?.prompt;
-      return { prompt: stored?.spec ?? null, promptId: stored?.promptId ?? -1 };
+      const state = controller.promptStateFor(splitId, spec.scope);
+      return { prompt: state?.prompt ?? null, promptId: state?.promptId ?? -1 };
     };
     const receive = (event: KeyboardEvent, editorHost: ImeEditorHost) => {
       if (appended && event.key === "Enter" && event.repeat) return true;
@@ -604,8 +600,7 @@ export function PromptEditor({
     const removeKeys = applyVim(view, controller, "prompt", "prompt");
     const focus = () => {
       if (!activeRef.current) {
-        controller.focusSplit(splitId);
-        controller.focus("prompt");
+        controller.focusHostPrompt(splitId);
         return;
       }
       controller.focus("prompt");
@@ -663,7 +658,7 @@ export function PromptEditor({
     refreshCompletion();
     const { active: currentActive, workspaceMode, workspaceMenu } = controller.snapshot();
     if (
-      splitId === controller.splitWindows.focused &&
+      controller.isActiveHost(splitId) &&
       currentActive === "prompt" &&
       !workspaceMode &&
       !workspaceMenu

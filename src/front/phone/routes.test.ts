@@ -9,11 +9,25 @@ it.each([
   { url: "/projects/p1", screen: { kind: "project", id: "p1" } },
   {
     url: "/conversations/c1?tail=1&seq=4",
-    screen: { kind: "conversation", id: "c1", thread: null, tail: true, seq: 4 },
+    screen: {
+      kind: "conversation",
+      id: "c1",
+      thread: null,
+      tail: true,
+      seq: 4,
+      scheduleNew: false,
+    },
   },
   {
     url: "/conversations/c1?thread=t1",
-    screen: { kind: "conversation", id: "c1", thread: "t1", tail: false, seq: null },
+    screen: {
+      kind: "conversation",
+      id: "c1",
+      thread: "t1",
+      tail: false,
+      seq: null,
+      scheduleNew: false,
+    },
   },
   { url: "/improvements", screen: { kind: "improvements" } },
   { url: "/improvements/i1", screen: { kind: "improvement", id: "i1" } },
@@ -659,4 +673,15 @@ it("シートを閉じる待ちの間に back と open を順に呼ぶと、back
   }).toEqual({ url: "/conversations/c1", sheet: null, calls: ["go:-1", "back"] });
   assertPendingCleared(navigation, fake);
   stop();
+});
+
+it("会話の URL に schedule_new=1 が付いていると scheduleNew を真にする", () => {
+  expect(phoneScreen("/conversations/c1?schedule_new=1")).toEqual({
+    kind: "conversation",
+    id: "c1",
+    thread: null,
+    tail: false,
+    seq: null,
+    scheduleNew: true,
+  });
 });

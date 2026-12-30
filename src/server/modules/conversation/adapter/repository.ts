@@ -567,6 +567,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
            FROM scheduled_tasks t
            WHERE t.status = 'active' AND (
              t.target_conversation_id = ? OR t.last_delivery_conversation_id = ?
+             OR t.edit_conversation_id = ?
              OR EXISTS (
                SELECT 1 FROM scheduled_task_involvements i
                WHERE i.task_id = t.id AND i.conversation_id = ?
@@ -574,7 +575,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
            )
            ORDER BY COALESCE(t.next_run_at, 9223372036854775807), t.created_at, t.id`,
         )
-        .all(id, id, id) as {
+        .all(id, id, id, id) as {
         id: string;
         title: string;
         timing: string;

@@ -43,6 +43,7 @@ export type PhoneScheduleServices = {
   now: () => number;
   schedule: Schedule;
   notify: (text: string) => void;
+  startConversation: (projectId: string) => Promise<string>;
 };
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -245,6 +246,8 @@ export function ScheduleDetailScreen({
   const [editorState, setEditor] = useState<EditorState | null>(null);
   const [syncedTask, setSyncedTask] = useState<ScheduleTaskView | null>(null);
   const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const activeRef = useRef(true);
   const refreshGeneration = useRef(0);
   const editorRef = useRef<EditorState | null>(null);
@@ -429,6 +432,27 @@ export function ScheduleDetailScreen({
       if (isConflict(error) || action === "run") void refreshTask();
     } finally {
       setBusy(false);
+    }
+  };
+
+  const openEditConversation = async () => {
+    const current = taskRef.current;
+    if (!current) return;
+    if (current.editConversationId !== null) {
+      navigation.open(`/conversations/${encodeURIComponent(current.editConversationId)}`);
+      return;
+    }
+    if (starting) return;
+    setStarting(true);
+    setStartError(null);
+    try {
+      const { conversationId } = await services.api.editConversation(id);
+      await mutateTask({ ...current, editConversationId: conversationId }, { revalidate: false });
+      navigation.open(`/conversations/${encodeURIComponent(conversationId)}`);
+    } catch (error) {
+      setStartError(errorMessage(error, "会話を始められませんでした。"));
+    } finally {
+      setStarting(false);
     }
   };
 
@@ -739,6 +763,28 @@ export function ScheduleDetailScreen({
                 {runReason ?? (task.status === "paused" ? resumeReason : "")}
               </p>
             ) : null}
+            <div className="mt-4 flex flex-col items-start gap-2 border-t border-line pt-3">
+              <button
+                type="button"
+                aria-disabled={starting}
+                className={`h-11 min-h-[44px] rounded-lg px-4 text-[15px] font-bold ${
+                  starting ? "bg-raised text-muted" : "bg-accent text-surface"
+                }`}
+                onClick={() => {
+                  if (!starting) void openEditConversation();
+                }}
+              >
+                AI と編集する
+              </button>
+              <p className="text-[12px] text-muted">
+                話して頼むと、AI がタスクを変えて保存します。少しの直しは上の欄で直接できます。
+              </p>
+              {startError ? (
+                <p role="alert" className="text-[13px] text-wait">
+                  {startError}
+                </p>
+              ) : null}
+            </div>
           </>
         )}
       </div>
@@ -751,7 +797,7 @@ export function ScheduleNewScreen({
   navigation,
 }: {
   services: PhoneScheduleServices;
-  navigation: Pick<PhoneNavigation, "open" | "back">;
+  navigation: Pick<PhoneNavigation, "open" | "back" | "replace">;
 }) {
   const {
     data: projectsData,
@@ -763,6 +809,8 @@ export function ScheduleNewScreen({
   const [editorState, setEditorState] = useState<EditorState | null>(null);
   const [initialized, setInitialized] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const editorRef = useRef<EditorState | null>(null);
   const savingRef = useRef(false);
   const timeZone = services.timeZone();
@@ -852,6 +900,26 @@ export function ScheduleNewScreen({
       setBusy(false);
     }
   };
+  const startNewConversation = async () => {
+    if (starting) return;
+    const current = editorRef.current;
+    if (!current) return;
+    const projectId = current.values.projectId;
+    if (!projectId) {
+      setStartError("プロジェクトを選んでください。");
+      return;
+    }
+    setStarting(true);
+    setStartError(null);
+    try {
+      const id = await services.startConversation(projectId);
+      navigation.replace(`/conversations/${encodeURIComponent(id)}?schedule_new=1`);
+    } catch (error) {
+      setStartError(errorMessage(error, "会話を始められませんでした。"));
+    } finally {
+      setStarting(false);
+    }
+  };
   return (
     <>
       <TopBar
@@ -885,6 +953,25 @@ export function ScheduleNewScreen({
           openUrl={(url) => navigation.open(url)}
           phone
         />
+        <div className="mt-3 flex flex-col items-start gap-2">
+          <button
+            type="button"
+            aria-disabled={starting}
+            className={`h-11 min-h-[44px] rounded-lg px-4 text-[15px] font-bold ${
+              starting ? "bg-raised text-muted" : "bg-accent text-surface"
+            }`}
+            onClick={() => {
+              if (!starting) void startNewConversation();
+            }}
+          >
+            AI と話して作る
+          </button>
+          {startError ? (
+            <p role="alert" className="text-[13px] text-wait">
+              {startError}
+            </p>
+          ) : null}
+        </div>
       </div>
       <div className="flex shrink-0 gap-2 border-t border-line bg-surface p-3">
         <button

@@ -14,7 +14,7 @@
 1. 開発者が会話で AI に頼むか、PC の左のツリーかスマホの下のタブの「定期タスク」を開いて作る
 2. 時刻になると、指示がプロジェクトの会話に届く。最初の実行で作った会話を使い回すか、実行のたびに新しく作るかを選べる
 3. 会話の AI は、届いた指示を読んで作業を始める
-4. 開発者は一覧と詳細で、どのプロジェクトのタスクか・次に実行する時刻・配達の記録を見て、一時停止・再開・今すぐ実行・編集・削除をする
+4. 開発者は一覧と詳細で、どのプロジェクトのタスクか・次に実行する時刻・配達の記録を見て、一時停止・再開・今すぐ実行・編集・削除をする。編集は欄に直接書くか、通常の会話の画面と同じ会話で AI と話して行う
 5. 会話の見出しの時計と、一覧のカード・左のツリー・切り替えの窓・検索の印から、定期タスクが結び付いた会話を見分けられる
 
 **主な決まり**:
@@ -26,6 +26,7 @@
 - 終了した会話や登録を解除したプロジェクトには届けない (BR-177)。最初の実行で作った会話が削除されたときは、紐付けを解除して次の配達で新しい会話を作る
 - 会話の AI は、開発者が頼んだときだけ定期タスクを作り、変える (BR-178)
 - タスクが作る会話では、エージェント・API プロバイダー・モデルをプロジェクトの設定に従わせるかタスクで選べる (BR-184)
+- 指示の欄は入力に合わせて縦に伸び縮みし、画面の幅いっぱいに広げる。通常の会話の画面と同じ会話で AI と話してタスクの項目を変えて保存でき、新規作成の画面では AI がタスクを作る (BR-187、BR-188)
 
 ## 部品と設計手法
 
@@ -41,6 +42,7 @@
 | タスクの一覧・詳細・記録の表示 | なし | 状態機械: 保存したタスクと配達の記録から表示するだけで、画面の側で状態を持たない。読み込みと失敗の表示は既存の画面の決まりに従う |
 | AI に渡すツール | 契約 | 状態機械: 呼び出しごとに結果を返し、タスクの状態はタスクの操作が扱う |
 | 会話の時計と印 | デシジョンテーブル | 状態機械: 時計・ポップオーバー・シート・印を出すかと、時計を押した結果は、結び付いた有効なタスクの件数で決まる。部品の状態は持たない |
+| 指示の欄の大きさと文字数 | なし | 状態機械: 欄の値から大きさと文字数を表示するだけで、移り変わる状態を持たない |
 
 ## 状態機械
 
@@ -95,6 +97,7 @@
 ### この機能の前提
 
 - AI に渡すツールの共通の決まり (入力の検査、`alwaysLoad`、会話 ID の取得、会話の種類ごとの制限) は `features/conversation.md`「AI に渡すツール」に従う
+- 編集の会話 (通常の会話) の持ち方、会話の作成と紐付け、会話の AI への追加の指示、詳細と新規作成の画面の並びは `features/scheduled-task-chat.md` に従う
 - タスクで選ぶエージェントと API プロバイダーとモデルの値と選び方は `features/agent.md`「エージェントの値」「API プロバイダー」「エージェントとモデルの選び方」「モデルの一覧」に従う。接続先の利用可否とキーの案内は `features/agent.md`「Claude Code から Ollama Cloud に接続する」「Claude Code から Fireworks に接続する」、保存時の検査の文は `features/project-settings.md`「設定の保存」に従う
 - 会話への指示の届け方 (届く前の指示、割り込み、`origin`、記録の形) は `features/conversation.md`「指示を届ける規則」と `features/runtime.md`「会話の記録の種類」に従う
 - 新しい会話の作成と最初の指示の配達、照合、失敗のときの片付けは、`features/conversation-creation.md`「作成と配達の順」の規則を、worktree を作らない点で変えて使う。会話はプロジェクトのディレクトリで始め、`worktree_id` は空、`kind` は `chat`、最初の指示の `origin` は `schedule` とする
@@ -102,7 +105,7 @@
 - 完了か設計完了か取り下げかペンディングかマージ承認の会話への入力の扱いは `features/conversation-stage.md`「完了か設計完了か取り下げかペンディングかマージ承認の会話への開発者の入力」に従う。定期タスクの指示 (`origin` が `schedule`) を記録したときは、開発者の入力とは別に同じ工程の戻しを行う。ただし、PR の自動マージの記録があり開いている PR があるときは工程を戻さず、自動マージの記録も変えない
 - 画面の URL、通常の部品のページ、見た目の決まりは `features/buffer-ui.md` に従う。一覧のカードと左のツリーの記号は `features/inbox.md`、スマホの画面は `features/phone.md` に従う
 - 時刻は、ランナーが動く Mac のタイムゾーンで解釈し、画面にも Mac のタイムゾーンで出す。端末のタイムゾーンは使わない
-- スケッチは `pc-schedule`、`pc-schedule--prefix`、`pc-schedule--empty`、`pc-schedule--ended`、`pc-schedule-task`、`pc-schedule-task--prefix`、`pc-schedule-task--records`、`pc-schedule-task--records-pruned`、`pc-schedule-task--delete`、`pc-schedule-task--conflict`、`pc-schedule-task--unavailable`、`pc-schedule-task--run-waiting`、`pc-schedule-task--resume-disabled`、`pc-schedule-task--new-conversation`、`pc-schedule-task--new-conversation-explicit`、`pc-schedule-task--no-conversation`、`pc-schedule-task--ai-changed`、`pc-schedule-new`、`pc-schedule-new--explicit`、`pc-schedule-new--key-missing`、`pc-schedule-new--codex`、`pc-conv--schedule-clock`、`pc-home--schedule-mark`、`phone-schedule`、`phone-schedule--empty`、`phone-schedule-task`、`phone-schedule-task--records`、`phone-schedule-task--records-pruned`、`phone-schedule-task--unavailable`、`phone-schedule-task--run-waiting`、`phone-schedule-task--resume-disabled`、`phone-schedule-task--new-conversation`、`phone-schedule-task--new-conversation-explicit`、`phone-schedule-task--no-conversation`、`phone-schedule-task--ai-changed`、`phone-schedule-new`、`phone-schedule-new--explicit`、`phone-schedule-new--key-missing`、`phone-schedule-new--codex`、`phone-chat--schedule-clock`、`phone-inbox--schedule-mark`、`pc-home--tree-expanded`、`pc-conv--switch`、`pc-search`、`phone-search--schedule` である
+- スケッチは `pc-schedule`、`pc-schedule--prefix`、`pc-schedule--empty`、`pc-schedule--ended`、`pc-schedule-task`、`pc-schedule-task--prefix`、`pc-schedule-task--records`、`pc-schedule-task--records-pruned`、`pc-schedule-task--delete`、`pc-schedule-task--conflict`、`pc-schedule-task--unavailable`、`pc-schedule-task--run-waiting`、`pc-schedule-task--resume-disabled`、`pc-schedule-task--new-conversation`、`pc-schedule-task--new-conversation-explicit`、`pc-schedule-task--no-conversation`、`pc-schedule-task--ai-changed`、`pc-schedule-new`、`pc-schedule-new--explicit`、`pc-schedule-new--key-missing`、`pc-schedule-new--codex`、`pc-conv--schedule-clock`、`pc-home--schedule-mark`、`phone-schedule`、`phone-schedule--empty`、`phone-schedule-task`、`phone-schedule-task--records`、`phone-schedule-task--records-pruned`、`phone-schedule-task--unavailable`、`phone-schedule-task--run-waiting`、`phone-schedule-task--resume-disabled`、`phone-schedule-task--new-conversation`、`phone-schedule-task--new-conversation-explicit`、`phone-schedule-task--no-conversation`、`phone-schedule-task--ai-changed`、`phone-schedule-new`、`phone-schedule-new--explicit`、`phone-schedule-new--key-missing`、`phone-schedule-new--codex`、`phone-chat--schedule-clock`、`phone-inbox--schedule-mark`、`pc-home--tree-expanded`、`pc-conv--switch`、`pc-search`、`phone-search--schedule`、`pc-schedule-task--no-chat`、`pc-schedule-new--chat` である
 
 ### タスクの持ち方
 
@@ -117,16 +120,17 @@
 | モデル (`model`) | 同じくタスクが作る会話で使うモデル。接続先の候補のモデル ID / 空 (接続先の既定、またはプロジェクトの設定に従う)。`agent` が空のときは空 |
 | 状態 (`status`) | `active` (有効) / `paused` (一時停止) / `ended` (終了) |
 | 次の回 (`next_run_at`) | 有効なタスクが次に配達する時刻 (Unix ミリ秒)。規則の次の回と、前の配達から 60 秒後の遅い方とする。一時停止と終了では空 |
-| 版 (`revision`) | 1 から始まる整数。変更・配達・配達できなかったときの記録・会話の削除による紐付けの解除のたびに 1 増やす |
+| 版 (`revision`) | 1 から始まる整数。変更・配達・配達できなかったときの記録・会話の削除による紐付けの解除のたびに 1 増やす。編集の会話の紐付けを空にするときは進めない |
 | 最後に配達した時刻 (`last_delivered_at`) | 最後に配達した (時刻の配達か今すぐ実行) 時刻。まだ無ければ空 |
 | 最後の回 (`last_occurrence_at`) | 最後に配達した回の時刻。今すぐ実行では実行した時刻 |
 | 最後に届けた会話 (`last_delivery_conversation_id`) | 最後に配達した会話。実行のたびに新しい会話を作るタスクで、最新の実行の会話を知るために使う |
 | 最後の失敗 (`last_error`) | 配達できなかった理由。配達できたら空にする |
+| 編集の会話 (`edit_conversation_id`) | そのタスクの編集の会話 (通常の会話) の ID。1 つのタスクに 1 つ。会話が削除されたら空にする。形と決まりは `features/scheduled-task-chat.md`「編集の会話の持ち方」に従う |
 | 記録を消した印 (`history_pruned`) | 保持の上限で古い記録を消したことがあれば真 |
 | 関わった会話 (`scheduled_task_involvements`) | その会話の AI が作ったか変えたタスクの会話。会話の時計と一覧の印で、その会話に結び付いたタスクを求めるのに使う |
 | 作成と更新の時刻 (`created_at`、`updated_at`) | タスクを作った時刻と、最後に変えた時刻 |
 
-- 削除の操作で、タスクと配達の記録を一緒に消す。会話と、すでに届けた指示は残す
+- 削除の操作で、タスクと配達の記録を一緒に消す。会話と、すでに届けた指示は残す (編集の会話も残す)
 - タスクの件数に上限は設けない
 
 #### 時刻の規則
@@ -165,7 +169,7 @@
 
 #### 会話の削除による紐付けの解除
 
-会話が削除されたら、その会話を `target_conversation_id` に持つ `new_once` のタスクの紐付けを、ランナーの FIFO で解除する。手動の削除と自動の削除で同じ解除を使う。
+会話が削除されたら、その会話を `target_conversation_id` に持つ `new_once` のタスクと、その会話を `edit_conversation_id` に持つタスクの紐付けを、ランナーの FIFO で解除する。手動の削除と自動の削除で同じ解除を使う。
 
 1. 画面のサーバーは、`DELETE /api/conversations/:id` で会話とスレッドを消したあと、消した会話とスレッドの ID をランナーの口 `POST /schedule/detach` へ渡す。応答は待たず、失敗したらログに残す (起動時の修復で取り戻す)
 2. ランナーは、毎日 03:30 の自動削除で会話を消したあと、消した会話の ID を定期タスクの列に渡す。自動削除の処理は依存の `detach` に ID を渡し、`src/runner/main.ts` が `schedule.detachConversations` を渡す
@@ -175,6 +179,7 @@
 
 - 対象は、`target_kind` が `new_once` で、`target_conversation_id` が消した会話の ID のどれかと一致するタスクである。起動時の解除では、`target_conversation_id` の会話が残っていないタスクを対象にする
 - `target_conversation_id` を空にする
+- `edit_conversation_id` が消した会話の ID のどれかと一致するタスクでは、`edit_conversation_id` を空にする (`revision` と `updated_at` は変えない)。起動時の解除では、`edit_conversation_id` の会話が残っていないタスクも対象にする
 - `last_error` が消した会話への配達が原因の理由なら空にする。対象の理由は「配達先の会話が終了しています」「配達先の会話が見つかりません」「配達先の会話はスレッドのため配達できません」と、会話を送る途中で消えたときの「会話が見つかりません。」「会話の状態が変わりました。もう一度操作してください。」である
 - プロジェクトの登録の解除など、ほかの理由は変えない
 - `revision` を 1 増やし、`updated_at` を今にする
@@ -339,6 +344,7 @@
 - 入力欄・選択欄にフォーカスがあるあいだは、Space・`:`・j などを打つと欄に文字が入り、候補を開かない。選択欄では Space で選択肢を開く
 - マウスでページの要素を押すと、待っているキー列と候補を捨てる
 - 値の欄の増減 (Ctrl+a / Ctrl+x) と入力欄を開く動作は、この画面では使わない (ブラウザに渡す)
+- 左の列の会話の本文・入力欄にフォーカスがあるあいだは、通常の会話の画面と同じキーを使い、ページのキーは使わない。設定の欄へは会話の本文 (Normal) の Tab で移る (`features/scheduled-task-chat.md`「画面 (PC)」)
 - 候補に出す動作は、今の画面 (表示の名前) で動くものだけを、ほかの画面と同じ判定で出す。会話を開いていることが要る動作は候補に出ず、キーを押しても呼ばれない
 - スマホの画面は Vim のキーを使わない (`features/phone.md`)
 
@@ -370,7 +376,7 @@
 | 欄 | 形と決まり |
 | --- | --- |
 | 定期タスクの名前 | 1 行の入力欄。1〜120 文字 |
-| 指示 | 複数行の入力欄。1〜8,000 文字 |
+| 指示 | 画面の幅いっぱいの複数行の入力欄。内容に合わせて縦に伸び縮みし、最小の高さを 9rem、最大の高さを画面の高さの 6 割とする (超える分は欄の中でスクロールする)。1〜8,000 文字。見出しの右に文字数 (`<文字数> / 8,000`) を出す |
 | 配達先 | 選択欄。最初の実行で会話を作り、使い回す / 実行のたびに新しい会話を作る |
 | プロジェクト | 配達先の種類を問わず出す。作る会話のプロジェクトを、登録中のプロジェクトから選ぶ |
 | エージェント | 選択欄。プロジェクトの設定に従う / Claude Code / Codex。プロジェクトの設定に従うを選ぶと、欄の下にプロジェクトの実効値 (例: `プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定`) を出す |
@@ -397,7 +403,8 @@
 - 「今すぐ実行」は、前の配達から 60 秒たっていないとき、配達先が終了している・無い・プロジェクトの登録が解除されているときに押せない。理由と、60 秒のときは次に実行できる時刻 (`HH:mm:ss`) を出す。押して失敗したら、理由を出す
 - 「再開」は、次に実行する時刻が無いとき (過ぎた 1 回や、次に合う時刻が無い cron) に押せない。理由を出す。ただし `last_error` があるときは押せ、配達をもう一度試す
 - 「削除する」を押すと、PC ではページの中に確認の文と「はい (y)」「いいえ (n)」のボタンを出す。フォーカスは「いいえ (n)」に置く。成功したら一覧へ戻り、「定期タスクを削除しました」とお知らせを出す。失敗したらタスクを開いたまま理由を出す
-- 長い題名と長い指示は折り返し、ページは縦にスクロールする。主のウィンドウの幅が 640px より狭いときも、欄とボタンは 1 列のまま画面の幅に収める
+- ルールのタブは、主のウィンドウの幅が 56rem 以上のとき、左に編集の会話、右に設定の欄を並べる。編集の会話がまだ無いときは左の列に「会話を始める」のボタンを置く。56rem より狭いときは設定の欄だけを出し、操作の行の下の「AI と編集する」のボタンで会話の画面を開く。並びと会話の欄は `features/scheduled-task-chat.md`「画面 (PC)」に従う
+- 長い題名と長い指示は折り返す。56rem 以上のルールのタブでは、ページを画面の高さに収め、会話の列は入力欄まで画面内に収め、右の設定の欄が縦にスクロールする。56rem より狭い画面と記録のタブでは、ページが縦にスクロールする。主のウィンドウの幅が 640px より狭いときも、欄とボタンは 1 列のまま画面の幅に収める
 
 #### PC の記録のタブ
 
@@ -413,7 +420,8 @@
 - 詳細と同じ欄と操作 (「作成する」「やめる」) を使う。初めの値は、題名と指示は空、配達先は「最初の実行で会話を作り、使い回す」、プロジェクトは会話の画面から開いたときはその会話のプロジェクトで、そうでなければツリーの先頭のプロジェクト、エージェントと API プロバイダーとモデルはプロジェクトの設定に従う、実行時刻は 1 回で今から 1 時間後の時刻 (秒は 0) とする
 - 登録中のプロジェクトが無いときは「プロジェクトがありません。先にプロジェクトを登録してください。」と出し、配達先を選べない
 - 「作成する」は、欄が検査に通るときだけ押せる。成功したら作ったタスクの詳細 (`/schedule/<id>`) を開く。失敗したら理由を出して欄の値を保つ
-- 「やめる」は一覧へ戻る
+- 主のウィンドウの幅が 56rem 以上のときは左に会話、右に作成の欄を並べ、会話がまだ無ければ左の列に「会話を始める」のボタンを置く。会話を始めると URL を `/schedule/new?chat=<会話の id>` に置き換え、読み込み直しても同じ会話を続けられる。56rem より狭いときは作成の欄の下に「AI と話して作る」のボタンを置き、押すと会話の画面に置き換わる。並びと会話の欄は `features/scheduled-task-chat.md`「画面 (PC)」に従う
+- 「やめる」は一覧へ戻る。会話を始めていても、会話は残る (通常の会話として一覧に並ぶ)
 
 #### 会話の見出しの時計と印
 
@@ -441,14 +449,15 @@
 - 会話を検索 (Space f と `:find`) の候補の行で、終了していない会話に有効な定期タスクが結び付いているときは、題名の前に時計を出す
 - 会話を検索の時計は `NfIcon` の `clock` (13px、muted) とし、読み上げ名は「定期タスク <件数> 件」とする。スレッドと終了した会話と、結び付いた有効なタスクが無い会話には出さない
 - 左のツリー・切り替えの窓・検索の印そのものはボタンにせず、吹き出しも出さない。行を選ぶと会話が開き、結び付いたタスクの題名と次に実行する時刻は、会話を開いた見出しの時計から確かめる
-- 会話に結び付いたタスクとは、次のどれかである。`new_once` で作った会話がその会話のタスク、最後に配達した会話がその会話のタスク (`new` の最新の実行)、その会話の AI が作ったか変えたタスク (`scheduled_task_involvements`)
+- 会話に結び付いたタスクとは、次のどれかである。`new_once` で作った会話がその会話のタスク、最後に配達した会話がその会話のタスク (`new` の最新の実行)、その会話の AI が作ったか変えたタスク (`scheduled_task_involvements`)、編集の会話がその会話のタスク (`edit_conversation_id`)
 
 #### スマホ
 
 - URL は、一覧が `/schedule`、新しいタスクが `/schedule/new`、詳細のルールが `/schedule/<id>`、詳細の記録が `/schedule/<id>?tab=records` とする。一覧はタブの画面なので、下のタブから開くときは履歴を積まずに URL を置き換える。それ以外の画面を開くときは履歴に積む
 - 下のタブの「定期タスク」から一覧を開く (`features/phone.md`「画面と URL」参照)。定期タスクの一覧はタブの画面として下のタブと状況の行を出し、上の帯に「戻る」を出さない。詳細の削除が成功したときの戻りと、詳細を開いているあいだに削除されたとき・見つからないとき・読み込みに失敗したときの「一覧へ戻る」は、積んだ画面を戻って一覧のタブの画面に着く
 - 一覧は、上の帯の題名を「定期タスク」にし、右に「新規」のボタンを置く。下に状態の絞り込み (すべて / 有効 / 一時停止 / 終了。既定は有効) と検索の欄を置く。行の内容と幅を超えたときの切り方は PC の一覧と同じで、タップすると詳細を開く。行の高さは 48px 以上とする
-- 詳細は、上の帯に「戻る」と題名「定期タスク」を置く。「ルール」と「記録」の切り替え (高さ 44px 以上) を置く。ルールは PC と同じ欄と種類ごとの欄を 1 列に並べ、下に「保存する」「変更を取り消す」と操作の行 (一時停止 / 再開、今すぐ実行、削除する) を置く。欄の文字は 16px 以上にする
+- 詳細は、上の帯に「戻る」と題名「定期タスク」を置く。「ルール」と「記録」の切り替え (高さ 44px 以上) を置く。ルールは PC と同じ欄と種類ごとの欄を 1 列に並べ、下に「保存する」「変更を取り消す」と操作の行 (一時停止 / 再開、今すぐ実行、削除する) を置く。欄の文字は 16px 以上にする。指示の欄は内容に合わせて縦に伸び縮みし、最小の高さを 10rem、最大の高さを画面の高さの 5 割とし、見出しの右に文字数を出す
+- 操作の行の下に「AI と編集する」のボタンを置き、押すと会話の画面を開く (会話がまだ無ければ作ってから開く)。新規作成の画面では、スクロールする領域の欄の下 (下に固定した「作成する」「やめる」の行の上) に「AI と話して作る」のボタンを置き、押すと会話を作ってその会話の画面を開く。ボタンの大きさ (44px 以上) と遷移は `features/scheduled-task-chat.md`「画面 (スマホ)」に従う
 - 操作のボタンは、押せないとき PC と同じく薄い灰色の地と灰色の文字にし、押せない理由の文をボタンの下に出す
 - 削除は、PC と違って確認を挟まずにすぐ実行し (P6)、成功したら積んだ画面を戻って一覧のタブの画面に着いてお知らせを出す
 - 記録は、PC と同じ内容を 1 列に並べ、「さらに読み込む」で続きを足す
@@ -512,6 +521,7 @@
 - `schedule_edit` の `update` は、変える項目を 1 つ以上受け取る。省略した項目は変えない。`active` が偽なら一時停止し、真なら再開する。`timing` を変えると次の回を求め直し、終了したタスクは有効に戻る。`timing` と `active` を同時に受け取ったときは、`timing` を先に当て、終了したタスクで `active` が真なら、新しい時刻で有効に戻す
 - `schedule_edit` の `expected_revision` を付けたときは、保存済みの `revision` と合わなければ何も書かず、版が合わないことを返す
 - AI のツールで作ったか変えたときは、呼び出した会話を関わった会話 (`scheduled_task_involvements`) に足す。開発者が画面から作ったか変えたときは足さない
+- `schedule_create` で作ったタスクの編集の会話は、呼び出した会話にする (タスクに編集の会話がまだ無いとき)。呼び出した会話が終了しているときは作らず、理由を返す (`features/scheduled-task-chat.md`「編集の会話の持ち方」)
 - `schedule_list` は、有効なタスクを次の回の早い順に並べ、続けて一時停止と終了のタスクを更新の新しい順に並べる。`active` が真なら有効だけ、偽なら一時停止と終了だけを返す
 - 入力の誤りは、`isError` を真にし、何が合わないかと次にできることを日本語の 1〜2 文で返す。例は「次に実行する時刻がありません。時刻を変えてから再開してください。」「ほかでタスクが変わっています。schedule_view で読み直してから、もう一度お願いします。」である
 
@@ -553,6 +563,7 @@
   "model": null,
   "status": "active",
   "revision": 3,
+  "editConversationId": "01J...",
   "nextRunAt": 1766880000000,
   "lastDeliveredAt": 1766793601000,
   "lastError": null,
@@ -573,6 +584,7 @@
 - `target.conversationId` は、`new_once` では作った会話 (まだ無ければ `null`)、`new` では `null` とする。`target.projectId` と `projectName` は、タスクに選んだプロジェクトとする
 - `target.conversationExists`、`conversationEnded`、`projectRemoved` は、配達先の状態を画面に出すために返す。`conversationEnded` は配達先の会話が終了しているか (完了・設計完了・取り下げ) である。`conversationId` が `null` のときは `conversationTitle` を `null`、`conversationExists` と `conversationEnded` を偽にする
 - `agent` と `apiProvider` と `model` は、タスクで選んだエージェントと API プロバイダーとモデルで、プロジェクトの設定に従うときは `null` とする。Codex を選んだときは `agent` が `codex` で `apiProvider` が `null` になり、`model` は空 (Codex の既定) か候補のモデル ID になる
+- `editConversationId` は、編集の会話があり、その会話が残っているときはその id、無いか残っていないときは `null` とする (`features/scheduled-task-chat.md`「編集の会話の持ち方」)
 - `nextRunAt` は、タスクの `next_run_at` (Unix ミリ秒) で、有効なタスクで無ければ `null` とする。規則の次の回と前の配達から 60 秒後の遅い方が入っているので、画面はそのまま次に実行する時刻として出す
 - `lastDelivery` は、まだ配達が無ければ `null` とする。`conversationAvailable` は、その会話が残っていて開けるかである
 - `runNowAvailableAt` は、前の配達から 60 秒たつ時刻 (`lastDeliveredAt + 60 秒`) で、まだ配達が無ければ `null` とする
@@ -611,7 +623,9 @@
 
 タスクを作る。
 
-- 本文: `{ "title", "prompt", "timing", "target", "agent"?, "apiProvider"?, "model"? }`。`target` は、`{ "kind": "new_once", "projectId" }`、`{ "kind": "new", "projectId" }` のどちらかとする。`agent` と `apiProvider` と `model` は 3 つとも省略か `null` でプロジェクトの設定に従い、組で指定するときは 3 つとも送る。値の決まりは `features/scheduled-tasks.md`「エージェント・API プロバイダー・モデル」の表に従う
+- 本文: `{ "title", "prompt", "timing", "target", "agent"?, "apiProvider"?, "model"?, "edit_conversation_id"? }`。`target` は、`{ "kind": "new_once", "projectId" }`、`{ "kind": "new", "projectId" }` のどちらかとする
+- `agent` と `apiProvider` と `model` は 3 つとも省略か `null` でプロジェクトの設定に従い、組で指定するときは 3 つとも送る。値の決まりは `features/scheduled-tasks.md`「エージェント・API プロバイダー・モデル」の表に従う
+- `edit_conversation_id` を付けると、その会話をタスクの編集の会話にする (作成と同じ取引で紐付ける)。会話が無い・`chat` でない・別のプロジェクトの会話・終了している会話なら 400 `invalid_input` にする (`features/scheduled-task-chat.md`)
 - 201: `{ "task": <タスクの形> }`
 - 400 `invalid_input`: 入力の検査に落ちた、次の回が求められない、組が合わない、キーが無い、候補に無いモデル、配達先が受け付けられない、のどれかである。`message` に理由を入れる
 - 409 `conflict`: 配達先のプロジェクトの登録が解除されている (`details.reason` は `target_unavailable`)
@@ -711,6 +725,8 @@
 | ランナーの口で `agent` と `apiProvider` と `model` を受け取る | アダプター | `src/runner/modules/schedule/adapter/ipc-routes.ts` | 足す |
 | `GET /api/schedule/projects` と、作成・変更の入力の検査 | アダプター (API ハンドラ) | `src/server/modules/schedule/adapter/http.ts` | 足す |
 | 作成・詳細画面のエージェントと API プロバイダーとモデルの欄、プロジェクトの実効値と接続先の利用可否とモデルの候補の表示、会話の欄と既存の会話の選択肢を消す | UI | `src/front/pages/schedule/schedule-editor.tsx`、`src/front/pages/schedule/schedule-detail-page.tsx`、`src/front/phone/screens/ScheduleScreens.tsx` | 足す |
+| 指示の欄の大きさと文字数 (内容に合わせて伸びる欄、見出しの右の文字数) | UI | `src/front/pages/schedule/schedule-editor.tsx` | 足す |
+| 指示の欄の大きさと文字数のテスト | テスト | `src/front/pages/schedule/schedule-page.test.tsx`、`src/front/phone/screens/ScheduleScreens.test.tsx` | 足す |
 | 編集の欄の値と送る内容から会話の欄を消す | UI | `src/front/pages/schedule/editor-state.ts` | 足す |
 | `GET /api/schedule/projects` と `GET /api/agents/:agent/models` の呼び出し、会話の選択肢の呼び出しを消す | UI | `src/front/lib/schedule/api.ts` | 足す |
 | エージェント・API プロバイダー・モデルの選択、配達時のキーの確認、削除による紐付けの解除、画面の欄のテスト | テスト | `src/runner/modules/schedule/schedule-integration.test.ts`、`src/runner/modules/schedule/adapter/schedule-tools.test.ts`、`src/server/modules/schedule/adapter/schedule-routes.test.ts`、`src/front/pages/schedule/schedule-page.test.tsx`、`src/front/phone/screens/ScheduleScreens.test.tsx` | 足す |
@@ -803,6 +819,7 @@
     - `src/server/modules/conversation/adapter/lifecycle-http.test.ts` で削除のあとにランナーの口を呼ぶことを、`src/runner/modules/conversation/adapter/cleanup-conversations.integration.test.ts` で自動削除のあとに依存の `detach` に消した会話の ID が渡ることを確かめる。`src/server/modules/conversation/adapter/design-links.integration.test.ts` の `LifecycleDependencies` を合わせる
     - `e2e/agent-scripts/conversation.json` の配達先を `new_once` にし、`e2e/schedule.spec.ts` の配達先の選択と会話の欄の操作を、作った会話に届く流れに書き換える。`e2e/schedule.spec.ts` のタイトルと `capture` の文も新しい受け入れ基準に合わせる
     - PC の画面で Space のプレフィックスとキーの割り当てを使えるようにする。`features/buffer-ui.md`「通常の部品のページのキー」の共通の仕組みを使い、`src/front/pages/schedule/schedule-page.tsx`・`src/front/pages/schedule/schedule-detail-page.tsx` のページの枠でキーを受け、確認中はキーの割り当ての動作を呼ばない。`src/front/pages/schedule/schedule-page.test.tsx` の欄の外の Enter と確認のキー (y / n) のテストを新しい決まりに合わせる。Space のプレフィックス・候補に無いキーと Esc・Ctrl+w・マウスで押したとき・ボタンを Enter で押すことと Space のプレフィックス・確認中のキー・入力欄のキーのテストを足す。`docs/design/USECASES.md` の UC-019 のフロー G と受け入れ基準、`docs/design/DESIGN.md`「画面の共通の作り」、`docs/design/UI_SKETCH.html` の `pc-schedule--prefix`・`pc-schedule-task--prefix` を合わせる
+    - 指示の欄を、行に合わせて伸びる画面の幅いっぱいの欄に変える。見出しの文字と読み上げ名は「指示」のままにし、欄は textarea のままにする。既存の画面のテストの欄の探し方 (`getByLabelText("指示")`) と、欄の中で Enter が改行になるテストはそのまま通る。文字数と大きさを確かめるテストを足す。詳細と新規作成の画面を、PC の広い画面では左に編集の会話、右に設定の欄の 2 列にする (`features/scheduled-task-chat.md`)。`docs/design/UI_SKETCH.html` の定期タスクの詳細と新規作成の画面に会話の列と会話が無い状態の見本を足す
 
 ## テスト方針
 

@@ -7878,3 +7878,60 @@ describe("worktree の準備の表示", () => {
     expect(main().state.doc.toString()).not.toContain(notice);
   });
 });
+
+it("（US-103）会話の画面に schedule_new=1 が付いているときは、配信の schedule_changed でタスクを読み、あれば詳細に置き換える", async () => {
+  const event: Event = {
+    seq: 1,
+    createdAt: 0,
+    type: "assistant_text",
+    payload: { text: "作ります。", parent_tool_use_id: null },
+  };
+  const api = fakeApi({
+    get: async () => ({
+      ...structuredClone(snapshot),
+      conversation: { ...snapshot.conversation, lastSeq: 1 },
+    }),
+    events: async () => ({ events: [event], lastSeq: 1, hasMore: false }),
+  });
+  const controller = new BufferController({ url: "/conversations/c1?schedule_new=1" });
+  const session = new ConversationSession("c1", api, controller, {
+    clientId: "tab",
+    id: () => "message-id",
+    now: () => 1000,
+    schedule: (fn, ms) => {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
+  });
+  await session.load();
+  let listener: ((message?: { type: string }) => void) | undefined;
+  const loadTask = vi.fn(async () => ({ id: "t2" }));
+  const openTask = vi.fn();
+  render(
+    <Layout
+      controller={controller}
+      main={
+        <ConversationPage
+          session={session}
+          scheduleNew={{
+            subscribe: (_topic, receive) => {
+              listener = receive;
+              return () => {};
+            },
+            loadTask,
+            openTask,
+          }}
+        />
+      }
+    />,
+  );
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  expect(listener).toBeDefined();
+  await act(async () => {
+    listener?.({ type: "schedule_changed" });
+  });
+  await waitFor(() => expect(loadTask).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(openTask).toHaveBeenCalledWith("t2"));
+});

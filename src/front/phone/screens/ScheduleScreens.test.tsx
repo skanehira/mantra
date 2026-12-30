@@ -44,6 +44,7 @@ function taskView(overrides: Partial<ScheduleTaskView> = {}): ScheduleTaskView {
     lastDeliveredAt: null,
     lastError: null,
     historyPruned: false,
+    editConversationId: null,
     createdAt: Date.parse("2026-12-27T08:00:00+09:00"),
     updatedAt: Date.parse("2026-12-27T08:00:00+09:00"),
     lastDelivery: null,
@@ -82,6 +83,8 @@ function apiMock(overrides: Partial<ScheduleApi> = {}): ScheduleApi {
     })),
     remove: vi.fn(async (id: string) => ({ id, deleted: true as const })),
     clearEnded: vi.fn(async () => ({ deleted: 0 })),
+    editConversation: vi.fn(async () => ({ conversationId: "edit-chat", created: true })),
+    taskForConversation: vi.fn(async () => null),
     timeZone: vi.fn(async () => TZ),
     projects: vi.fn(async () => [{ id: "p", name: "shop-api" }]),
     models: vi.fn(async () => ({
@@ -104,6 +107,7 @@ function services(overrides: Partial<PhoneScheduleServices> = {}): PhoneSchedule
     now: () => NOW,
     schedule: () => () => {},
     notify: vi.fn(),
+    startConversation: vi.fn(async () => "new-chat"),
     ...overrides,
   };
 }
@@ -948,4 +952,178 @@ it("作成・詳細画面でエージェントと API プロバイダーとモ�
   );
   expect(await screen.findByLabelText("エージェント")).toBeInTheDocument();
   expect(screen.queryByLabelText("会話")).not.toBeInTheDocument();
+});
+
+describe("スマホの定期タスクの指示の欄と会話", () => {
+  it("（US-103）指示の欄は 10rem から画面の高さの 5 割まで伸び、見出しの右に文字数を出す", async () => {
+    renderSwr(
+      <ScheduleDetailScreen
+        id="t1"
+        tab="rules"
+        services={services()}
+        navigation={createMemoryNavigation("/schedule/t1")}
+      />,
+    );
+    const prompt = (await screen.findByLabelText("指示")) as HTMLTextAreaElement;
+    expect(prompt.className).toContain("w-full");
+    expect(prompt.className).toContain("field-sizing-content");
+    expect(prompt.className).toContain("min-h-[10rem]");
+    expect(prompt.className).toContain("max-h-[50vh]");
+    expect(prompt.className).toContain("text-[16px]");
+    expect(prompt.className).toContain("overflow-y-auto");
+    expect(prompt.className).toContain("resize-none");
+    expect(prompt.className).not.toContain("min-h-[9rem]");
+    expect(prompt.className).not.toContain("max-h-[60vh]");
+    expect(prompt.className).not.toContain("text-[14px]");
+    const initial = `${Array.from(taskView().prompt).length.toLocaleString("en-US")} / 8,000`;
+    expect(screen.getByText(initial)).toBeInTheDocument();
+    cleanup();
+    renderSwr(
+      <ScheduleNewScreen
+        services={services()}
+        navigation={createMemoryNavigation("/schedule/new")}
+      />,
+    );
+    const created = (await screen.findByLabelText("指示")) as HTMLTextAreaElement;
+    expect(created.className).toContain("min-h-[10rem]");
+    expect(created.className).toContain("max-h-[50vh]");
+    expect(created.className).toContain("field-sizing-content");
+    expect(screen.getByText("0 / 8,000")).toBeInTheDocument();
+  });
+
+  it("（US-103）詳細の「AI と編集する」は 44px 以上で、押すと会話を作って会話の画面を開き、作れないときは理由を出す", async () => {
+    const editConversation = vi.fn(async () => ({ conversationId: "edit-chat", created: true }));
+    const navigation = createMemoryNavigation("/schedule/t1");
+    renderSwr(
+      <ScheduleDetailScreen
+        id="t1"
+        tab="rules"
+        services={services({ api: apiMock({ editConversation }) })}
+        navigation={navigation}
+      />,
+    );
+    const button = await screen.findByRole("button", { name: "AI と編集する" });
+    expect(button.className).toContain("h-11");
+    expect(button.className).toContain("min-h-[44px]");
+    expect(
+      screen.getByText(
+        "話して頼むと、AI がタスクを変えて保存します。少しの直しは上の欄で直接できます。",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(button);
+    await waitFor(() => expect(editConversation).toHaveBeenCalledWith("t1"));
+    await waitFor(() => expect(navigation.current()).toBe("/conversations/edit-chat"));
+    cleanup();
+
+    const existing = createMemoryNavigation("/schedule/t1");
+    const notCalled = vi.fn(async () => ({ conversationId: "other", created: true }));
+    renderSwr(
+      <ScheduleDetailScreen
+        id="t1"
+        tab="rules"
+        services={services({
+          api: apiMock({
+            get: vi.fn(async () => taskView({ editConversationId: "edit-chat" })),
+            editConversation: notCalled,
+          }),
+        })}
+        navigation={existing}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "AI と編集する" }));
+    expect(notCalled).not.toHaveBeenCalled();
+    expect(existing.current()).toBe("/conversations/edit-chat");
+    cleanup();
+
+    const failing = createMemoryNavigation("/schedule/t1");
+    renderSwr(
+      <ScheduleDetailScreen
+        id="t1"
+        tab="rules"
+        services={services({
+          api: apiMock({
+            editConversation: vi.fn(async () => {
+              throw new ScheduleApiError(
+                409,
+                "conflict",
+                "配達先のプロジェクトの登録が解除されています。",
+                { reason: "target_unavailable" },
+              );
+            }),
+          }),
+        })}
+        navigation={failing}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "AI と編集する" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "配達先のプロジェクトの登録が解除されています。",
+    );
+    expect(failing.current()).toBe("/schedule/t1");
+  });
+
+  it("（US-103）新規作成の「AI と話して作る」は 44px 以上で、押すと会話を作って会話の画面に置き換える", async () => {
+    const startConversation = vi.fn(async () => "new-chat");
+    const navigation = createMemoryNavigation("/schedule/new");
+    renderSwr(
+      <ScheduleNewScreen services={services({ startConversation })} navigation={navigation} />,
+    );
+    const button = await screen.findByRole("button", { name: "AI と話して作る" });
+    expect(button.className).toContain("h-11");
+    expect(button.className).toContain("min-h-[44px]");
+    fireEvent.click(button);
+    await waitFor(() => expect(startConversation).toHaveBeenCalledWith("p"));
+    await waitFor(() =>
+      expect(navigation.current()).toBe("/conversations/new-chat?schedule_new=1"),
+    );
+    cleanup();
+
+    const failing = createMemoryNavigation("/schedule/new");
+    renderSwr(
+      <ScheduleNewScreen
+        services={services({
+          startConversation: vi.fn(async () => {
+            throw new Error("会話を始められませんでした。");
+          }),
+        })}
+        navigation={failing}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "AI と話して作る" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("会話を始められませんでした。");
+    expect(failing.current()).toBe("/schedule/new");
+  });
+
+  it("（US-103）会話の画面で schedule_new=1 が付いているときは、タスクができたら詳細に置き換わる", async () => {
+    const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
+    fixture.clock.advance(NOW - fixture.clock.now());
+    let listener: ((message?: ServerMessage) => void) | undefined;
+    const taskForConversation = vi.fn(async () => taskView({ id: "t2" }));
+    fixture.services.watchTimeline = (topic, receive) => {
+      if (topic === "app") listener = receive as (message?: ServerMessage) => void;
+      return () => {};
+    };
+    fixture.services.schedule = { timeZone: () => TZ, api: { taskForConversation } };
+    const navigation = createMemoryNavigation("/conversations/c1?schedule_new=1");
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            scheduleNew
+            services={fixture.services}
+            navigation={navigation}
+          />
+        </SWRConfig>,
+      );
+    });
+    await screen.findByText("始めて");
+    expect(listener).toBeDefined();
+    await act(async () =>
+      listener?.({ topic: "app", seq: 1, type: "schedule_changed", payload: {} } as ServerMessage),
+    );
+    await waitFor(() => expect(taskForConversation).toHaveBeenCalledWith("c1"));
+    await waitFor(() => expect(navigation.current()).toBe("/schedule/t2"));
+  });
 });

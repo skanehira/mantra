@@ -1016,6 +1016,7 @@ export const scheduledTasks = sqliteTable(
     lastDeliveryConversationId: text("last_delivery_conversation_id"),
     lastError: text("last_error"),
     historyPruned: integer("history_pruned", { mode: "boolean" }).notNull().default(false),
+    editConversationId: text("edit_conversation_id"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
@@ -1025,6 +1026,7 @@ export const scheduledTasks = sqliteTable(
     index("scheduled_tasks_last_delivery_conversation_id_index").on(
       table.lastDeliveryConversationId,
     ),
+    index("scheduled_tasks_edit_conversation_id_index").on(table.editConversationId),
   ],
 );
 

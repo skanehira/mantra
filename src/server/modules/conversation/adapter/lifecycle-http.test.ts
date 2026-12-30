@@ -661,6 +661,29 @@ it("スレッドだけを削除すると元の会話とストックが残り、�
   await expect.poll(() => f.detachRequests).toEqual([{ conversation_ids: ["thread"] }]);
 });
 
+it("（US-103）会話を削除すると、その会話を編集の会話に持つタスクの紐付けが外れ、タスクは残る", async () => {
+  const f = await fixture();
+  f.addConversation("chat");
+  f.sqlite
+    .prepare(
+      "INSERT INTO scheduled_tasks(id,title,prompt,timing,target_kind,edit_conversation_id,status,revision,created_at,updated_at) VALUES('t-edit','確認','見てください','{\"kind\":\"daily\",\"time\":\"09:00\"}','new_once','chat','active',1,100,100)",
+    )
+    .run();
+  expect(await f.request("DELETE", "/conversations/chat")).toMatchObject({ status: 200 });
+  await expect
+    .poll(() =>
+      f.sqlite
+        .prepare(
+          "SELECT edit_conversation_id AS editConversationId, revision FROM scheduled_tasks WHERE id='t-edit'",
+        )
+        .get(),
+    )
+    .toEqual({ editConversationId: null, revision: 1 });
+  expect(f.sqlite.prepare("SELECT COUNT(*) AS count FROM scheduled_tasks").get()).toEqual({
+    count: 1,
+  });
+});
+
 it("US-048: 削除が予約の確認で失敗したときは 409 を返し、会話とスレッドを残す", async () => {
   const f = await fixture();
   f.addConversation("chat");
@@ -950,6 +973,7 @@ it("（US-103）検索の結果に結び付いた有効な定期タスクの sch
   f.addConversation("target", { title: "在庫 対象", lastActivityAt: startedAt + 5 });
   f.addConversation("delivered", { title: "在庫 配達", lastActivityAt: startedAt + 4 });
   f.addConversation("involved", { title: "在庫 関与", lastActivityAt: startedAt + 3 });
+  f.addConversation("edited", { title: "在庫 編集", lastActivityAt: startedAt });
   f.addConversation("closed", {
     title: "在庫 閉じた",
     closedAt,
@@ -966,11 +990,12 @@ it("（US-103）検索の結果に結び付いた有効な定期タスクの sch
       status?: string;
       targetConversationId?: string;
       lastDeliveryConversationId?: string;
+      editConversationId?: string;
     } = {},
   ) =>
     f.sqlite
       .prepare(
-        "INSERT INTO scheduled_tasks(id,title,prompt,timing,target_kind,target_conversation_id,last_delivery_conversation_id,status,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,1,100,100)",
+        "INSERT INTO scheduled_tasks(id,title,prompt,timing,target_kind,target_conversation_id,last_delivery_conversation_id,edit_conversation_id,status,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,1,100,100)",
       )
       .run(
         id,
@@ -980,11 +1005,13 @@ it("（US-103）検索の結果に結び付いた有効な定期タスクの sch
         "new_once",
         values.targetConversationId ?? null,
         values.lastDeliveryConversationId ?? null,
+        values.editConversationId ?? null,
         values.status ?? "active",
       );
   seed("t-target", { targetConversationId: "target" });
   seed("t-delivered", { lastDeliveryConversationId: "delivered" });
   seed("t-involved");
+  seed("t-edited", { editConversationId: "edited" });
   f.sqlite
     .prepare("INSERT INTO scheduled_task_involvements(task_id,conversation_id) VALUES(?,?)")
     .run("t-involved", "involved");
@@ -1005,6 +1032,7 @@ it("（US-103）検索の結果に結び付いた有効な定期タスクの sch
     ["involved", 1],
     ["closed", 0],
     ["thread", 0],
+    ["edited", 1],
   ]);
 });
 

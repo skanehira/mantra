@@ -280,7 +280,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (読み込みが終�
 - `unread`・`status`・`lastActivityAt` は、一覧のカードと同じ決め方にする (features/inbox.md「GET /api/inbox」)。`status` はカードの 2 行目の文で、空のカードでは空にする。マージ承認のカラムに記号が待ちで出る会話の `unread` は `false` になる。その会話の `status` は、`merge.state` が `queued` なら「マージ待ち (<位置>番目)」、`prMerge.state` が `creating` なら「PR を作っています…」、それ以外は空になる
 - `sign` は左のツリーの会話の行の記号 (`GET /api/projects` の `conversations[].sign`) と同じ値と決め方で、マージ承認のカラムに待ちの記号で置かれる会話は `merge_approval`、PR の工程で CI やレビューを待つ会話は `waiting` になる (features/inbox.md「会話の行の記号」)
 - `worktreeName` は会話の作業場所が worktree ならその名前、プロジェクトのディレクトリなら `null` である。`agent` は `conversations.agent` の値である
-- `scheduleTaskCount` は、その会話に結び付いた有効な定期タスクの件数である。終了した会話では 0 にする (`features/scheduled-tasks.md`「会話の見出しの時計と印」)
+- `scheduleTaskCount` は、その会話に結び付いた有効な定期タスクの件数である。結び付いたタスクは、`target_conversation_id`・`last_delivery_conversation_id`・`scheduled_task_involvements`・`edit_conversation_id` のどれかがその会話を指すタスクである。終了した会話では 0 にする (`features/scheduled-tasks.md`「会話の見出しの時計と印」)
 - 並べ替えは画面が行うので、`conversations` の順は決めない
 - 失敗は DESIGN.md「エラー応答」の共通のエラーとする
 

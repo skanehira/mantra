@@ -103,6 +103,8 @@ export function appServices(
     run: vi.fn(async () => ({ conversationId: "c1", conversationTitle: "会話", deliveredAt: 1 })),
     remove: vi.fn(async () => ({ id: "t1", deleted: true as const })),
     clearEnded: vi.fn(async () => ({ deleted: 0 })),
+    editConversation: vi.fn(async () => ({ conversationId: "edit-chat", created: true })),
+    taskForConversation: vi.fn(async () => null),
     timeZone: vi.fn(async () => "Asia/Tokyo"),
     projects: vi.fn(async () => []),
     models: vi.fn(async () => ({
@@ -121,6 +123,7 @@ export function appServices(
     now: () => conversation.clock.now(),
     schedule: conversation.clock.schedule,
     notify: flash.show,
+    startConversation: vi.fn(async () => "new-chat"),
   };
   const services: PhoneServices = {
     schedule,

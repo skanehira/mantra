@@ -1,8 +1,49 @@
 import { expect, test } from "@playwright/test";
+import Database from "better-sqlite3";
 import { capture } from "./evidence";
+import { databasePath } from "./database-path";
 import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
+
+const editTaskId = "e2e-schedule-edit";
+const editTaskTitle = "E2E 編集用のタスク";
+test.beforeAll(() => {
+  const home = process.env.MANTRA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータの置き場所がありません");
+  const db = new Database(databasePath(home));
+  db.pragma("foreign_keys = ON");
+  const now = Date.now();
+  db.prepare(
+    "INSERT INTO scheduled_tasks (id, title, prompt, timing, target_kind, target_project_id, status, next_run_at, revision, history_pruned, created_at, updated_at) VALUES (?, ?, ?, ?, 'new_once', 'e2e-shop-api', 'active', ?, 1, 0, ?, ?)",
+  ).run(
+    editTaskId,
+    editTaskTitle,
+    "デプロイの状態を確認してください。",
+    JSON.stringify({ kind: "daily", time: "09:00" }),
+    now + 86_400_000,
+    now,
+    now,
+  );
+  db.close();
+});
+test.afterAll(() => {
+  const home = process.env.MANTRA_E2E_HOME;
+  if (!home) return;
+  const db = new Database(databasePath(home));
+  db.pragma("foreign_keys = ON");
+  const rows = db
+    .prepare(
+      "SELECT id, edit_conversation_id AS editConversationId FROM scheduled_tasks WHERE id = ? OR title = ?",
+    )
+    .all(editTaskId, "平日の CI") as { id: string; editConversationId: string | null }[];
+  for (const row of rows) {
+    if (row.editConversationId)
+      db.prepare("DELETE FROM conversations WHERE id = ?").run(row.editConversationId);
+    db.prepare("DELETE FROM scheduled_tasks WHERE id = ?").run(row.id);
+  }
+  db.close();
+});
 
 test("（US-103）左のツリーから定期タスクを開き、題名・指示・配達先・実行時刻を入れて作成すると、一覧に並び、詳細に次に実行する時刻が出る", async ({
   page,
@@ -106,4 +147,72 @@ test("（US-103）会話で AI に頼むと、AI が schedule_create で定期�
   await expect(page).toHaveURL(/\/schedule\/[^/?]+$/);
   await expect(page.getByRole("heading", { name: "デプロイの確認" })).toBeVisible();
   await capture(page, "時計から開いた定期タスクの詳細");
+});
+
+test("（US-103）編集の会話の AI が schedule_edit でタスクの項目を変えると、詳細の設定の欄は表示のあいだは新しい値に変わり、書き換えている途中なら既存の競合の表示になる", async ({
+  page,
+}) => {
+  await page.goto(`/schedule/${editTaskId}`);
+  await expect(page.getByRole("heading", { name: editTaskTitle })).toBeVisible();
+  const settings = page.locator("[data-schedule-settings]");
+  await expect(settings.getByRole("textbox", { name: "指示", exact: true })).toHaveValue(
+    "デプロイの状態を確認してください。",
+  );
+  await expect(page.getByRole("button", { name: "会話を始める" })).toBeVisible();
+  await capture(page, "編集の会話がまだ無い定期タスクの詳細 (2 列)");
+
+  await page.getByRole("button", { name: "会話を始める" }).click();
+  const conversation = page.locator("[data-schedule-conversation]");
+  await expect(conversation.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+  await capture(page, "会話を始めた定期タスクの詳細 (入力欄が開いた状態)");
+  await page.keyboard.type("指示をもっと短くして、毎朝 8 時にして");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+  await expect(settings.getByRole("textbox", { name: "指示", exact: true })).toHaveValue(
+    "短い指示",
+  );
+  await expect(settings.getByRole("textbox", { name: "時刻", exact: true })).toHaveValue("08:00");
+  await expect(
+    conversation.getByText("指示を短くして、毎朝 8 時にしました。", { exact: true }),
+  ).toBeVisible();
+  await capture(page, "会話の AI が schedule_edit で変えたあとの設定の欄");
+
+  const title = settings.getByRole("textbox", { name: "定期タスクの名前", exact: true });
+  await title.fill("書きかけの題名");
+  await conversation.locator(".cm-content").first().click();
+  await page.keyboard.press("i");
+  await expect(conversation.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+  await page.keyboard.type("題名も変えて");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+  await expect(settings.getByRole("alert")).toBeVisible();
+  await expect(title).toHaveValue("書きかけの題名");
+  await capture(page, "書き換えている途中に会話の AI が変えたときの競合の表示");
+});
+
+test("（US-103）新規作成の画面で会話の AI が schedule_create でタスクを作ると、その会話がタスクの編集の会話になり、画面は作ったタスクの詳細を開く", async ({
+  page,
+}) => {
+  await page.goto("/schedule/new");
+  await expect(page.getByRole("heading", { name: "新しい定期タスク" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "会話を始める" })).toBeVisible();
+  await capture(page, "新規作成の画面の会話がまだ無い状態 (2 列)");
+
+  await page.getByRole("button", { name: "会話を始める" }).click();
+  const conversation = page.locator("[data-schedule-conversation]");
+  await expect(conversation.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+  await expect(page).toHaveURL(/\/schedule\/new\?chat=/);
+  await expect(
+    page.locator("[data-schedule-settings]").getByRole("combobox", { name: "プロジェクト" }),
+  ).toBeDisabled();
+  await capture(page, "新規作成の画面で会話を始めた状態");
+  await page.keyboard.type("平日の朝 9 時に CI を確かめるタスクを作って");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/schedule\/[^/?]+$/);
+  await expect(page.getByRole("heading", { name: "平日の CI" })).toBeVisible();
+  await expect(
+    page.locator("[data-schedule-conversation]").getByText("作りました。", { exact: true }),
+  ).toBeVisible();
+  await capture(page, "会話から作った定期タスクの詳細 (左の列に同じ会話)");
 });

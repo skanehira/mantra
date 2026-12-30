@@ -72,6 +72,7 @@ export async function start(
     agent?: Agent;
     apiProvider?: ApiProvider | null;
     modelOverride?: string | null;
+    onCreated?: (conversationId: string) => void;
   },
   firstInput?: { message: SendInput; acceptance(id: string): InputAcceptance },
 ): Promise<Result<{ conversationId: string }, DeliveryError>> {
@@ -158,6 +159,7 @@ export async function start(
         const parent = input.parentConversationId;
         if (input.kind === "thread" && parent && !this.store.get(parent)) return false;
         createConversation(this.store, conversation);
+        input.onCreated?.(id);
         if (input.callerCancelled?.()) throw new StartCancelled();
         return true;
       });

@@ -374,6 +374,7 @@ export function buildCreateSend(
   values: EditorValues,
   timeZone: string,
   now: number,
+  editConversationId: string | null = null,
 ): { kind: "create"; body: CreateScheduleTaskBody } | null {
   const validated = validateEditorValues(values, timeZone, now);
   if (!validated.ok) return null;
@@ -383,6 +384,7 @@ export function buildCreateSend(
     timing: validated.timing,
     target: validated.target,
   };
+  if (editConversationId !== null) body.edit_conversation_id = editConversationId;
   if (values.agent !== "") {
     const group = sendAgentGroup(values);
     body.agent = group.agent;
@@ -645,4 +647,15 @@ export function changeTargetKind(
 ): EditorValues {
   if (kind === values.targetKind) return values;
   return { ...values, targetKind: kind };
+}
+
+export function sameTaskExceptEditConversation(
+  left: ScheduleTaskView,
+  right: ScheduleTaskView,
+): boolean {
+  return (
+    left.id === right.id &&
+    JSON.stringify({ ...left, editConversationId: right.editConversationId }) ===
+      JSON.stringify(right)
+  );
 }

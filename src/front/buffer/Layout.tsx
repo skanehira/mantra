@@ -249,7 +249,8 @@ export function Layout({
     : controller.right.current && renderRight
       ? renderRight(controller.right.current)
       : right;
-  const promptNode = state.prompt?.registration ? state.prompt.registration() : editor;
+  const promptNode =
+    state.prompt?.registration && !state.prompt.embedded ? state.prompt.registration() : editor;
   const promptInRight =
     state.prompt !== null &&
     controller.promptOpenedFrom() === "right" &&
@@ -260,6 +261,7 @@ export function Layout({
     if (!prompt) return null;
     const active = splitId === state.splitId;
     if (active && controller.promptOpenedFrom() === "right" && rightNode != null) return null;
+    if (prompt.spec.embedded) return null;
     if (prompt.spec.registration) return active ? prompt.spec.registration() : null;
     return (
       <PromptEditor

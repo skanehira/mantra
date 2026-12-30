@@ -1942,3 +1942,550 @@ describe("会話の削除による紐付けの解除", () => {
     expect(f.db.select().from(conversations).all()).toHaveLength(1);
   });
 });
+
+describe("定期タスクの編集の会話", () => {
+  let clientSeq = 0;
+  const send = async (
+    f: Awaited<ReturnType<typeof scheduleFixture>>,
+    conversationId: string,
+    text: string,
+  ) => {
+    const response = await f.call("POST", `/conversations/${conversationId}/messages`, {
+      text,
+      images: [],
+      interrupt: false,
+      client_id: `01J000000000000000000000${String(++clientSeq).padStart(2, "0")}`,
+      origin: "developer",
+    });
+    if (response.status !== 200) throw new Error(JSON.stringify(response.body));
+  };
+  const ensure = (
+    f: Awaited<ReturnType<typeof scheduleFixture>>,
+    taskId: string,
+  ): Promise<{ status: number; body: any }> =>
+    f.call("POST", `/schedule/tasks/${taskId}/edit-conversation`, {});
+  const conversation = (f: Awaited<ReturnType<typeof scheduleFixture>>, id: string) =>
+    f.db.select().from(conversations).where(eq(conversations.id, id)).get();
+
+  it("（US-103）編集の会話を用意するとタスクのプロジェクトのディレクトリに題名が「<題名> の編集」の会話が作られて紐付き、2 回目は同じ会話を返す", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ title: "デプロイの確認" });
+    await f.waitNotice((notice) => notice.kind === "schedule");
+    const before = f.notices.filter((notice) => notice.kind === "schedule").length;
+    const first = await ensure(f, task.id);
+    expect(first.status).toBe(200);
+    expect(first.body.created).toBe(true);
+    const conversationId = first.body.conversationId as string;
+    expect(conversationId).toBeTruthy();
+    const row = conversation(f, conversationId)!;
+    expect(row).toMatchObject({
+      projectId: "p",
+      kind: "chat",
+      title: "デプロイの確認 の編集",
+      cwd: f.home,
+      worktreeId: null,
+      agent: "claude",
+      apiProvider: "default",
+      modelOverride: null,
+    });
+    expect(f.taskRow(task.id).editConversationId).toBe(conversationId);
+    expect(f.taskRow(task.id).revision).toBe(1);
+    await eventually(
+      () => f.notices.filter((notice) => notice.kind === "schedule").length === before + 1,
+    );
+    const second = await ensure(f, task.id);
+    expect(second.status).toBe(200);
+    expect(second.body).toEqual({ conversationId, created: false });
+    await f.settle();
+    expect(f.notices.filter((notice) => notice.kind === "schedule").length).toBe(before + 1);
+    expect(
+      f.db
+        .select()
+        .from(conversations)
+        .where(eq(conversations.title, "デプロイの確認 の編集"))
+        .all(),
+    ).toHaveLength(1);
+  });
+
+  it("（US-103）題名が 100 文字を超えるときは先頭 96 文字に「 の編集」を付け、タスクと会話の題名を変えても互いの題名は変えない", async () => {
+    const f = await scheduleFixture();
+    const title = "あ".repeat(120);
+    const task = await f.createTask({ title });
+    const prepared = await ensure(f, task.id);
+    const conversationId = prepared.body.conversationId as string;
+    expect(conversation(f, conversationId)!.title).toBe(`${"あ".repeat(96)} の編集`);
+    const edited = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
+      expected_revision: 1,
+      title: "新しい題名",
+    });
+    expect(edited.status).toBe(200);
+    expect(conversation(f, conversationId)!.title).toBe(`${"あ".repeat(96)} の編集`);
+    f.opened.sqlite
+      .prepare("UPDATE conversations SET title = '会話の題名' WHERE id = ?")
+      .run(conversationId);
+    expect(f.taskRow(task.id).title).toBe("新しい題名");
+  });
+
+  it("（US-103）編集の会話の AI には、その会話がタスクの編集のための会話であることとタスクの id がシステムプロンプトの追記で伝わり、要求ごとに作り直す", async () => {
+    const script: AgentScript = {
+      rules: [
+        { match: "^確かめて$", steps: [{ text: "確かめました。" }, { end: "success" }] },
+        { match: "^確かめて2$", steps: [{ text: "確かめました。" }, { end: "success" }] },
+        { match: "^通常の会話$", steps: [{ text: "返事です。" }, { end: "success" }] },
+      ],
+      fallback: [{ hold: true }],
+    };
+    const f = await scheduleFixture(script);
+    const task = await f.createTask({ title: "デプロイの確認" });
+    const prepared = await ensure(f, task.id);
+    const conversationId = prepared.body.conversationId as string;
+    const expected = `この会話は定期タスク「デプロイの確認」(id: ${task.id}) の編集のための会話です。タスクの内容は mcp__mantra__schedule_view、変更は mcp__mantra__schedule_edit で保存できます。`;
+    await send(f, conversationId, "確かめて");
+    await eventually(() => f.events(conversationId).some((event) => event.type === "turn_end"));
+    const first = f.agent.opened.at(-1)!;
+    expect(first.appendSystemPrompt).toContain(expected);
+    expect(first.systemPromptSnapshot).toBe(false);
+    const edited = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
+      expected_revision: 1,
+      title: "見張り",
+    });
+    expect(edited.status).toBe(200);
+    await f.restart(script);
+    await send(f, conversationId, "確かめて2");
+    await eventually(
+      () => f.events(conversationId).filter((event) => event.type === "turn_end").length === 2,
+    );
+    const second = f.agent.opened.at(-1)!;
+    expect(second.appendSystemPrompt).toContain(
+      `この会話は定期タスク「見張り」(id: ${task.id}) の編集のための会話です。`,
+    );
+    expect(second.appendSystemPrompt).not.toContain("「デプロイの確認」(id:");
+    expect(second.systemPromptSnapshot).toBe(false);
+
+    f.seedConversation("c2", { title: "通常の会話" });
+    await send(f, "c2", "通常の会話");
+    await eventually(() => f.events("c2").some((event) => event.type === "turn_end"));
+    const plain = f.agent.opened.at(-1)!;
+    expect(plain.systemPromptSnapshot).toBeUndefined();
+    expect(plain.appendSystemPrompt).not.toContain("この会話は定期タスク");
+  });
+
+  it("（US-103）新規作成の画面の会話から schedule_create でタスクを作ると、その会話がタスクの編集の会話になる", async () => {
+    const f = await scheduleFixture({
+      rules: [
+        {
+          match: "^平日の朝 9 時に CI を確かめるタスクを作って$",
+          steps: [
+            {
+              tool: "mcp__mantra__schedule_create",
+              input: {
+                title: "平日の CI",
+                prompt: "CI を確かめてください。",
+                timing: { kind: "weekly", weekdays: [1, 2, 3, 4, 5], time: "09:00" },
+                target: { kind: "new_once" },
+              },
+              result: "",
+            },
+            { text: "作りました。" },
+            { end: "success" },
+          ],
+        },
+      ],
+      fallback: [{ hold: true }],
+    });
+    f.seedConversation("c1", { title: "新しい会話" });
+    await send(f, "c1", "平日の朝 9 時に CI を確かめるタスクを作って");
+    await eventually(() => f.events("c1").some((event) => event.type === "turn_end"));
+    const task = f.db
+      .select()
+      .from(scheduledTasks)
+      .where(eq(scheduledTasks.title, "平日の CI"))
+      .get()!;
+    expect(task.editConversationId).toBe("c1");
+    expect(
+      f.opened.sqlite
+        .prepare(
+          "SELECT conversation_id AS conversationId FROM scheduled_task_involvements WHERE task_id = ?",
+        )
+        .all(task.id),
+    ).toEqual([{ conversationId: "c1" }]);
+  });
+
+  it("（US-103）編集の会話の AI が schedule_edit でタスクの項目を変えると、タスクが変わり知らせが出る", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ title: "デプロイの確認", prompt: "長い指示" });
+    await f.restart({
+      rules: [
+        {
+          match: "^指示をもっと短くして$",
+          steps: [
+            { tool: "mcp__mantra__schedule_view", input: { id: task.id }, result: "" },
+            {
+              tool: "mcp__mantra__schedule_edit",
+              input: {
+                id: task.id,
+                action: "update",
+                prompt: "短い指示",
+                timing: { kind: "daily", time: "08:00" },
+                expected_revision: 1,
+              },
+              result: "",
+            },
+            { text: "直しました。" },
+            { end: "success" },
+          ],
+        },
+      ],
+      fallback: [{ hold: true }],
+    });
+    const prepared = await ensure(f, task.id);
+    const conversationId = prepared.body.conversationId as string;
+    const noticesBefore = f.notices.filter((notice) => notice.kind === "schedule").length;
+    await send(f, conversationId, "指示をもっと短くして");
+    await eventually(() => f.events(conversationId).some((event) => event.type === "turn_end"));
+    expect(f.taskRow(task.id)).toMatchObject({
+      prompt: "短い指示",
+      timing: { kind: "daily", time: "08:00" },
+      revision: 2,
+    });
+    expect(f.notices.filter((notice) => notice.kind === "schedule").length).toBeGreaterThan(
+      noticesBefore,
+    );
+    const results = f
+      .events(conversationId)
+      .filter((event) => event.type === "tool_result")
+      .map((event) => ({
+        isError: (JSON.parse(event.payload) as { is_error: boolean }).is_error,
+        content: toolResultContent(f.opened.sqlite, conversationId, event.seq),
+      }));
+    expect(results.at(-1)).toMatchObject({ isError: false });
+    expect(results.at(-1)!.content).toContain("短い指示");
+  });
+
+  it("（US-103）会話の作成の要求を同時に 2 回送っても、会話は 1 つだけ作られ、紐付けも 1 つだけ", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({});
+    await f.waitNotice((notice) => notice.kind === "schedule");
+    const before = f.notices.filter((notice) => notice.kind === "schedule").length;
+    const [first, second] = await Promise.all([ensure(f, task.id), ensure(f, task.id)]);
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect(first.body.conversationId).toBe(second.body.conversationId);
+    expect([first.body.created, second.body.created].sort((a, b) => Number(a) - Number(b))).toEqual(
+      [false, true],
+    );
+    const conversationId = first.body.conversationId as string;
+    expect(f.taskRow(task.id).editConversationId).toBe(conversationId);
+    expect(
+      f.db
+        .select()
+        .from(conversations)
+        .where(eq(conversations.title, "デプロイの確認 の編集"))
+        .all(),
+    ).toHaveLength(1);
+    await eventually(
+      () => f.notices.filter((notice) => notice.kind === "schedule").length === before + 1,
+    );
+    await f.settle();
+    expect(f.notices.filter((notice) => notice.kind === "schedule").length).toBe(before + 1);
+  });
+
+  it("（US-103）会話を削除するのと同じあいだに作成の要求が届いても、残っていない会話は紐付けない", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({});
+    const prepared = await ensure(f, task.id);
+    const oldId = prepared.body.conversationId as string;
+    const original = f.runner.schedule.ensureEditConversation;
+    let releaseGate = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    f.runner.schedule.ensureEditConversation = async (id) => {
+      await gate;
+      return original(id);
+    };
+    const creating = ensure(f, task.id);
+    f.opened.sqlite.prepare("DELETE FROM conversations WHERE id = ?").run(oldId);
+    await f.call("POST", "/schedule/detach", { conversation_ids: [oldId] });
+    releaseGate();
+    const created = await creating;
+    expect(created.status).toBe(200);
+    const finalId = f.taskRow(task.id).editConversationId;
+    expect(finalId).not.toBe(oldId);
+    if (finalId !== null) expect(conversation(f, finalId)).toBeDefined();
+    expect(
+      f.db
+        .select()
+        .from(conversations)
+        .where(eq(conversations.title, "デプロイの確認 の編集"))
+        .all().length,
+    ).toBeLessThanOrEqual(1);
+  });
+
+  it("（US-103）編集の会話を削除すると紐付けが外れて revision は変わらず、タスクを削除しても会話は残る", async () => {
+    const f = await scheduleFixture({
+      rules: [{ match: "^残して$", steps: [{ text: "残しました。" }, { end: "success" }] }],
+      fallback: [{ hold: true }],
+    });
+    const task = await f.createTask({});
+    const prepared = await ensure(f, task.id);
+    const conversationId = prepared.body.conversationId as string;
+    await send(f, conversationId, "残して");
+    await eventually(() => f.events(conversationId).some((event) => event.type === "turn_end"));
+    const before = f.taskRow(task.id);
+    await eventually(() => f.notices.filter((notice) => notice.kind === "schedule").length === 2);
+    const noticesBefore = f.notices.filter((notice) => notice.kind === "schedule").length;
+    await f.call("POST", "/schedule/detach", { conversation_ids: [conversationId] });
+    const after = f.taskRow(task.id);
+    expect(after.editConversationId).toBeNull();
+    expect(after.revision).toBe(before.revision);
+    expect(after.updatedAt).toBe(before.updatedAt);
+    await eventually(
+      () => f.notices.filter((notice) => notice.kind === "schedule").length === noticesBefore + 1,
+    );
+    expect(f.runner.schedule.repo.taskView(after).editConversationId).toBeNull();
+    const removed = await f.call("POST", `/schedule/tasks/${task.id}/delete`, {
+      expected_revision: before.revision,
+    });
+    expect(removed.status).toBe(200);
+    expect(f.taskRow(task.id)).toBeUndefined();
+    expect(conversation(f, conversationId)).toBeDefined();
+    expect(f.events(conversationId).length).toBeGreaterThan(0);
+  });
+
+  it("（US-103）ランナーを起動し直すと、残っていない会話を指す編集の会話の紐付けが空になる", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({});
+    const prepared = await ensure(f, task.id);
+    const conversationId = prepared.body.conversationId as string;
+    const before = f.taskRow(task.id);
+    f.opened.sqlite.prepare("DELETE FROM conversations WHERE id = ?").run(conversationId);
+    await f.restart();
+    const after = f.taskRow(task.id);
+    expect(after.editConversationId).toBeNull();
+    expect(after.revision).toBe(before.revision);
+    expect(after.updatedAt).toBe(before.updatedAt);
+  });
+
+  it("（US-103）編集の会話の AI と画面の保存が重なったときは、先に保存した方が残り、後の方が 409 になる", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ title: "デプロイの確認" });
+    await f.restart({
+      rules: [
+        {
+          match: "^直して$",
+          steps: [
+            { tool: "mcp__mantra__schedule_view", input: { id: task.id }, result: "" },
+            { shell: "wait" },
+            {
+              tool: "mcp__mantra__schedule_edit",
+              input: {
+                id: task.id,
+                action: "update",
+                title: "AI の題名",
+                expected_revision: 1,
+              },
+              result: "",
+            },
+            { text: "直しました。" },
+            { end: "success" },
+          ],
+        },
+      ],
+      fallback: [{ hold: true }],
+    });
+    const prepared = await ensure(f, task.id);
+    const conversationId = prepared.body.conversationId as string;
+    await send(f, conversationId, "直して");
+    await eventually(() => f.events(conversationId).some((event) => event.type === "tool_result"));
+    const saved = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
+      expected_revision: 1,
+      title: "開発者の題名",
+    });
+    expect(saved.status).toBe(200);
+    f.release("wait");
+    await eventually(
+      () =>
+        f.events(conversationId).filter((event) => event.type === "tool_result").length >= 2 &&
+        f.events(conversationId).some((event) => event.type === "turn_end"),
+    );
+    expect(f.taskRow(task.id)).toMatchObject({
+      title: "開発者の題名",
+      revision: 2,
+    });
+    const results = f
+      .events(conversationId)
+      .filter((event) => event.type === "tool_result")
+      .map((event) => ({
+        isError: (JSON.parse(event.payload) as { is_error: boolean }).is_error,
+        content: toolResultContent(f.opened.sqlite, conversationId, event.seq),
+      }));
+    expect(results.at(-1)).toEqual({
+      isError: true,
+      content:
+        "ほかでタスクが変わっています。schedule_view で読み直してから、もう一度お願いします。",
+    });
+  });
+
+  it("（US-103）編集の会話の AI が先に保存したときは、画面の保存が 409 になる", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({ title: "デプロイの確認" });
+    await f.restart({
+      rules: [
+        {
+          match: "^直して$",
+          steps: [
+            { tool: "mcp__mantra__schedule_view", input: { id: task.id }, result: "" },
+            {
+              tool: "mcp__mantra__schedule_edit",
+              input: {
+                id: task.id,
+                action: "update",
+                title: "AI の題名",
+                expected_revision: 1,
+              },
+              result: "",
+            },
+            { text: "直しました。" },
+            { end: "success" },
+          ],
+        },
+      ],
+      fallback: [{ hold: true }],
+    });
+    const prepared = await ensure(f, task.id);
+    const conversationId = prepared.body.conversationId as string;
+    await send(f, conversationId, "直して");
+    await eventually(() => f.events(conversationId).some((event) => event.type === "turn_end"));
+    expect(f.taskRow(task.id)).toMatchObject({ title: "AI の題名", revision: 2 });
+    const saved = await f.call("POST", `/schedule/tasks/${task.id}/edit`, {
+      expected_revision: 1,
+      title: "開発者の題名",
+    });
+    expect(saved.status).toBe(409);
+    expect(saved.body.error).toMatchObject({
+      code: "conflict",
+      details: { reason: "revision_mismatch" },
+    });
+    expect(f.taskRow(task.id)).toMatchObject({ title: "AI の題名", revision: 2 });
+  });
+
+  it("（US-103）作成の本文に edit_conversation_id を付けるとその会話を編集の会話に紐付け、受け付けない会話ならタスクを作らない", async () => {
+    const f = await scheduleFixture();
+    f.db
+      .insert(projects)
+      .values({
+        workspaceId: "w",
+        id: "p2",
+        name: "other-api",
+        path: `${f.home}/other-api`,
+        defaultBranch: "main",
+      })
+      .run();
+    f.seedConversation("c1", { title: "会話 1" });
+    f.seedConversation("c2", { projectId: "p2", title: "別のプロジェクト" });
+    f.seedConversation("t1", { kind: "thread", parentConversationId: "c1", title: "スレッド" });
+    f.seedConversation("ended", { title: "終了した会話" });
+    f.db
+      .update(conversations)
+      .set({ stage: "done", stageChangedAt: T0, stageManual: true })
+      .where(eq(conversations.id, "ended"))
+      .run();
+    const created = await f.call("POST", "/schedule/tasks", {
+      title: "作成画面のタスク",
+      prompt: "確認してください。",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new_once", projectId: "p" },
+      edit_conversation_id: "c1",
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.task.editConversationId).toBe("c1");
+    expect(f.taskRow(created.body.task.id).editConversationId).toBe("c1");
+    for (const id of ["missing", "c2", "t1", "ended"]) {
+      const rejected = await f.call("POST", "/schedule/tasks", {
+        title: "拒否されるタスク",
+        prompt: "確認してください。",
+        timing: { kind: "daily", time: "09:00" },
+        target: { kind: "new_once", projectId: "p" },
+        edit_conversation_id: id,
+      });
+      expect(rejected.status).toBe(400);
+      expect(rejected.body.error.code).toBe("invalid_input");
+    }
+    expect(f.db.select().from(scheduledTasks).all()).toHaveLength(1);
+  });
+
+  it("（US-103）プロジェクトの登録が解除されているタスクでは編集の会話を作らず理由を返し、タスクは変わらない", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({});
+    f.db.update(projects).set({ removedAt: T0 }).where(eq(projects.id, "p")).run();
+    const response = await ensure(f, task.id);
+    expect(response.status).toBe(409);
+    expect(response.body.error).toMatchObject({
+      code: "conflict",
+      message: "配達先のプロジェクトの登録が解除されています。",
+      details: { reason: "target_unavailable" },
+    });
+    expect(f.taskRow(task.id).editConversationId).toBeNull();
+    expect(
+      f.db
+        .select()
+        .from(conversations)
+        .where(eq(conversations.title, "デプロイの確認 の編集"))
+        .all(),
+    ).toHaveLength(0);
+  });
+
+  it("（US-103）会話の作成の途中で失敗したときは会話も紐付けも残らず、タスクは変わらない", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({});
+    const before = f.taskRow(task.id);
+    const repo = f.runner.schedule.repo;
+    const originalUpdate = repo.update.bind(repo);
+    repo.update = (next) => {
+      if (next.editConversationId !== null) throw new Error("書き込みに失敗しました");
+      originalUpdate(next);
+    };
+    const failed = await ensure(f, task.id);
+    repo.update = originalUpdate;
+    expect(failed.status).toBe(500);
+    expect(f.db.select().from(conversations).all()).toHaveLength(0);
+    expect(f.taskRow(task.id)).toEqual(before);
+  });
+
+  it("（US-103）更新中のゲートで断られたときは編集の会話を作らず 409 conflict を返す", async () => {
+    const f = await scheduleFixture();
+    const task = await f.createTask({});
+    expect(f.runner.updateGate.tryAcquire(() => true)).toBe(true);
+    const response = await ensure(f, task.id);
+    f.runner.updateGate.release();
+    expect(response.status).toBe(409);
+    expect(response.body.error).toMatchObject({
+      code: "conflict",
+      message: "アプリを更新しています。少し待ってから、もう一度操作してください。",
+    });
+    expect(response.body.error.details).toBeUndefined();
+    expect(f.taskRow(task.id).editConversationId).toBeNull();
+    expect(f.db.select().from(conversations).all()).toHaveLength(0);
+  });
+
+  it("（US-103）編集の会話の AI が失敗しても、タスクと会話は残る", async () => {
+    const f = await scheduleFixture({
+      rules: [{ match: "^失敗して$", steps: [{ end: "error_during_execution" }] }],
+      fallback: [{ hold: true }],
+    });
+    const task = await f.createTask({});
+    const prepared = await ensure(f, task.id);
+    const conversationId = prepared.body.conversationId as string;
+    await send(f, conversationId, "失敗して");
+    await eventually(() => f.events(conversationId).some((event) => event.type === "turn_end"));
+    expect(f.taskRow(task.id)).toMatchObject({
+      title: "デプロイの確認",
+      prompt: "状態を確認してください。",
+      revision: 1,
+      editConversationId: conversationId,
+    });
+    expect(conversation(f, conversationId)).toBeDefined();
+    const turnEnd = f.events(conversationId).find((event) => event.type === "turn_end")!;
+    expect(JSON.parse(turnEnd.payload)).toMatchObject({ subtype: "error_during_execution" });
+  });
+});

@@ -81,3 +81,18 @@ it("（US-021）スレッドの追加の指示には判断の求め方とファ�
   expect(chat).toContain(implementationInstructions({ kind: "chat" }));
   expect(chat).not.toContain(threadGuidance({ kind: "thread" }));
 });
+
+it("（US-103）編集の会話ではシステムプロンプトを要求ごとに作り直し、追加の指示も要求ごとに作り直す", () => {
+  const runOptions = options();
+  let title = "デプロイの確認";
+  runOptions.registerInstructions(() => `定期タスク「${title}」`);
+  runOptions.registerSystemPromptRebuild((entry) => entry.id === "c1");
+  expect(runOptions.build(conversation("chat")).systemPromptSnapshot).toBe(false);
+  expect(runOptions.build(conversation("chat")).appendSystemPrompt).toBe(
+    "定期タスク「デプロイの確認」",
+  );
+  title = "見張り";
+  expect(runOptions.build(conversation("chat")).appendSystemPrompt).toBe("定期タスク「見張り」");
+  const other = { ...conversation("chat"), id: "c2" } as unknown as Conversation;
+  expect(runOptions.build(other).systemPromptSnapshot).toBeUndefined();
+});
