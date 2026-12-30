@@ -525,6 +525,156 @@ export function ScheduleDetailPage({
     }
   };
 
+  const statusNotices = (
+    <>
+      {task.status === "paused" ? (
+        <p className="mb-3 rounded-md border border-line bg-raised px-3 py-2 text-[13px]">
+          一時停止中です。再開すると次の回から配達します。
+        </p>
+      ) : null}
+      {task.status === "ended" ? (
+        <p className="mb-3 rounded-md border border-line bg-raised px-3 py-2 text-[13px]">
+          終了しました。時刻を変えると有効に戻ります。
+        </p>
+      ) : null}
+      {task.lastError ? (
+        <p
+          role="alert"
+          className="mb-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px] text-wait"
+        >
+          配達できません: {task.lastError}
+        </p>
+      ) : null}
+    </>
+  );
+  const editorMessages = (
+    <>
+      {editor.status === "conflict" ? (
+        <div
+          role="alert"
+          className="mb-3 flex items-center gap-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px]"
+        >
+          <span className="min-w-0 flex-1 text-wait">{editor.message ?? conflictMessage}</span>
+          <button
+            type="button"
+            className="h-8 shrink-0 rounded-md border border-line bg-surface px-3"
+            onClick={() => void reloadLatest()}
+          >
+            最新を読み込む
+          </button>
+        </div>
+      ) : null}
+      {editor.status === "failed" && editor.message ? (
+        <p role="alert" className="mb-3 text-[13px] text-wait">
+          {editor.message}
+        </p>
+      ) : null}
+    </>
+  );
+  const saveRow = dirty ? (
+    <div className={`flex items-center gap-2 ${wide ? "" : "mt-4"}`}>
+      <button
+        type="button"
+        aria-disabled={!canSave || locked}
+        className={`h-9 rounded-md px-4 text-[13px] font-bold ${
+          canSave && !locked ? "bg-accent text-surface" : "bg-raised text-muted"
+        }`}
+        onClick={() => {
+          if (canSave && !locked) submit();
+        }}
+      >
+        保存する
+      </button>
+      <button
+        type="button"
+        className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]"
+        onClick={() => {
+          const state = editorRef.current;
+          if (!state) return;
+          setEditor({
+            ...state,
+            status: "display",
+            values: state.saved,
+            message: null,
+            validation: null,
+          });
+        }}
+      >
+        変更を取り消す
+      </button>
+    </div>
+  ) : null;
+  const actionRow = (
+    <div
+      className={`flex flex-wrap items-center gap-2 ${
+        wide ? (dirty ? "mt-3" : "") : "mt-3 border-t border-line pt-3"
+      }`}
+    >
+      {task.status !== "ended" ? (
+        <button
+          type="button"
+          aria-disabled={pauseDisabled}
+          className={`h-9 rounded-md border border-line px-4 text-[13px] ${
+            pauseDisabled ? "bg-raised text-muted cursor-not-allowed" : "bg-surface"
+          }`}
+          onClick={() => {
+            if (pauseDisabled) return;
+            void runAction(task.status === "paused" ? "resume" : "pause");
+          }}
+        >
+          {pauseOrResumeLabel}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        aria-disabled={runDisabled}
+        className={`h-9 rounded-md border border-line px-4 text-[13px] ${
+          runDisabled ? "bg-raised text-muted cursor-not-allowed" : "bg-surface"
+        }`}
+        onClick={() => {
+          if (runDisabled) return;
+          void runAction("run");
+        }}
+      >
+        今すぐ実行
+      </button>
+      <span className="min-w-0 text-[12px] text-muted">{actionMessage}</span>
+      <button
+        type="button"
+        aria-disabled={deleteDisabled}
+        className={`ml-auto h-9 rounded-md border px-4 text-[13px] ${
+          deleteDisabled
+            ? "border-line bg-raised text-muted cursor-not-allowed"
+            : "border-wait bg-surface text-wait"
+        }`}
+        onClick={() => {
+          if (deleteDisabled) return;
+          setConfirming(true);
+        }}
+      >
+        削除する
+      </button>
+    </div>
+  );
+  const editorFields = (
+    <ScheduleEditor
+      api={api}
+      values={editor.values}
+      onChange={changeValues}
+      validation={editor.validation}
+      timeZone={timeZone}
+      projects={projects}
+      savedTask={editor.savedTask}
+      locked={locked}
+      now={nowOf}
+      openUrl={(url) => controller.navigate(url)}
+      projectsError={
+        projectsError ? errorMessage(projectsError, "定期タスクを読み込めませんでした。") : null
+      }
+      onRetryProjects={() => void mutateProjects()}
+    />
+  );
+
   return (
     <div
       {...page.rootProps}
@@ -537,19 +687,19 @@ export function ScheduleDetailPage({
           });
       }}
       className={`min-h-0 flex-1 bg-ground p-4 text-[13px] leading-6 ${
-        wide && tab === "rules" ? "flex flex-col overflow-hidden" : "overflow-auto"
+        wide && tab === "rules" ? "flex flex-col overflow-y-auto" : "overflow-auto"
       }`}
       data-schedule-detail=""
     >
       <div
         ref={attachRoot}
         className={`mx-auto w-full ${wide ? "max-w-[72rem]" : "max-w-[52rem]"} rounded-xl border border-line bg-surface p-4 ${
-          wide && tab === "rules" ? "flex min-h-0 flex-1 flex-col" : ""
+          wide && tab === "rules" ? "flex flex-1 flex-col" : ""
         }`}
       >
         <button
           type="button"
-          className="mb-2 text-[12px] text-muted hover:underline"
+          className="mb-2 self-start text-[12px] text-muted hover:underline"
           onClick={() => controller.navigate("/schedule")}
         >
           ‹ 一覧へ戻る
@@ -641,14 +791,14 @@ export function ScheduleDetailPage({
           <div
             className={
               wide
-                ? "mt-4 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_32rem] grid-rows-[minmax(0,1fr)] gap-4"
+                ? "mt-4 grid flex-1 grid-cols-[minmax(0,1fr)_32rem] grid-rows-[minmax(min-content,1fr)] gap-4"
                 : "mt-4"
             }
           >
             {wide ? (
               <div
                 ref={conversationRef}
-                className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-line"
+                className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-line [contain:size]"
               >
                 {conversation ? (
                   <EditConversation
@@ -669,166 +819,48 @@ export function ScheduleDetailPage({
             <div
               ref={settingsRef}
               data-schedule-settings=""
-              className={`min-w-0 ${wide ? "min-h-0 overflow-y-auto" : ""}`}
+              className={`min-w-0 ${wide ? "grid grid-rows-[minmax(6rem,1fr)_auto]" : ""}`}
             >
-              {task.status === "paused" ? (
-                <p className="mb-3 rounded-md border border-line bg-raised px-3 py-2 text-[13px]">
-                  一時停止中です。再開すると次の回から配達します。
-                </p>
-              ) : null}
-              {task.status === "ended" ? (
-                <p className="mb-3 rounded-md border border-line bg-raised px-3 py-2 text-[13px]">
-                  終了しました。時刻を変えると有効に戻ります。
-                </p>
-              ) : null}
-              {task.lastError ? (
-                <p
-                  role="alert"
-                  className="mb-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px] text-wait"
-                >
-                  配達できません: {task.lastError}
-                </p>
-              ) : null}
-              {editor.status === "conflict" ? (
-                <div
-                  role="alert"
-                  className="mb-3 flex items-center gap-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px]"
-                >
-                  <span className="min-w-0 flex-1 text-wait">
-                    {editor.message ?? conflictMessage}
-                  </span>
-                  <button
-                    type="button"
-                    className="h-8 shrink-0 rounded-md border border-line bg-surface px-3"
-                    onClick={() => void reloadLatest()}
-                  >
-                    最新を読み込む
-                  </button>
-                </div>
-              ) : null}
-              {editor.status === "failed" && editor.message ? (
-                <p role="alert" className="mb-3 text-[13px] text-wait">
-                  {editor.message}
-                </p>
-              ) : null}
-              <ScheduleEditor
-                api={api}
-                values={editor.values}
-                onChange={changeValues}
-                validation={editor.validation}
-                timeZone={timeZone}
-                projects={projects}
-                savedTask={editor.savedTask}
-                locked={locked}
-                now={nowOf}
-                openUrl={(url) => controller.navigate(url)}
-                projectsError={
-                  projectsError
-                    ? errorMessage(projectsError, "定期タスクを読み込めませんでした。")
-                    : null
-                }
-                onRetryProjects={() => void mutateProjects()}
-              />
-              {dirty ? (
-                <div className="mt-4 flex items-center gap-2">
-                  <button
-                    type="button"
-                    aria-disabled={!canSave || locked}
-                    className={`h-9 rounded-md px-4 text-[13px] font-bold ${
-                      canSave && !locked ? "bg-accent text-surface" : "bg-raised text-muted"
-                    }`}
-                    onClick={() => {
-                      if (canSave && !locked) submit();
-                    }}
-                  >
-                    保存する
-                  </button>
-                  <button
-                    type="button"
-                    className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]"
-                    onClick={() => {
-                      const state = editorRef.current;
-                      if (!state) return;
-                      setEditor({
-                        ...state,
-                        status: "display",
-                        values: state.saved,
-                        message: null,
-                        validation: null,
-                      });
-                    }}
-                  >
-                    変更を取り消す
-                  </button>
-                </div>
-              ) : null}
-              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-                {task.status !== "ended" ? (
-                  <button
-                    type="button"
-                    aria-disabled={pauseDisabled}
-                    className={`h-9 rounded-md border border-line px-4 text-[13px] ${
-                      pauseDisabled ? "bg-raised text-muted cursor-not-allowed" : "bg-surface"
-                    }`}
-                    onClick={() => {
-                      if (pauseDisabled) return;
-                      void runAction(task.status === "paused" ? "resume" : "pause");
-                    }}
-                  >
-                    {pauseOrResumeLabel}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  aria-disabled={runDisabled}
-                  className={`h-9 rounded-md border border-line px-4 text-[13px] ${
-                    runDisabled ? "bg-raised text-muted cursor-not-allowed" : "bg-surface"
-                  }`}
-                  onClick={() => {
-                    if (runDisabled) return;
-                    void runAction("run");
-                  }}
-                >
-                  今すぐ実行
-                </button>
-                <span className="min-w-0 text-[12px] text-muted">{actionMessage}</span>
-                <button
-                  type="button"
-                  aria-disabled={deleteDisabled}
-                  className={`ml-auto h-9 rounded-md border px-4 text-[13px] ${
-                    deleteDisabled
-                      ? "border-line bg-raised text-muted cursor-not-allowed"
-                      : "border-wait bg-surface text-wait"
-                  }`}
-                  onClick={() => {
-                    if (deleteDisabled) return;
-                    setConfirming(true);
-                  }}
-                >
-                  削除する
-                </button>
-              </div>
-              {!wide ? (
-                <div className="mt-3 flex flex-col items-start gap-2 border-t border-line pt-3">
-                  <button
-                    type="button"
-                    aria-disabled={starting}
-                    className={`h-9 rounded-md px-4 text-[13px] font-bold ${
-                      starting ? "bg-raised text-muted" : "bg-accent text-surface"
-                    }`}
-                    onClick={() => {
-                      if (!starting) void openEditConversation();
-                    }}
-                  >
-                    AI と編集する
-                  </button>
-                  {startError ? (
-                    <p role="alert" className="text-[13px] text-wait">
-                      {startError}
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
+              {wide ? (
+                <>
+                  <div className="min-h-0 overflow-y-auto [contain:size]">
+                    {statusNotices}
+                    {editorFields}
+                  </div>
+                  <div className="shrink-0 border-t border-line bg-surface pt-3">
+                    {editorMessages}
+                    {saveRow}
+                    {actionRow}
+                  </div>
+                </>
+              ) : (
+                <>
+                  {statusNotices}
+                  {editorMessages}
+                  {editorFields}
+                  {saveRow}
+                  {actionRow}
+                  <div className="mt-3 flex flex-col items-start gap-2 border-t border-line pt-3">
+                    <button
+                      type="button"
+                      aria-disabled={starting}
+                      className={`h-9 rounded-md px-4 text-[13px] font-bold ${
+                        starting ? "bg-raised text-muted" : "bg-accent text-surface"
+                      }`}
+                      onClick={() => {
+                        if (!starting) void openEditConversation();
+                      }}
+                    >
+                      AI と編集する
+                    </button>
+                    {startError ? (
+                      <p role="alert" className="text-[13px] text-wait">
+                        {startError}
+                      </p>
+                    ) : null}
+                  </div>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -1071,75 +1103,93 @@ export function ScheduleNewPage({
     void submit();
     return true;
   };
+  const failureMessage =
+    editor.status === "failed" && editor.message ? (
+      <p role="alert" className={`${wide ? "mb-3" : "mb-2"} text-[13px] text-wait`}>
+        {editor.message}
+      </p>
+    ) : null;
+  const editorFields = (
+    <ScheduleEditor
+      api={api}
+      values={editor.values}
+      onChange={(values) => {
+        const current = editorRef.current;
+        if (!current) return;
+        const checked = validateEditorValues(values, timeZoneRef.current, now);
+        setEditor(editorValuesChanged(current, values, checked.ok ? null : checked.message));
+      }}
+      validation={editor.validation}
+      timeZone={timeZone}
+      projects={projects}
+      savedTask={null}
+      locked={locked}
+      now={nowOf}
+      openUrl={(url) => controller.navigate(url)}
+      projectLocked={chat !== null}
+    />
+  );
+  const createRow = (
+    <div className={`flex items-center gap-2 ${wide ? "" : "mt-3 border-t border-line pt-3"}`}>
+      <button
+        type="button"
+        aria-disabled={!canCreate || busy}
+        className={`h-9 rounded-md px-4 text-[13px] font-bold ${
+          canCreate && !busy ? "bg-accent text-surface" : "bg-raised text-muted"
+        }`}
+        onClick={() => void submit()}
+      >
+        作成する
+      </button>
+      <button
+        type="button"
+        className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]"
+        onClick={() => controller.navigate("/schedule")}
+      >
+        やめる
+      </button>
+    </div>
+  );
   const settings = (
     <div
       ref={settingsRef}
       data-schedule-settings=""
-      className={`min-w-0 ${wide ? "min-h-0 overflow-y-auto" : ""}`}
+      className={`min-w-0 ${wide ? "grid grid-rows-[minmax(6rem,1fr)_auto]" : ""}`}
     >
-      {editor.status === "failed" && editor.message ? (
-        <p role="alert" className="mb-2 text-[13px] text-wait">
-          {editor.message}
-        </p>
-      ) : null}
-      <ScheduleEditor
-        api={api}
-        values={editor.values}
-        onChange={(values) => {
-          const current = editorRef.current;
-          if (!current) return;
-          const checked = validateEditorValues(values, timeZoneRef.current, now);
-          setEditor(editorValuesChanged(current, values, checked.ok ? null : checked.message));
-        }}
-        validation={editor.validation}
-        timeZone={timeZone}
-        projects={projects}
-        savedTask={null}
-        locked={locked}
-        now={nowOf}
-        openUrl={(url) => controller.navigate(url)}
-        projectLocked={chat !== null}
-      />
-      {!wide ? (
-        <div className="mt-3 flex flex-col items-start gap-2">
-          <button
-            type="button"
-            aria-disabled={starting}
-            className={`h-9 rounded-md px-4 text-[13px] font-bold ${
-              starting ? "bg-raised text-muted" : "bg-accent text-surface"
-            }`}
-            onClick={() => {
-              if (!starting) void startNewConversation("narrow");
-            }}
-          >
-            AI と話して作る
-          </button>
-          {startError ? (
-            <p role="alert" className="text-[13px] text-wait">
-              {startError}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-      <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
-        <button
-          type="button"
-          aria-disabled={!canCreate || busy}
-          className={`h-9 rounded-md px-4 text-[13px] font-bold ${
-            canCreate && !busy ? "bg-accent text-surface" : "bg-raised text-muted"
-          }`}
-          onClick={() => void submit()}
-        >
-          作成する
-        </button>
-        <button
-          type="button"
-          className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]"
-          onClick={() => controller.navigate("/schedule")}
-        >
-          やめる
-        </button>
-      </div>
+      {wide ? (
+        <>
+          <div className="min-h-0 overflow-y-auto [contain:size]">{editorFields}</div>
+          <div className="shrink-0 border-t border-line bg-surface pt-3">
+            {failureMessage}
+            {createRow}
+          </div>
+        </>
+      ) : (
+        <>
+          {failureMessage}
+          {editorFields}
+          <div className="mt-3 flex flex-col items-start gap-2">
+            <button
+              type="button"
+              aria-disabled={starting}
+              className={`h-9 rounded-md px-4 text-[13px] font-bold ${
+                starting ? "bg-raised text-muted" : "bg-accent text-surface"
+              }`}
+              onClick={() => {
+                if (!starting) void startNewConversation("narrow");
+              }}
+            >
+              AI と話して作る
+            </button>
+            {startError ? (
+              <p role="alert" className="text-[13px] text-wait">
+                {startError}
+              </p>
+            ) : null}
+          </div>
+          {createRow}
+        </>
+      )}
     </div>
   );
   return (
@@ -1154,19 +1204,19 @@ export function ScheduleNewPage({
           });
       }}
       className={`min-h-0 flex-1 bg-ground p-5 text-[13px] leading-6 ${
-        wide ? "flex flex-col overflow-hidden" : "overflow-auto"
+        wide ? "flex flex-col overflow-y-auto" : "overflow-auto"
       }`}
       data-schedule-new=""
     >
       <div
         ref={attachRoot}
         className={`mx-auto w-full ${wide ? "max-w-[72rem]" : "max-w-[52rem]"} rounded-xl border border-line bg-surface p-4 ${
-          wide ? "flex min-h-0 flex-1 flex-col" : ""
+          wide ? "flex flex-1 flex-col" : ""
         }`}
       >
         <button
           type="button"
-          className="mb-2 text-[12px] text-muted hover:underline"
+          className="mb-2 self-start text-[12px] text-muted hover:underline"
           onClick={() => controller.navigate("/schedule")}
         >
           ‹ 一覧へ戻る
@@ -1178,14 +1228,14 @@ export function ScheduleNewPage({
         <div
           className={
             wide
-              ? "mt-3 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_32rem] grid-rows-[minmax(0,1fr)] gap-4"
+              ? "mt-3 grid flex-1 grid-cols-[minmax(0,1fr)_32rem] grid-rows-[minmax(min-content,1fr)] gap-4"
               : "mt-3"
           }
         >
           {wide ? (
             <div
               ref={conversationRef}
-              className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-line"
+              className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-line [contain:size]"
             >
               {conversationServices && startConversation ? (
                 <EditConversation

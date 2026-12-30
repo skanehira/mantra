@@ -3035,4 +3035,270 @@ describe("定期タスクの指示の欄と会話の並び (PC)", () => {
     fireEvent.change(title, { target: { value: "書きかけの題名" } });
     expect(title).toHaveValue("書きかけの題名");
   });
+
+  it("（US-103）56rem 以上の詳細のルールの画面では、戻るリンクが左端に揃い、欄の部分だけがスクロールする領域にあり、操作の行が下のフッターに固定される", async () => {
+    mockMainWidth(1200);
+    const task = taskView({
+      status: "paused",
+      nextRunAt: null,
+      lastError: "配達先の会話が終了しています",
+    });
+    const api = apiMock({ get: vi.fn(async () => task) });
+    const c = controller();
+    registerHome(c);
+    renderWithLayout(
+      <ScheduleDetailPage
+        controller={c}
+        api={api}
+        taskId={task.id}
+        tab="rules"
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      c,
+    );
+    const back = await screen.findByRole("button", { name: "‹ 一覧へ戻る" });
+    expect(back.className).toContain("self-start");
+    const settings = document.querySelector<HTMLElement>("[data-schedule-settings]")!;
+    const scroll = settings.firstElementChild as HTMLElement;
+    const footer = settings.lastElementChild as HTMLElement;
+    expect(scroll).not.toBe(footer);
+    expect(scroll.firstElementChild?.textContent).toBe(
+      "一時停止中です。再開すると次の回から配達します。",
+    );
+    const errorNotice = screen.getByText("配達できません: 配達先の会話が終了しています");
+    expect(scroll.contains(errorNotice)).toBe(true);
+    expect(footer.contains(errorNotice)).toBe(false);
+    expect(scroll.contains(screen.getByLabelText("定期タスクの名前"))).toBe(true);
+    expect(scroll.contains(screen.getByLabelText("指示"))).toBe(true);
+    expect(scroll.className).toContain("overflow-y-auto");
+    expect(scroll.className).toContain("min-h-0");
+    expect(scroll.getAttribute("tabindex")).toBeNull();
+    expect(footer.contains(screen.getByRole("button", { name: "今すぐ実行" }))).toBe(true);
+    expect(footer.contains(screen.getByRole("button", { name: "削除する" }))).toBe(true);
+    expect(scroll.contains(screen.getByRole("button", { name: "削除する" }))).toBe(false);
+    expect(scroll.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("（US-103）56rem 以上の詳細で書き換えているときは、保存する・変更を取り消すの行もフッターにあり、保存の失敗の理由と競合の案内はそのすぐ上に role=alert で出る", async () => {
+    mockMainWidth(1200);
+    let listener: ((message?: ServerMessage) => void) | undefined;
+    const get = vi
+      .fn<ScheduleApi["get"]>()
+      .mockResolvedValueOnce(taskView())
+      .mockResolvedValue(taskView({ revision: 5, title: "ほかで変わった題名" }));
+    const patch = vi.fn<ScheduleApi["patch"]>().mockRejectedValueOnce(new Error("保存の失敗"));
+    const api = apiMock({ get, patch });
+    const c = controller();
+    registerHome(c);
+    renderWithLayout(
+      <ScheduleDetailPage
+        controller={c}
+        api={api}
+        taskId="t1"
+        tab="rules"
+        subscribeChanges={(_topic, receive) => {
+          listener = receive;
+          return () => {};
+        }}
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      c,
+    );
+    const title = await screen.findByLabelText("定期タスクの名前");
+    fireEvent.change(title, { target: { value: "書きかけの題名" } });
+    const settings = document.querySelector<HTMLElement>("[data-schedule-settings]")!;
+    const scroll = settings.firstElementChild as HTMLElement;
+    const footer = settings.lastElementChild as HTMLElement;
+    expect(footer.contains(screen.getByRole("button", { name: "保存する" }))).toBe(true);
+    expect(footer.contains(screen.getByRole("button", { name: "変更を取り消す" }))).toBe(true);
+    expect(scroll.contains(screen.getByRole("button", { name: "保存する" }))).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "保存する" }));
+    const failed = await screen.findByText("保存の失敗");
+    expect(failed.getAttribute("role")).toBe("alert");
+    expect(footer.contains(failed)).toBe(true);
+    const saveButton = screen.getByRole("button", { name: "保存する" });
+    expect(failed.nextElementSibling?.contains(saveButton)).toBe(true);
+
+    await act(async () =>
+      listener?.({ topic: "app", seq: 1, type: "schedule_changed", payload: {} }),
+    );
+    const conflict = await screen.findByText(conflictMessage);
+    expect(conflict.closest('[role="alert"]')).not.toBeNull();
+    expect(footer.contains(conflict)).toBe(true);
+    expect(footer.contains(screen.getByRole("button", { name: "最新を読み込む" }))).toBe(true);
+    expect(
+      conflict
+        .closest('[role="alert"]')
+        ?.nextElementSibling?.contains(screen.getByRole("button", { name: "保存する" })),
+    ).toBe(true);
+  });
+
+  it("（US-103）56rem 以上の新規作成の画面では、戻るリンクが左端に揃い、作成の欄だけがスクロールする領域にあり、作成する・やめるの行が下のフッターに固定される", async () => {
+    mockMainWidth(1200);
+    const c = controller();
+    registerHome(c);
+    renderWithLayout(<ScheduleNewPage controller={c} api={apiMock()} now={() => NOW} />, c);
+    const back = await screen.findByRole("button", { name: "‹ 一覧へ戻る" });
+    expect(back.className).toContain("self-start");
+    const settings = document.querySelector<HTMLElement>("[data-schedule-settings]")!;
+    const scroll = settings.firstElementChild as HTMLElement;
+    const footer = settings.lastElementChild as HTMLElement;
+    expect(scroll).not.toBe(footer);
+    expect(scroll.contains(screen.getByLabelText("定期タスクの名前"))).toBe(true);
+    expect(scroll.contains(screen.getByLabelText("指示"))).toBe(true);
+    expect(scroll.className).toContain("overflow-y-auto");
+    expect(scroll.className).toContain("min-h-0");
+    expect(scroll.getAttribute("tabindex")).toBeNull();
+    expect(footer.contains(screen.getByRole("button", { name: "作成する" }))).toBe(true);
+    expect(footer.contains(screen.getByRole("button", { name: "やめる" }))).toBe(true);
+    expect(scroll.contains(screen.getByRole("button", { name: "作成する" }))).toBe(false);
+    expect(scroll.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("（US-103）56rem 以上の新規作成で作成に失敗したら、理由をフッターの作成する・やめるの行のすぐ上に role=alert で出す", async () => {
+    mockMainWidth(1200);
+    const create = vi.fn<ScheduleApi["create"]>().mockRejectedValueOnce(new Error("作成の失敗"));
+    const c = controller();
+    registerHome(c);
+    renderWithLayout(
+      <ScheduleNewPage controller={c} api={apiMock({ create })} now={() => NOW} />,
+      c,
+    );
+    fireEvent.change(await screen.findByLabelText("定期タスクの名前"), {
+      target: { value: "デプロイの確認" },
+    });
+    fireEvent.change(screen.getByLabelText("指示"), {
+      target: { value: "デプロイの状態を確認してください。" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "作成する" }));
+    const failed = await screen.findByText("作成の失敗");
+    expect(failed.getAttribute("role")).toBe("alert");
+    const settings = document.querySelector<HTMLElement>("[data-schedule-settings]")!;
+    const footer = settings.lastElementChild as HTMLElement;
+    expect(footer.contains(failed)).toBe(true);
+    expect(
+      failed.nextElementSibling?.contains(screen.getByRole("button", { name: "作成する" })),
+    ).toBe(true);
+  });
+
+  it("（US-103）56rem 以上の詳細と新規の画面では、欄の部分の最小の高さが 6rem で、ウィンドウが低いときはページ全体が縦にスクロールする", async () => {
+    mockMainWidth(1200);
+    const task = taskView();
+    const c = controller();
+    registerHome(c);
+    renderWithLayout(
+      <ScheduleDetailPage
+        controller={c}
+        api={apiMock({ get: vi.fn(async () => task) })}
+        taskId={task.id}
+        tab="rules"
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      c,
+    );
+    await screen.findByRole("heading", { name: "デプロイの確認" });
+    const detailPage = document.querySelector<HTMLElement>("[data-schedule-detail]")!;
+    expect(detailPage.className).toContain("overflow-y-auto");
+    const detailCard = detailPage.firstElementChild as HTMLElement;
+    expect(detailCard.className).toContain("flex-1");
+    expect(detailCard.className).not.toContain("min-h-0");
+    const detailSettings = document.querySelector<HTMLElement>("[data-schedule-settings]")!;
+    const detailGrid = detailSettings.parentElement as HTMLElement;
+    expect(detailGrid.className).toContain("grid-rows-[minmax(min-content,1fr)]");
+    expect(detailGrid.className).toContain("flex-1");
+    expect(detailSettings.className).toContain("grid-rows-[minmax(6rem,1fr)_auto]");
+    const detailScroll = detailSettings.firstElementChild as HTMLElement;
+    expect(detailScroll.className).toContain("[contain:size]");
+    const detailFooter = detailSettings.lastElementChild as HTMLElement;
+    expect(detailFooter.className).toContain("border-t");
+    expect(detailFooter.className).toContain("shrink-0");
+    cleanup();
+
+    const newController = controller();
+    registerHome(newController);
+    renderWithLayout(
+      <ScheduleNewPage controller={newController} api={apiMock()} now={() => NOW} />,
+      newController,
+    );
+    await screen.findByRole("heading", { name: "新しい定期タスク" });
+    const newPage = document.querySelector<HTMLElement>("[data-schedule-new]")!;
+    expect(newPage.className).toContain("overflow-y-auto");
+    const newCard = newPage.firstElementChild as HTMLElement;
+    expect(newCard.className).toContain("flex-1");
+    expect(newCard.className).not.toContain("min-h-0");
+    const newSettings = document.querySelector<HTMLElement>("[data-schedule-settings]")!;
+    const newGrid = newSettings.parentElement as HTMLElement;
+    expect(newGrid.className).toContain("grid-rows-[minmax(min-content,1fr)]");
+    expect(newGrid.className).toContain("flex-1");
+    expect(newSettings.className).toContain("grid-rows-[minmax(6rem,1fr)_auto]");
+    expect((newSettings.firstElementChild as HTMLElement).className).toContain("[contain:size]");
+    expect((newSettings.lastElementChild as HTMLElement).className).toContain("border-t");
+  });
+
+  it("（US-103）56rem より狭い詳細と新規の画面と記録のタブでは、欄の部分のスクロール領域が無く、ページ全体が縦にスクロールする", async () => {
+    const narrow = mockMainWidth(800);
+    const task = taskView();
+    const c = controller();
+    registerHome(c);
+    renderWithLayout(
+      <ScheduleDetailPage
+        controller={c}
+        api={apiMock({ get: vi.fn(async () => task) })}
+        taskId={task.id}
+        tab="rules"
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      c,
+    );
+    const name = await screen.findByLabelText("定期タスクの名前");
+    const detailPage = document.querySelector<HTMLElement>("[data-schedule-detail]")!;
+    expect(detailPage.className).toContain("overflow-auto");
+    expect(detailPage.className).not.toContain("overflow-y-auto");
+    expect(name.closest(".overflow-y-auto")).toBeNull();
+    const detailSettings = document.querySelector<HTMLElement>("[data-schedule-settings]")!;
+    expect(detailSettings.className).not.toContain("grid-rows-[minmax(6rem,1fr)_auto]");
+    cleanup();
+
+    const newController = controller();
+    registerHome(newController);
+    renderWithLayout(
+      <ScheduleNewPage controller={newController} api={apiMock()} now={() => NOW} />,
+      newController,
+    );
+    const newName = await screen.findByLabelText("定期タスクの名前");
+    const newPage = document.querySelector<HTMLElement>("[data-schedule-new]")!;
+    expect(newPage.className).toContain("overflow-auto");
+    expect(newPage.className).not.toContain("overflow-y-auto");
+    expect(newName.closest(".overflow-y-auto")).toBeNull();
+    expect(
+      document.querySelector<HTMLElement>("[data-schedule-settings]")!.className,
+    ).not.toContain("grid-rows-[minmax(6rem,1fr)_auto]");
+    cleanup();
+
+    narrow.mockRestore();
+    mockMainWidth(1200);
+    const recordsController = controller();
+    registerHome(recordsController);
+    renderWithLayout(
+      <ScheduleDetailPage
+        controller={recordsController}
+        api={apiMock({ get: vi.fn(async () => task) })}
+        taskId={task.id}
+        tab="records"
+        schedule={scheduleStub().schedule}
+        now={() => NOW}
+      />,
+      recordsController,
+    );
+    expect(await screen.findByText("配達の記録はまだありません")).toBeInTheDocument();
+    const recordsPage = document.querySelector<HTMLElement>("[data-schedule-detail]")!;
+    expect(recordsPage.className).toContain("overflow-auto");
+    expect(recordsPage.className).not.toContain("overflow-y-auto");
+    expect(document.querySelector("[data-schedule-settings]")).toBeNull();
+  });
 });

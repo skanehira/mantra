@@ -50,6 +50,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 input, textarea, select { color:var(--ink); }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
 .phone-thread-band { padding-left: 16px; padding-right: 16px; gap: 8px; }
+.sched-conv-page { overflow: auto; }
 .sched-conv-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .sched-conv-form { min-width: 0; }
 .sched-conv-pane { display: none; min-width: 0; }
@@ -59,8 +60,18 @@ input, textarea, select { color:var(--ink); }
 @container (width >= 28rem) { .sched-pair-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (width >= 40rem) { .sched-agent-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container (width >= 56rem) {
-  .sched-conv-grid { grid-template-columns: minmax(0, 1fr) 32rem; }
-  .sched-conv-pane { display: block; }
+  .sched-conv-page { display: flex; flex-direction: column; overflow-y: auto; }
+  .sched-conv-card { display: flex; flex-direction: column; flex: 1 1 0%; }
+  .sched-conv-body { display: flex; flex-direction: column; flex: 1 1 0%; }
+  .sched-conv-grid { grid-template-columns: minmax(0, 1fr) 32rem; grid-template-rows: minmax(min-content, 1fr); flex: 1 1 0%; }
+  .sched-conv-pane { display: block; min-height: 0; overflow: hidden; contain: size; }
+  .sched-conv-form { display: grid; grid-template-rows: minmax(6rem, 1fr) auto; }
+  .sched-conv-scroll { min-height: 0; overflow-y: auto; contain: size; }
+  .sched-conv-footer { flex-shrink: 0; background: var(--surface); border-top: 1px solid var(--line); padding-top: 12px; }
+  .sched-conv-form > .sched-conv-footer { margin-top: 0; }
+  .sched-conv-footer .sched-action-row { border-top: 0; padding-top: 0; margin-top: 0; }
+  .sched-conv-footer .sched-save-row + .sched-action-row { margin-top: 12px; }
+  .sched-conv-footer .sched-save-row { margin-top: 0; }
   .sched-conv-open { display: none; }
 }
 @media (max-width: 360px) { .phone-thread-band { padding-left: 10px; padding-right: 10px; gap: 4px; } }
@@ -8102,7 +8113,7 @@ const SCREENS = [
     "phone-chat--threads-error / phone-chat--band-empty。" +
     "終了したスレッドだけのときは帯が出ないのは phone-chat--band-all-closed", "US-029, 081"],
   ["スマホ", "改善案", "下のタブの「改善案」から開く改善案の画面。一覧の上の「改善案 n 件」の帯からも開ける。改善案が 0 件でも開け、改善案ごとに題・状態・直す先・AI の説明を出し、改善案ごとに却下する・採用するを選び、変更の背景で反映後の方針と場面を縦に並べ、根拠をタップで開閉する。ファイルごとに開閉する変更の単位の差分とコメントを並べ、コメントはシートで書く。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
-  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。左のツリー・切り替えの窓・会話を検索の会話の行にも時計の印を示す (pc-home--tree-expanded、pc-conv--switch、pc-search)。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。PC では Space をプレフィックスとして続けて押せるキーの候補を出す (pc-schedule--prefix、pc-schedule-task--prefix。Space を押した状態を静的に描いた見本)。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は pc-schedule-task--run-waiting、再開できないときの状態は pc-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は pc-schedule-task--no-conversation に示す (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)。指示の欄は入力に合わせて伸びる複数行の欄で、見出しの右に文字数 (n / 8,000) を出す。詳細と新規の画面は、主のウィンドウが 56rem 以上のとき左に編集の会話 (通常の会話の画面と同じ Vim のバッファ)、右に設定の欄を並べる。狭いときは設定の欄だけを出し、操作の行の下の「AI と編集する」「AI と話して作る」のボタンで会話の画面を開く。会話がまだ無いときは左の列 (狭いときはボタン) から「会話を始める」で会話を作る。会話が無い状態は pc-schedule-task--no-chat、新規の会話ありは pc-schedule-new--chat に示す (features/scheduled-task-chat.md)", "US-103, UC-019"],
+  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。左のツリー・切り替えの窓・会話を検索の会話の行にも時計の印を示す (pc-home--tree-expanded、pc-conv--switch、pc-search)。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。PC では Space をプレフィックスとして続けて押せるキーの候補を出す (pc-schedule--prefix、pc-schedule-task--prefix。Space を押した状態を静的に描いた見本)。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は pc-schedule-task--run-waiting、再開できないときの状態は pc-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は pc-schedule-task--no-conversation に示す (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)。指示の欄は入力に合わせて伸びる複数行の欄で、見出しの右に文字数 (n / 8,000) を出す。詳細と新規の画面は、主のウィンドウが 56rem 以上のとき左に編集の会話 (通常の会話の画面と同じ Vim のバッファ)、右に設定の欄を並べる。右の設定の欄は欄の部分だけが縦にスクロールし、保存と操作の行 (新規は作成する・やめる) は右の列の下に固定して常に見えるようにする。保存または作成の失敗の理由と競合の案内も、右の列の下に固定した行に出す (pc-schedule-task--failed、pc-schedule-new--failed)。見出しの上の「‹ 一覧へ戻る」は左端に揃える。狭いときは設定の欄だけを出し、操作の行の下の「AI と編集する」「AI と話して作る」のボタンで会話の画面を開く。会話がまだ無いときは左の列 (狭いときはボタン) から「会話を始める」で会話を作る。会話が無い状態は pc-schedule-task--no-chat、新規の会話ありは pc-schedule-new--chat に示す (features/scheduled-task-chat.md)", "US-103, UC-019"],
   ["スマホ", "定期タスク", "下のタブの「定期タスク」から開く一覧と、詳細 (ルールと記録)・新規の画面、会話の上の帯の時計から開くシート。スマホの検索の結果の行にも時計の印を示す (phone-search--schedule)。削除は確認を挟まずにすぐ実行する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は phone-schedule-task--run-waiting、再開できないときの状態は phone-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は phone-schedule-task--no-conversation に示す (phone-schedule-new--explicit、phone-schedule-new--key-missing、phone-schedule-new--codex、phone-schedule-task--new-conversation、phone-schedule-task--new-conversation-explicit、phone-schedule-task--ai-changed)。指示の欄は入力に合わせて伸びる複数行の欄で、見出しの右に文字数 (n / 8,000) を出す。詳細の画面は操作の行の下の「AI と編集する」、新規の画面は「AI と話して作る」のボタンで会話の画面 (通常の会話の画面) を開き、戻ると設定の画面に戻る (features/scheduled-task-chat.md)", "US-103, UC-019"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
@@ -8359,15 +8370,16 @@ function SchedulePage({ v, open }) {
   const task = v.id ? SCHEDULE_TASKS.find((x) => x.id === v.id) ?? SCHEDULE_TASKS[0] : null;
   if (v.new) {
     return (
-      <div className="flex-1 min-h-0 overflow-auto bg-ground p-5 text-[13px] leading-6" data-sketch-change="schedule:新規の画面">
-        <div className="mx-auto max-w-[72rem] rounded-xl border border-line bg-surface p-4">
-          <button type="button" onClick={() => open({ s: "schedule" })} className="mb-2 text-[12px] text-muted hover:underline">‹ 一覧へ戻る</button>
+      <div className="sched-conv-page flex-1 min-h-0 bg-ground p-5 text-[13px] leading-6" data-sketch-change="schedule:新規の画面">
+        <div className="sched-conv-card mx-auto w-full max-w-[72rem] rounded-xl border border-line bg-surface p-4">
+          <button type="button" onClick={() => open({ s: "schedule" })} className="mb-2 self-start text-[12px] text-muted hover:underline">‹ 一覧へ戻る</button>
           <h1 className="text-[18px] font-bold">新しい定期タスク</h1>
           <p className="mt-1 text-[12px] text-muted">時刻になると、プロジェクトに会話を作って、決めた指示を届けます。</p>
           <div className="sched-conv-grid mt-3">
             <div className="sched-conv-pane"><SchedConversationPane v={v} isNew={true} /></div>
             <div className="sched-conv-form">
-          <div className="flex flex-col gap-2" style={{ containerType: "inline-size" }}>
+              <div className="sched-conv-scroll">
+                <div className="flex flex-col gap-2" style={{ containerType: "inline-size" }}>
             <SchedField label="定期タスクの名前"><input readOnly data-1p-ignore="" value="" placeholder="例: デプロイの確認" className={schedInput} /></SchedField>
             <SchedPromptField value="" placeholder="時刻になったら AI に届ける指示を書きます" />
             <SchedField label="配達先"><SchedSelect defaultValue="最初の実行で会話を作り、使い回す"><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></SchedSelect></SchedField>
@@ -8383,12 +8395,16 @@ function SchedulePage({ v, open }) {
               </div>
               <span className="mt-1 block text-[12px] text-muted">時刻は Mac のタイムゾーン (Asia/Tokyo) で解釈します。</span>
             </SchedField>
-          </div>
-          <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
-            <button type="button" onClick={() => open({ s: "schedule", id: "st1" })} className="h-9 rounded-md bg-accent px-4 text-[13px] font-bold text-surface">作成する</button>
-            <button type="button" onClick={() => open({ s: "schedule" })} className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]">やめる</button>
-          </div>
-          <button type="button" className="sched-conv-open mt-4 h-9 w-full items-center justify-center rounded-md border border-line bg-surface px-4 text-[13px]">AI と話して作る</button>
+                </div>
+              </div>
+              <button type="button" className="sched-conv-open mt-4 h-9 w-full items-center justify-center rounded-md border border-line bg-surface px-4 text-[13px]">AI と話して作る</button>
+              <div className="sched-conv-footer mt-3 border-t border-line pt-3">
+                {v.failed ? <p role="alert" className="mb-3 text-[13px] text-wait">保存できませんでした。もう一度お試しください。</p> : null}
+                <div className="sched-action-row flex items-center gap-2">
+                  <button type="button" onClick={() => open({ s: "schedule", id: "st1" })} className="h-9 rounded-md bg-accent px-4 text-[13px] font-bold text-surface">作成する</button>
+                  <button type="button" onClick={() => open({ s: "schedule" })} className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]">やめる</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -8408,9 +8424,9 @@ function SchedulePage({ v, open }) {
     const enabledAction = "border-line bg-surface";
     const actionReason = actionsLocked ? "保存するか変更を取り消してから操作してください" : resumeDisabled ? "次に実行する時刻がありません。時刻を変えてから再開してください。" : v.runWaiting ? "前の配達から 60 秒たっていません。17:45:12 以降に実行できます。" : unavailable || task.error ? "配達先の会話が終了しているため、今すぐ実行できません" : task.rel ? `次 ${task.next} (${task.rel})` : "";
     return (
-      <div className="flex-1 min-h-0 overflow-auto bg-ground p-4 text-[13px] leading-6" data-sketch-change="schedule:詳細の画面">
-        <div className="mx-auto max-w-[72rem] rounded-xl border border-line bg-surface p-4">
-          <button type="button" onClick={() => open({ s: "schedule" })} className="mb-2 text-[12px] text-muted hover:underline">‹ 一覧へ戻る</button>
+      <div className={`flex-1 min-h-0 bg-ground p-4 text-[13px] leading-6 ${tab === "ルール" ? "sched-conv-page" : "overflow-auto"}`} data-sketch-change="schedule:詳細の画面">
+        <div className={`mx-auto w-full max-w-[72rem] rounded-xl border border-line bg-surface p-4 ${tab === "ルール" ? "sched-conv-card" : ""}`}>
+          <button type="button" onClick={() => open({ s: "schedule" })} className="mb-2 self-start text-[12px] text-muted hover:underline">‹ 一覧へ戻る</button>
           <div className="flex items-start gap-3">
             <h1 className="flex-1 text-[18px] font-bold">{task.title}</h1>
             <span className={`rounded-full border px-2 py-0.5 text-[12px] ${ended ? "border-line text-muted" : paused ? "border-line text-muted" : "border-accent text-accent"}`}>{task.status}</span>
@@ -8437,15 +8453,15 @@ function SchedulePage({ v, open }) {
               {v.pruned ? <p className="mt-3 text-[12px] text-muted">古い配達の記録は消えました (タスクごとに最新 200 件・30 日分を残します)</p> : null}
             </div>
           ) : (
-            <div className="mt-4">
+            <div className="sched-conv-body mt-4">
               <div className="sched-conv-grid">
                 <div className="sched-conv-pane"><SchedConversationPane v={v} isNew={false} /></div>
                 <div className="sched-conv-form">
+              <div className="sched-conv-scroll">
               <div style={{ containerType: "inline-size" }}>
               {paused ? <p className="mb-3 rounded-md border border-line bg-raised px-3 py-2 text-[13px]">一時停止中です。再開すると次の回から配達します。</p> : null}
               {ended ? <p className="mb-3 rounded-md border border-line bg-raised px-3 py-2 text-[13px]">終了しました。時刻を変えると有効に戻ります。</p> : null}
               {task.error || unavailable ? <p className="mb-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px] text-wait" role="alert">配達できません: {task.error || "配達先の会話が終了しています。続きを送って応答に戻すと配達できます。"}</p> : null}
-              {v.conflict ? <div className="mb-3 flex items-center gap-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px]" role="alert"><span className="flex-1 text-wait">ほかでタスクが変わりました。最新を読み込んでから、もう一度編集してください。</span><button type="button" className="h-8 shrink-0 rounded-md border border-line bg-surface px-3">最新を読み込む</button></div> : null}
               <div className="flex flex-col gap-2">
                 <SchedField label="定期タスクの名前"><input readOnly data-1p-ignore="" value={task.title} className={schedInput} /></SchedField>
                 <SchedPromptField value={v.conv === "none" ? task.prompt : SCHEDULE_CHAT_PROMPT} />
@@ -8476,8 +8492,13 @@ function SchedulePage({ v, open }) {
                   </SchedField>
                 </div>
               </div>
-              {v.dirty || v.conflict ? <div className="mt-4 flex items-center gap-2"><button type="button" disabled={v.conflict} className={`h-9 rounded-md px-4 text-[13px] font-bold ${v.conflict ? "bg-raised text-muted" : "bg-accent text-surface"}`}>保存する</button><button type="button" className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]">変更を取り消す</button></div> : null}
-              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+              </div>
+              </div>
+              <div className="sched-conv-footer">
+              {v.failed ? <p role="alert" className="mb-3 text-[13px] text-wait">保存できませんでした。もう一度お試しください。</p> : null}
+              {v.conflict ? <div className="mb-3 flex items-center gap-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px]" role="alert"><span className="flex-1 text-wait">ほかでタスクが変わりました。最新を読み込んでから、もう一度編集してください。</span><button type="button" className="h-8 shrink-0 rounded-md border border-line bg-surface px-3">最新を読み込む</button></div> : null}
+              {v.dirty || v.conflict || v.failed ? <div className="sched-save-row mt-4 flex items-center gap-2"><button type="button" disabled={v.conflict} className={`h-9 rounded-md px-4 text-[13px] font-bold ${v.conflict ? "bg-raised text-muted" : "bg-accent text-surface"}`}>保存する</button><button type="button" className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]">変更を取り消す</button></div> : null}
+              <div className="sched-action-row mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
                 {!ended ? <button type="button" aria-disabled={pauseDisabled} className={`h-9 rounded-md border px-4 text-[13px] ${pauseDisabled ? disabledAction : enabledAction}`}>{paused ? "再開" : "一時停止"}</button> : null}
                 <button type="button" aria-disabled={runDisabled} className={`h-9 rounded-md border px-4 text-[13px] ${runDisabled ? disabledAction : enabledAction}`} data-sketch-change={runDisabled ? "schedule:押せないボタン" : undefined}>今すぐ実行</button>
                 <span className="text-[12px] text-muted">{actionReason}</span>
@@ -8867,12 +8888,14 @@ const SKETCH_VIEWS = {
   "pc-schedule-task--records-pruned": pc({ s: "schedule", id: "st1", tab: "records", pruned: true }),
   "pc-schedule-task--delete": pc({ s: "schedule", id: "st1", deleteConfirm: true }),
   "pc-schedule-task--conflict": pc({ s: "schedule", id: "st1", conflict: true }),
+  "pc-schedule-task--failed": pc({ s: "schedule", id: "st1", failed: true, dirty: true }),
   "pc-schedule-task--unavailable": pc({ s: "schedule", id: "st5", unavailable: true }),
   "pc-schedule-task--run-waiting": pc({ s: "schedule", id: "st1", runWaiting: true }),
   "pc-schedule-task--resume-disabled": pc({ s: "schedule", id: "st3", resumeDisabled: true }),
   "pc-schedule-new": pc({ s: "schedule", new: true, conv: "none" }),
   "pc-schedule-new--key-missing": pc({ s: "schedule", new: true, noKey: true, aiAgent: "Claude Code" }),
   "pc-schedule-new--codex": pc({ s: "schedule", new: true, aiAgent: "Codex" }),
+  "pc-schedule-new--failed": pc({ s: "schedule", new: true, failed: true, conv: "none" }),
   "pc-schedule-new--explicit": pc({ s: "schedule", new: true, aiAgent: "Claude Code", aiProvider: "Ollama Cloud" }),
   "pc-schedule-task--new-conversation": pc({ s: "schedule", id: "st2" }),
   "pc-schedule-task--new-conversation-explicit": pc({ s: "schedule", id: "st3" }),
