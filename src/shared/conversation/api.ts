@@ -154,10 +154,27 @@ export const sendConversationAnswersSchema = z.object({
 });
 export type SendConversationAnswers = z.infer<typeof sendConversationAnswersSchema>;
 export const permissionDecisionSchema = z.object({ decision: z.enum(["allow", "deny"]) });
-export const eventPageSchema = z.object({
-  after: z.coerce.number().int().nonnegative().default(0),
-  limit: z.coerce.number().int().min(1).max(2000).default(2000),
-});
+const queryNumber = (valid: (value: number) => boolean) =>
+  z.string().transform((raw, ctx) => {
+    if (!/^-?\d+$/.test(raw)) {
+      ctx.addIssue({ code: "custom" });
+      return z.NEVER;
+    }
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value) || !valid(value)) {
+      ctx.addIssue({ code: "custom" });
+      return z.NEVER;
+    }
+    return value;
+  });
+export const eventPageSchema = z
+  .object({
+    after: queryNumber((value) => value >= 0).optional(),
+    before: queryNumber((value) => value >= 1).optional(),
+    limit: queryNumber((value) => value >= 1 && value <= 2000).optional(),
+  })
+  .refine(({ after, before }) => after === undefined || before === undefined)
+  .transform(({ after, before, limit }) => ({ after, before, limit: limit ?? 2000 }));
 export type ConversationContent = z.infer<typeof editableConversationContentSchema>;
 export type ConversationMessage = z.infer<typeof sendConversationMessageSchema>;
 export type ConversationDraft = z.infer<typeof draftReceiptSchema>;
@@ -219,6 +236,7 @@ export type PublicConversation = {
   lastPosition: number | null;
   closedAt: number | null;
   ended?: boolean;
+  firstEventOrigin?: string | null;
 };
 
 export type RelatedConversation = {
@@ -364,6 +382,7 @@ export const publicConversationSchema = z
     lastPosition: z.number().nullable(),
     closedAt: z.number().nullable(),
     ended: z.boolean().optional(),
+    firstEventOrigin: z.string().nullable().optional(),
   })
   .passthrough();
 

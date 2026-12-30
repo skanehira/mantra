@@ -112,6 +112,10 @@ export function ConversationPage({
         columns={columns}
         followTail
         scrollPastEnd
+        beforeSearch={() => session.ensureAllLoaded()}
+        onTopReached={() => {
+          void session.loadOlder();
+        }}
         restorePosition={
           queuedStockId === undefined &&
           (recordSeq !== undefined ||

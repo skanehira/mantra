@@ -4,7 +4,7 @@ import type { ConversationStage } from "../../../../shared/activity/stage";
 import type { MergeStatus } from "../../../../shared/conversation/merge-status";
 import type { PrMergeStatus } from "../../../../shared/conversation/pr-merge-status";
 import type { WorkTime } from "../../../../shared/activity/work-time";
-import type { ColumnName } from "../../../../shared/inbox/schema";
+import type { ColumnName, RowPlacement } from "../../../../shared/inbox/schema";
 import type { Result } from "neverthrow";
 import type { ProgressEvent } from "../../../../shared/progress/events";
 import type { Agent } from "../../../../shared/agent";
@@ -68,6 +68,7 @@ export type SwitcherSources = {
   workspaces: { id: string; name: string; projectIds: string[] }[];
   conversations: ReadonlyMap<string, { agent: Agent; worktreeName: string | null }>;
 };
+export type ConversationPlacement = { projectId: string; placement: RowPlacement | null };
 export interface InboxRepositoryPort {
   load(
     projectId?: string,
@@ -75,6 +76,7 @@ export interface InboxRepositoryPort {
   ): Result<InboxSnapshot, InboxError>;
   loadSwitcher(): Result<SwitcherSources, InboxError>;
   loadDoneWork(conversationIds: readonly string[]): Result<Map<string, InboxDoneWork>, InboxError>;
+  loadPlacement?(conversationId: string): Result<ConversationPlacement | null, InboxError>;
 }
 export type InboxTerminal = {
   id: string;

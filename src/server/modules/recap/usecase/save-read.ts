@@ -8,8 +8,10 @@ export function saveRead(
 ) {
   return deps.repository.saveRead(id, input).andThen((saved) => {
     if (!saved) return err(notFound);
-    deps.changed(id);
-    if (saved.advancedThreadOf !== null) deps.threadsChanged(saved.advancedThreadOf);
+    if (saved.advanced) {
+      if (saved.advancedThreadOf !== null) deps.threadsChanged(saved.advancedThreadOf);
+      else deps.changed(id);
+    }
     return ok(undefined);
   });
 }

@@ -157,7 +157,9 @@ it("同じ表示になる別タスクの相談を下書きから別端末へ渡�
   expect(second.controller.promptText()).toBe(text);
   expect(await second.controller.submitPrompt(text)).toBe(true);
   await expect.poll(() => agent.sent.map((message) => message.text)).toEqual([text]);
-  const event = (await api.events(id, 0)).events.find((entry) => entry.type === "user_message");
+  const event = (await api.events(id, { after: 0 })).events.find(
+    (entry) => entry.type === "user_message",
+  );
   expect(event?.payload).toMatchObject({
     text,
     timeline_comments: [
@@ -247,7 +249,7 @@ it("預けた相談の本文を更新し、取り消して保存した下書き�
   await second.controller.run("prompt.open");
   expect(await second.controller.submitPrompt(restored.draft!.text)).toBe(true);
   await expect.poll(() => agent.sent.at(-1)?.text).toBe(restored.draft!.text);
-  const last = (await api.events(id, 0)).events
+  const last = (await api.events(id, { after: 0 })).events
     .filter(({ type }) => type === "user_message")
     .at(-1);
   expect(last?.payload).toMatchObject({
@@ -296,7 +298,9 @@ it.each([
   expect(saved?.text).toBe(text);
   expect(await controller.submitPrompt(text)).toBe(true);
   await expect.poll(() => agent.sent.map((m) => m.text)).toEqual([text]);
-  const recorded = (await api.events(id, 0)).events.find((event) => event.type === "user_message");
+  const recorded = (await api.events(id, { after: 0 })).events.find(
+    (event) => event.type === "user_message",
+  );
   expect(recorded?.payload).toMatchObject({
     text,
     images: [],
@@ -421,7 +425,7 @@ it.each(["pre-migration", "anchored"])(
     await api.stop(id);
     await api.send(id, { text: "再開", images: [], mode: "send", clientMessageId: "resume" });
     await expect.poll(() => agent.sent.at(-1)?.text).toBe(prefix + edited + "\n\n再開");
-    const delivered = (await api.events(id, 0)).events
+    const delivered = (await api.events(id, { after: 0 })).events
       .filter(({ type }) => type === "user_message")
       .at(-1);
     expect(delivered?.payload).toMatchObject({
@@ -464,7 +468,7 @@ it.each(["pre-migration", "anchored"])(
     expect(peer.controller.promptText()).toBe(text);
     expect(await peer.controller.submitPrompt(text)).toBe(true);
     await expect.poll(() => agent.sent.at(-1)?.text).toBe(text);
-    const delivered = (await api.events(id, 0)).events
+    const delivered = (await api.events(id, { after: 0 })).events
       .filter(({ type }) => type === "user_message")
       .at(-1);
     expect(delivered?.payload).toMatchObject({
@@ -520,7 +524,8 @@ it("本文の位置が分からない旧相談を保存して改稿を断り、�
   expect(await peer.controller.submitPrompt(text)).toBe(true);
   await expect.poll(() => agent.sent.at(-1)?.text).toBe(text);
   expect(
-    (await api.events(id, 0)).events.filter(({ type }) => type === "user_message").at(-1)?.payload,
+    (await api.events(id, { after: 0 })).events.filter(({ type }) => type === "user_message").at(-1)
+      ?.payload,
   ).toMatchObject({ text, timeline_comments: comments });
 });
 
@@ -645,7 +650,9 @@ it.each([
     await api.stop(id);
     const { appTools, context } = agent.opened.at(-1)!;
     const search = appTools.find(({ name }) => name === "history_search")!;
-    const sent = (await api.events(id, 0)).events.findLast(({ type }) => type === "user_message")!;
+    const sent = (await api.events(id, { after: 0 })).events.findLast(
+      ({ type }) => type === "user_message",
+    )!;
     expect(await search.handler({ query: "以前の回答" }, context)).toEqual({
       isError: false,
       text: JSON.stringify({ matches: [{ seq: sent.seq, speaker: "開発者", text }] }),

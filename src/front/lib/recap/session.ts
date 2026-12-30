@@ -80,14 +80,24 @@ export class RecapSession {
     const lines = this.conversation.bodyLines();
     const previous = this.findLine(this.opening.lastPosition, lines);
     const restoring = this.conversation.controller.options.restoringPosition;
-    if (!restoring && previous !== null && !this.rememberedPrevious) {
-      handle.pushJump(
-        previous,
-        lines[previous].seqs && this.opening.lastPosition !== null
-          ? { seq: this.opening.lastPosition }
-          : undefined,
-      );
-      this.rememberedPrevious = true;
+    if (!restoring && !this.rememberedPrevious) {
+      if (previous !== null) {
+        handle.pushJump(
+          previous,
+          lines[previous].seqs && this.opening.lastPosition !== null
+            ? { seq: this.opening.lastPosition }
+            : undefined,
+        );
+        this.rememberedPrevious = true;
+      } else if (
+        this.opening.lastPosition !== null &&
+        this.conversation.store.hasOlder &&
+        (this.conversation.store.oldestSeq === null ||
+          this.opening.lastPosition < this.conversation.store.oldestSeq)
+      ) {
+        handle.pushJump(0, { seq: this.opening.lastPosition });
+        this.rememberedPrevious = true;
+      }
     }
     const moved = this.selectedWhileLoading;
     this.selectedWhileLoading = null;

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { ok } from "neverthrow";
+import { err, ok } from "neverthrow";
 import { createTempHome, openMigratedDatabase, removeTempHome } from "../shared/db/test-helpers";
 import { WsHub, type HubClient } from "./ws-hub";
 import type { InboxRepositoryPort } from "./modules/inbox/domain/ports";
 import type { ServerMessage } from "../shared/ws";
+import type { RowPlacement } from "../shared/inbox/schema";
 
 const home = createTempHome();
 const database = openMigratedDatabase(home);
@@ -450,25 +451,135 @@ describe("ランナーの会話の知らせから inbox の changed を出すか
     },
   );
 });
-it("会話の既読が進むと、一覧の購読に会話とプロジェクトの変化だけを配る", () => {
-  conversation("read", 1);
-  const hub = new WsHub(database.sqlite);
+function hubWithPlacement(placement: RowPlacement | null) {
+  let loadCalls = 0;
+  const repository: InboxRepositoryPort = {
+    load: () => {
+      loadCalls += 1;
+      return ok({ projects: [] });
+    },
+    loadSwitcher: () =>
+      ok({ snapshot: { projects: [] }, workspaces: [], conversations: new Map() }),
+    loadDoneWork: () => ok(new Map()),
+    loadPlacement: () => ok(placement === null ? null : { projectId: "p", placement }),
+  };
+  const hub = new WsHub(database.sqlite, {
+    inbox: { repository, resetTime: () => "" },
+    now: () => 1000,
+    id: () => "n",
+  });
+  return { hub, loadCalls: () => loadCalls };
+}
+it.each([
+  ["区分が working", { section: "working", reason: "working" } as RowPlacement, 0],
+  ["一覧に行が無い", null, 0],
+  ["実行中でない", { section: "instruction", reason: "turn_ended" } as RowPlacement, 1],
+] as const)(
+  "会話の既読が進んだとき、%sの会話では一覧の変化を %d 回配り、通知を再計算しない",
+  (_label, placement, inbox) => {
+    conversation("read", 1);
+    const { hub, loadCalls } = hubWithPlacement(placement);
+    const c = client();
+    hub.add(c.socket);
+    hub.receive(c.socket, { op: "subscribe", topic: "inbox" });
+    hub.receive(c.socket, { op: "subscribe", topic: "conversation:read", after: 1 });
+    c.sent.length = 0;
+
+    hub.conversationRead("read");
+
+    expect({
+      inbox: c.sent.filter((message) => message.topic === "inbox"),
+      loadCalls: loadCalls(),
+    }).toEqual({
+      inbox:
+        inbox === 0
+          ? []
+          : [
+              {
+                topic: "inbox",
+                seq: expect.any(Number),
+                type: "changed",
+                payload: { conversation_ids: ["read"], project_ids: ["p"] },
+              },
+            ],
+      loadCalls: 0,
+    });
+  },
+);
+it.each([
+  ["取得に失敗した", () => err({ code: "internal" as const, message: "失敗" })],
+  ["取得の口が無い", undefined],
+] as const)(
+  "会話の既読が進んだとき、区分を%s場合は一覧の変化を配り、通知を再計算しない",
+  (_label, loadPlacement) => {
+    conversation("read", 1);
+    let loadCalls = 0;
+    const repository: InboxRepositoryPort = {
+      load: () => {
+        loadCalls += 1;
+        return ok({ projects: [] });
+      },
+      loadSwitcher: () =>
+        ok({ snapshot: { projects: [] }, workspaces: [], conversations: new Map() }),
+      loadDoneWork: () => ok(new Map()),
+      ...(loadPlacement === undefined ? {} : { loadPlacement }),
+    };
+    const hub = new WsHub(database.sqlite, {
+      inbox: { repository, resetTime: () => "" },
+      now: () => 1000,
+      id: () => "n",
+    });
+    const c = client();
+    hub.add(c.socket);
+    hub.receive(c.socket, { op: "subscribe", topic: "inbox" });
+    c.sent.length = 0;
+
+    hub.conversationRead("read");
+
+    expect({
+      inbox: c.sent.filter((message) => message.topic === "inbox"),
+      loadCalls,
+    }).toEqual({
+      inbox: [
+        {
+          topic: "inbox",
+          seq: expect.any(Number),
+          type: "changed",
+          payload: { conversation_ids: ["read"], project_ids: ["p"] },
+        },
+      ],
+      loadCalls: 0,
+    });
+  },
+);
+it("スレッドの既読が進むと、親の会話の変化と一覧の変化を配り、通知を再計算しない", () => {
+  conversation("parent", 3);
+  const { hub, loadCalls } = hubWithPlacement({ section: "working", reason: "working" });
   const c = client();
   hub.add(c.socket);
   hub.receive(c.socket, { op: "subscribe", topic: "inbox" });
-  hub.receive(c.socket, { op: "subscribe", topic: "conversation:read", after: 1 });
+  hub.receive(c.socket, { op: "subscribe", topic: "conversation:parent", after: 3 });
   c.sent.length = 0;
 
-  hub.conversationRead("read");
+  hub.threadRead("parent");
 
-  expect(c.sent).toEqual([
-    {
-      topic: "inbox",
-      seq: expect.any(Number),
-      type: "changed",
-      payload: { conversation_ids: ["read"], project_ids: ["p"] },
-    },
-  ]);
+  expect({ sent: c.sent, loadCalls: loadCalls() }).toEqual({
+    sent: [
+      {
+        topic: "conversation:parent",
+        seq: 3,
+        type: "changed",
+        payload: { parts: ["threads"] },
+      },
+      {
+        topic: "inbox",
+        seq: expect.any(Number),
+        type: "changed",
+        payload: { conversation_ids: ["parent"], project_ids: ["p"] },
+      },
+    ],
+    loadCalls: 0,
+  });
 });
 
 it("ランナーとつなぎ直したときは、会話の購読者へ詳細を取り直す空の parts の changed を送る", () => {

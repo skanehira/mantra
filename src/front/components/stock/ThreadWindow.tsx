@@ -395,6 +395,10 @@ export function ThreadWindow({
             menuStart={before.length + 1}
             display={conversationDisplay(id)}
             working={{ session, source: workingSource(session, motion) }}
+            beforeSearch={() => session.ensureAllLoaded()}
+            onTopReached={() => {
+              void session.loadOlder();
+            }}
             onReady={(handle) => session.bind(handle)}
             key={before.length}
           />

@@ -248,6 +248,8 @@ class PhoneConversation {
   private heldMessage: string | null = null;
   private scrolled = false;
   private following = false;
+  private loadingOlder = false;
+  private topCalled = false;
   private stopShow: (() => void) | null = null;
   private version = 0;
   private view = { store: 0, own: 0 };
@@ -373,10 +375,10 @@ class PhoneConversation {
     this.version++;
     this.listeners.forEach((listener) => listener());
   }
-  async load(tail: boolean): Promise<Opening> {
+  async load(tail: boolean, throughSeq?: number): Promise<Opening> {
     this.services.stock.completion.agentChanged(this.store.id);
     this.services.windows.readWindows();
-    await this.store.load();
+    await this.store.load(undefined, throughSeq);
     const conversation = this.store.state.data!.conversation;
     const opening = rememberOpening(
       this.services.storage,
@@ -456,6 +458,24 @@ class PhoneConversation {
   scrolledBy = (element: HTMLElement) => {
     this.following = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
   };
+  async topReached(element: HTMLElement): Promise<void> {
+    if (element.scrollTop > 48) {
+      this.topCalled = false;
+      return;
+    }
+    if (this.topCalled || this.loadingOlder || this.store.isLoadingOlder || !this.store.hasOlder)
+      return;
+    this.topCalled = true;
+    this.loadingOlder = true;
+    try {
+      await this.store.loadOlder();
+      this.topCalled = false;
+    } catch {
+      this.notify("前の記録を読み込めませんでした。もう一度読み込んでください");
+    } finally {
+      this.loadingOlder = false;
+    }
+  }
   followTail = (element: HTMLElement | null) => {
     if (element && this.following) element.scrollTop = element.scrollHeight - element.clientHeight;
   };
@@ -2699,9 +2719,10 @@ function Timeline({
     new URLSearchParams(navigation.current().split("?")[1] ?? "").get("quote") === "1";
   const unreadSeq = opening.tail ? null : opening.unreadSeq;
   const receivedThrough = store.receivedThrough();
+  const oldestSeq = store.oldestSeq;
   const related = useMemo(
     () => relatedTargets(data.relatedConversations ?? [], store.events),
-    [data.relatedConversations, store, receivedThrough],
+    [data.relatedConversations, store, receivedThrough, oldestSeq],
   );
   const items = useMemo(
     () =>
@@ -2716,6 +2737,7 @@ function Timeline({
     [
       store,
       receivedThrough,
+      oldestSeq,
       data.conversation.cwd,
       data.pendingPermission?.seq,
       unreadSeq,
@@ -2735,7 +2757,9 @@ function Timeline({
   const answered = new Map<string, Answers>();
   for (const event of store.events)
     if (event.type === "answer") answered.set(event.payload.request_id, event.payload.answers);
-  const lastUser = store.events.findLast((event) => event.type === "user_message")?.seq;
+  const lastUser =
+    store.events.findLast((event) => event.type === "user_message")?.seq ??
+    (store.hasOlder ? (store.oldestSeq ?? undefined) : undefined);
   const scrollTo =
     focusSeq !== null ? null : opening.tail ? null : opening.hasUnread ? "unread" : lastUser;
   const queue = [...data.queue].sort((a, b) => a.position - b.position);
@@ -3092,7 +3116,9 @@ function ConversationView({
       : null;
   const firstEvent = store.events[0];
   const scheduleStarted =
-    firstEvent?.type === "user_message" && firstEvent.payload.origin === "schedule";
+    data.conversation.firstEventOrigin !== undefined
+      ? data.conversation.firstEventOrigin === "schedule"
+      : firstEvent?.type === "user_message" && firstEvent.payload.origin === "schedule";
   const preparationNotice =
     !data.conversation.ended &&
     preparation?.state === "ready" &&
@@ -3109,12 +3135,15 @@ function ConversationView({
   const designCompleted = data.currentStage === "design_completed" && !decisionPending;
   const fresh =
     data.conversation.kind === "chat" &&
+    !store.hasOlder &&
     !store.events.some((event) => event.type === "user_message");
   const proposal = parent ? completedProposal(store.events)?.text : undefined;
   const threadHead = usePhoneThreadHead(parent, conversation);
-  const firstMessage = parent
-    ? store.events.find((event) => event.type === "user_message")
-    : undefined;
+  const firstMessageKnown = !store.hasOlder;
+  const firstMessage =
+    parent && firstMessageKnown
+      ? store.events.find((event) => event.type === "user_message")
+      : undefined;
   const asked =
     firstMessage?.type === "user_message" && firstMessage.payload.origin === "stock"
       ? { seq: firstMessage.seq, question: openingQuestionBody(firstMessage.payload.text) }
@@ -3324,7 +3353,10 @@ function ConversationView({
               <main
                 ref={(element) => conversation.followTail(element)}
                 className="min-h-11 flex-1 overflow-y-auto"
-                onScroll={(event) => conversation.scrolledBy(event.currentTarget)}
+                onScroll={(event) => {
+                  conversation.scrolledBy(event.currentTarget);
+                  void conversation.topReached(event.currentTarget);
+                }}
                 onClick={tracker.clearOnTap}
               >
                 {parent ? (
@@ -3334,6 +3366,7 @@ function ConversationView({
                     navigation={navigation}
                     head={threadHead}
                     question={question}
+                    firstMessageKnown={firstMessageKnown}
                     onQuestionOverflow={setQuestionOverflows}
                   />
                 ) : null}
@@ -3775,6 +3808,7 @@ function PhoneThreadHead({
   navigation,
   head,
   question,
+  firstMessageKnown,
   onQuestionOverflow,
 }: {
   conversation: PhoneConversation;
@@ -3782,12 +3816,16 @@ function PhoneThreadHead({
   navigation: PhoneNavigation;
   head: PhoneThreadHeadData | undefined;
   question: string;
+  firstMessageKnown: boolean;
   onQuestionOverflow(this: void, overflowing: boolean): void;
 }) {
   if (!head) return null;
   const thread = conversation.store.state.data!.conversation;
   const target = head.quote ? quoteLocation(parent, head.quote) : null;
-  const images = head.images.length ? head.images : firstQuestionImages(conversation.store.events);
+  const images =
+    head.images.length || !firstMessageKnown
+      ? head.images
+      : firstQuestionImages(conversation.store.events);
   return (
     <ThreadHead
       phone
@@ -3850,7 +3888,10 @@ export function ConversationScreen({
     mutate,
   } = useSWR(
     ["phone-conversation", id, conversation.nonce],
-    async () => ({ ...(await conversation.load(tail && focusSeq === null)), focusSeq }),
+    async () => ({
+      ...(await conversation.load(tail && focusSeq === null, focusSeq ?? undefined)),
+      focusSeq,
+    }),
     {
       revalidateOnFocus: false,
       revalidateOnReconnect: false,

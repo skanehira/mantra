@@ -3208,6 +3208,17 @@ describe("折りたたみを含む発言の操作", () => {
       fireEvent.keyDown(view.contentDOM, key === "Ctrl-v" ? { key: "v", ctrlKey: true } : { key });
   };
 
+  const searchWithBefore = async (view: EditorView, query: string) => {
+    view.focus();
+    move(view, "/");
+    await nextFrame();
+    const input = view.dom.querySelector<HTMLInputElement>(".cm-vim-panel input");
+    if (input === null) throw new Error("検索の入力欄が開いていない");
+    fireEvent.input(input, { target: { value: query } });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+    await nextFrame();
+  };
+
   it.each([
     ["v", "2j", "abc\n<details>\n<summary>Results</summary>\none\n</details>\nd"],
     ["V", "2k", "abc\n<details>\n<summary>Results</summary>\none\n</details>\ndef"],
@@ -3291,6 +3302,53 @@ describe("折りたたみを含む発言の操作", () => {
     fireEvent.input(input, { target: { value: query } });
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
   };
+
+  it("beforeSearch を待ってから折りたたみの summary 内の語を / で検索し、n で次の一致へ進む", async () => {
+    const { view, handle } = mount({
+      lines: [
+        text("前"),
+        ...message(
+          ["<details>", "<summary>Results</summary>", "one", "</details>", "next Results"],
+          1,
+        ),
+      ],
+      beforeSearch: async () => {},
+    });
+    handle.jumpTo(0);
+    await searchWithBefore(view, "sult");
+    const first = getCM(view)!.getCursor();
+    move(view, "n");
+    await nextFrame();
+    expect({ first, next: getCM(view)!.getCursor() }).toEqual({
+      first: { line: 2, ch: 11 },
+      next: { line: 5, ch: 7 },
+    });
+  });
+
+  it("beforeSearch を待って検索して n で次へ進んだあと、followTail の追記で末尾へ動かない", async () => {
+    const { view, handle } = mount({
+      lines: [text("一"), text("二"), text("二")],
+      followTail: true,
+      beforeSearch: async () => {},
+    });
+    handle.jumpTo(0);
+    await searchWithBefore(view, "二");
+    move(view, "n");
+    await nextFrame();
+    const matched = getCM(view)!.getCursor();
+    handle.append([text("追記")]);
+    await nextFrame();
+    const cursor = getCM(view)!.getCursor();
+    expect({
+      matched,
+      cursor,
+      text: getCM(view)!.getLine(cursor.line),
+    }).toEqual({
+      matched: { line: 2, ch: 0 },
+      cursor: { line: 2, ch: 0 },
+      text: "二",
+    });
+  });
 
   it("summary のラベルが文字参照と絵文字で始まっても、見出しのボタンをクリックと Enter と Space で開閉でき、フォーカスを見出しに戻す", () => {
     const { view } = mount({
@@ -4344,5 +4402,325 @@ describe("一致した単語の印", () => {
     expect(marks).toEqual([{ from: 0, to: 2, class: SEARCH_HIGHLIGHT }]);
     expect(lineClasses(view.state, 0)).not.toContain(SEARCH_HIGHLIGHT);
     expect(lineClasses(view.state, 1)).not.toContain(SEARCH_HIGHLIGHT);
+  });
+});
+
+describe("先頭への行の追加と先頭に達したとき", () => {
+  const lineHeight = 24;
+  function mockLineBlocks() {
+    vi.spyOn(EditorView.prototype, "lineBlockAt").mockImplementation(function (
+      this: EditorView,
+      pos: number | { from: number; to: number },
+    ) {
+      const at = typeof pos === "number" ? pos : pos.from;
+      const index = this.state.doc.lineAt(at).number - 1;
+      const line = this.state.doc.line(index + 1);
+      return {
+        from: line.from,
+        to: line.to,
+        top: index * lineHeight,
+        bottom: (index + 1) * lineHeight,
+        height: lineHeight,
+      } as never;
+    });
+    vi.spyOn(EditorView.prototype, "lineBlockAtHeight").mockImplementation(function (
+      this: EditorView,
+      height: number,
+    ) {
+      const index = Math.max(
+        0,
+        Math.min(this.state.doc.lines - 1, Math.floor(height / lineHeight)),
+      );
+      return this.lineBlockAt(this.state.doc.line(index + 1).from);
+    });
+  }
+  it("先頭に行を足してもカーソルは同じ記録の行に残り、表示の先頭の記録も変わらず、先頭に達すると 1 回知らせる", async () => {
+    mockLineBlocks();
+    const onTopReached = vi.fn();
+    const { handle, view } = mount({
+      lines: [
+        text("一", { id: "1", seq: 1 }),
+        text("二", { id: "2", seq: 2 }),
+        text("三", { id: "3", seq: 3 }),
+      ],
+      onTopReached,
+    });
+    handle.jumpTo(1);
+    expect(view.state.doc.lineAt(view.state.selection.main.head).text).toBe("二");
+    view.scrollDOM.scrollTop = lineHeight;
+    view.scrollDOM.dispatchEvent(new Event("scroll"));
+    expect(onTopReached).not.toHaveBeenCalled();
+
+    handle.prepend([text("零", { id: "0", seq: 0 }), text("一の前", { id: "00", seq: -1 })]);
+    await nextFrame();
+
+    expect({
+      doc: view.state.doc.toString(),
+      cursor: view.state.doc.lineAt(view.state.selection.main.head).text,
+      scrollTop: view.scrollDOM.scrollTop,
+    }).toEqual({
+      doc: "零\n一の前\n一\n二\n三",
+      cursor: "二",
+      scrollTop: lineHeight * 3,
+    });
+
+    fireEvent.wheel(view.scrollDOM, { deltaY: -1 });
+    view.scrollDOM.scrollTop = 0;
+    view.scrollDOM.dispatchEvent(new Event("scroll"));
+    view.scrollDOM.dispatchEvent(new Event("scroll"));
+    expect(onTopReached).toHaveBeenCalledTimes(1);
+    view.scrollDOM.scrollTop = lineHeight;
+    view.scrollDOM.dispatchEvent(new Event("scroll"));
+    fireEvent.wheel(view.scrollDOM, { deltaY: -1 });
+    view.scrollDOM.scrollTop = 0;
+    view.scrollDOM.dispatchEvent(new Event("scroll"));
+    expect(onTopReached).toHaveBeenCalledTimes(2);
+  });
+
+  it("先頭行の先頭にカーソルがあるときも prepend で同じ記録の行に残り、1 回の dispatch で収まる", async () => {
+    const { handle, view } = mount({
+      lines: [text("一", { seq: 1 }), text("二", { seq: 2 })],
+    });
+    handle.jumpTo(0);
+    const dispatch = vi.spyOn(view, "dispatch");
+
+    handle.prepend([text("零", { seq: 0 }), text("前", { seq: -1 })]);
+    await nextFrame();
+    expect({
+      line: cursorLine(view),
+      text: view.state.doc.lineAt(view.state.selection.main.head).text,
+      selectionDispatches: dispatch.mock.calls.filter(
+        ([spec]) => spec !== undefined && "selection" in spec && spec.selection !== undefined,
+      ).length,
+    }).toEqual({ line: 2, text: "一", selectionDispatches: 0 });
+  });
+
+  it("最初の位置を指定して開いた直後は、表示の先頭が 0 のスクロールで onTopReached を呼ばず、上へ戻ると呼ぶ", () => {
+    mockLineBlocks();
+    const onTopReached = vi.fn();
+    const { view } = mount({
+      lines: [text("一"), text("二"), text("三"), text("四"), text("五")],
+      startTopLine: 3,
+      onTopReached,
+    });
+    const scroll = (value: number) => {
+      view.scrollDOM.scrollTop = value;
+      view.scrollDOM.dispatchEvent(new Event("scroll"));
+    };
+
+    scroll(0);
+    expect(onTopReached).not.toHaveBeenCalled();
+
+    scroll(lineHeight * 2);
+    scroll(0);
+    expect(onTopReached).not.toHaveBeenCalled();
+
+    scroll(lineHeight * 2);
+    fireEvent.wheel(view.scrollDOM, { deltaY: -1 });
+    scroll(0);
+    expect(onTopReached).toHaveBeenCalledTimes(1);
+  });
+
+  it("タップと下方向のスワイプでは先頭到達の読み込みを呼ばず、上へスワイプして先頭に達すると呼ぶ", () => {
+    mockLineBlocks();
+    const onTopReached = vi.fn();
+    const { view } = mount({
+      lines: [text("一"), text("二"), text("三"), text("四"), text("五")],
+      onTopReached,
+    });
+    const point = (clientY: number) => ({ clientY });
+    const scroll = () => {
+      view.scrollDOM.dispatchEvent(new Event("scroll"));
+    };
+
+    fireEvent.touchStart(view.scrollDOM, { touches: [point(300)], changedTouches: [point(300)] });
+    fireEvent.touchEnd(view.scrollDOM, { touches: [], changedTouches: [point(300)] });
+    scroll();
+    expect(onTopReached).not.toHaveBeenCalled();
+
+    fireEvent.touchStart(view.scrollDOM, { touches: [point(300)], changedTouches: [point(300)] });
+    fireEvent.touchMove(view.scrollDOM, { touches: [point(200)], changedTouches: [point(200)] });
+    scroll();
+    expect(onTopReached).not.toHaveBeenCalled();
+
+    fireEvent.touchStart(view.scrollDOM, { touches: [point(200)], changedTouches: [point(200)] });
+    fireEvent.touchMove(view.scrollDOM, { touches: [point(300)], changedTouches: [point(300)] });
+    scroll();
+    expect(onTopReached).toHaveBeenCalledTimes(1);
+  });
+
+  it("上へスクロールして armed にしたあと place や prepend で先頭へ移っても onTopReached を呼ばない", async () => {
+    mockLineBlocks();
+    const onTopReached = vi.fn();
+    const { handle, view } = mount({
+      lines: [text("一"), text("二"), text("三"), text("四"), text("五")],
+      onTopReached,
+    });
+
+    view.scrollDOM.scrollTop = lineHeight * 2;
+    fireEvent.wheel(view.scrollDOM, { deltaY: -1 });
+    handle.place!({ line: 0, column: 0, topLine: 0 });
+    view.scrollDOM.scrollTop = 0;
+    view.scrollDOM.dispatchEvent(new Event("scroll"));
+    expect(onTopReached).not.toHaveBeenCalled();
+
+    view.scrollDOM.scrollTop = lineHeight * 2;
+    fireEvent.wheel(view.scrollDOM, { deltaY: -1 });
+    handle.prepend([text("前")]);
+    await nextFrame();
+    view.scrollDOM.scrollTop = 0;
+    view.scrollDOM.dispatchEvent(new Event("scroll"));
+    expect(onTopReached).not.toHaveBeenCalled();
+  });
+
+  it("下方向の wheel だけでは armed にならず、上へスクロールして先頭に達すると呼ばれる", () => {
+    mockLineBlocks();
+    const onTopReached = vi.fn();
+    const { view } = mount({
+      lines: [text("一"), text("二"), text("三"), text("四"), text("五")],
+      onTopReached,
+    });
+
+    view.scrollDOM.scrollTop = lineHeight * 2;
+    fireEvent.wheel(view.scrollDOM, { deltaY: 1 });
+    view.scrollDOM.scrollTop = 0;
+    view.scrollDOM.dispatchEvent(new Event("scroll"));
+    expect(onTopReached).not.toHaveBeenCalled();
+
+    view.scrollDOM.scrollTop = lineHeight * 2;
+    fireEvent.wheel(view.scrollDOM, { deltaY: -1 });
+    view.scrollDOM.scrollTop = 0;
+    view.scrollDOM.dispatchEvent(new Event("scroll"));
+    expect(onTopReached).toHaveBeenCalledTimes(1);
+  });
+
+  it("先頭に行を足してもビジュアル選択は選んだ範囲のまま残る", async () => {
+    const { handle, view } = mount({
+      lines: [text("一", { seq: 1 }), text("あいうえお", { seq: 2 }), text("三", { seq: 3 })],
+    });
+    handle.jumpTo(1);
+    view.focus();
+    for (const key of ["v", "l", "l"]) fireEvent.keyDown(view.contentDOM, { key });
+    const selected = view.state.doc.sliceString(
+      view.state.selection.main.from,
+      view.state.selection.main.to,
+    );
+    expect(view.state.selection.main.empty).toBe(false);
+
+    handle.prepend([text("零", { seq: 0 }), text("前", { seq: -1 })]);
+    await nextFrame();
+
+    const selection = view.state.selection.main;
+    expect({
+      visual: getCM(view)?.state.vim?.visualMode === true,
+      empty: selection.empty,
+      selected: view.state.doc.sliceString(selection.from, selection.to),
+      line: view.state.doc.lineAt(selection.head).text,
+      original: selected,
+    }).toEqual({
+      visual: true,
+      empty: false,
+      selected,
+      line: "あいうえお",
+      original: "あいう",
+    });
+  });
+
+  it("全体を置き換えるときに表示の先頭の行を指定すると、その行を先頭に戻す", async () => {
+    mockLineBlocks();
+    const { handle, view } = mount({
+      lines: [
+        text("一", { id: "1" }),
+        text("二", { id: "2" }),
+        text("三", { id: "3" }),
+        text("四", { id: "4" }),
+        text("五", { id: "5" }),
+      ],
+    });
+    view.scrollDOM.scrollTop = lineHeight * 3;
+
+    handle.replaceAll(
+      [
+        text("零", { id: "0" }),
+        text("一", { id: "1" }),
+        text("二", { id: "2" }),
+        text("三", { id: "3" }),
+        text("四", { id: "4" }),
+      ],
+      { position: { line: 3, column: 1 }, topLine: 2 },
+    );
+    await nextFrame();
+
+    const line = view.state.doc.lineAt(view.state.selection.main.head);
+    expect({
+      cursorLine: cursorLine(view),
+      cursorText: line.text,
+      cursorColumn: view.state.selection.main.head - line.from,
+      scrollTop: view.scrollDOM.scrollTop,
+    }).toEqual({
+      cursorLine: 3,
+      cursorText: "三",
+      cursorColumn: 1,
+      scrollTop: lineHeight * 2,
+    });
+  });
+
+  it("検索のキーは beforeSearch が終わるまで検索を始めず、待つあいだのキーを溜めず、失敗したら始めない", async () => {
+    let resolve = () => {};
+    const pending = new Promise<void>((done) => {
+      resolve = done;
+    });
+    const beforeSearch = vi.fn(() => pending);
+    const { view } = mount({
+      lines: [text("一"), text("二")],
+      beforeSearch,
+    });
+    view.focus();
+    fireEvent.keyDown(view.contentDOM, { key: "/" });
+    expect(view.dom.querySelector(".cm-vim-panel input")).toBeNull();
+    fireEvent.keyDown(view.contentDOM, { key: "j" });
+    resolve();
+    await nextFrame();
+
+    expect({
+      calls: beforeSearch.mock.calls.length,
+      panel: view.dom.querySelector(".cm-vim-panel input") !== null,
+      cursor: cursorLine(view),
+    }).toEqual({ calls: 1, panel: true, cursor: 0 });
+  });
+
+  it("beforeSearch が失敗したら検索を始めない", async () => {
+    const beforeSearch = vi.fn(async () => {
+      throw new Error("失敗");
+    });
+    const { view } = mount({
+      lines: [text("一"), text("二")],
+      beforeSearch,
+    });
+    view.focus();
+    fireEvent.keyDown(view.contentDOM, { key: "/" });
+    await nextFrame();
+
+    expect({
+      calls: beforeSearch.mock.calls.length,
+      panel: view.dom.querySelector(".cm-vim-panel input") !== null,
+    }).toEqual({ calls: 1, panel: false });
+  });
+
+  it("復元した検索も beforeSearch が終わるまで始めない", async () => {
+    let resolve = () => {};
+    const pending = new Promise<void>((done) => {
+      resolve = done;
+    });
+    const { handle, view } = mount({
+      lines: [text("一"), text("二")],
+      beforeSearch: () => pending,
+    });
+    handle.restoreSearch!("二");
+    expect(getCM(view)?.state.vim?.searchState_?.getQuery()).toBeUndefined();
+    resolve();
+    await nextFrame();
+
+    expect(getCM(view)?.state.vim?.searchState_?.getQuery()?.source).toBe("二");
   });
 });

@@ -42,6 +42,8 @@ import { RunnerLink, runnerUnavailable } from "../../../runner-link";
 import { WsHub } from "../../../ws-hub";
 import { incomingWith } from "../../identity/test-support";
 import { createConversationDependencies } from "./dependencies";
+import { createConversationApi } from "../../../../front/lib/conversation/api";
+import { ConversationStore } from "../../../../front/lib/conversation/conversation-store";
 import { createConversationRepository } from "./repository";
 import { testEnvironment } from "../../../../test/directories";
 
@@ -1341,6 +1343,7 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
         lastPosition: null,
         closedAt: null,
         ended: false,
+        firstEventOrigin: null,
       },
       currentStage: "reply",
       merge: null,
@@ -2974,6 +2977,130 @@ it("停止した質問への保存済み回答は通常の指示として届け�
   ]);
   expect((await f.snapshot(id)).body.conversation.ended).toBe(false);
   expect(f.scheduleRetries).toEqual([id]);
+});
+it("イベントの一覧を before で前のページから返し、after との同時指定と不正な値を 400 で断る", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  const sqlite = f.database.sqlite;
+  const insert = sqlite.prepare(
+    "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES (?,?,?,?,?)",
+  );
+  for (let seq = 1; seq <= 5; seq++)
+    insert.run(
+      id,
+      seq,
+      "assistant_text",
+      JSON.stringify({ text: `発言${seq}`, parent_tool_use_id: null }),
+      seq,
+    );
+  sqlite.prepare("UPDATE conversations SET last_seq=5 WHERE id=?").run(id);
+  const text = (seq: number) => ({
+    seq,
+    type: "assistant_text",
+    payload: { text: `発言${seq}`, parent_tool_use_id: null },
+    createdAt: seq,
+  });
+  expect(
+    await f.request<ConversationEventsPage>(`/conversations/${id}/events?before=5&limit=2`),
+  ).toEqual({
+    status: 200,
+    body: { events: [text(3), text(4)], lastSeq: 5, hasMore: true },
+  });
+  expect(
+    await f.request<ConversationEventsPage>(`/conversations/${id}/events?before=3&limit=2`),
+  ).toEqual({
+    status: 200,
+    body: { events: [text(1), text(2)], lastSeq: 5, hasMore: false },
+  });
+  expect(
+    await f.request<ConversationEventsPage>(`/conversations/${id}/events?before=1&limit=2`),
+  ).toEqual({
+    status: 200,
+    body: { events: [], lastSeq: 5, hasMore: false },
+  });
+  expect(
+    await f.request<ConversationEventsPage>(`/conversations/${id}/events?after=1&limit=2`),
+  ).toEqual({
+    status: 200,
+    body: { events: [text(2), text(3)], lastSeq: 5, hasMore: true },
+  });
+  for (const query of ["after=-1", "before=0", "limit=0", "limit=2001", "after=1&before=2"])
+    expect(await f.request(`/conversations/${id}/events?${query}`)).toEqual({
+      status: 400,
+      body: { error: { code: "invalid_input", message: "入力を確認してください。" } },
+    });
+});
+it("本物の SQLite の記録で、会話を開くときは末尾の 1 ページと未読の先頭までを読み、古い記録は before で前のページから読む", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  const sqlite = f.database.sqlite;
+  const insert = sqlite.prepare(
+    "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES (?,?,?,?,?)",
+  );
+  sqlite.transaction(() => {
+    for (let seq = 1; seq <= 2500; seq++)
+      insert.run(
+        id,
+        seq,
+        "assistant_text",
+        JSON.stringify({ text: `発言${seq}`, parent_tool_use_id: null }),
+        seq,
+      );
+    sqlite
+      .prepare(
+        "UPDATE conversations SET last_seq=2500, last_read_seq=2400, last_position=NULL WHERE id=?",
+      )
+      .run(id);
+  })();
+  const env = { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} };
+  const requestsFor = () => {
+    const requests: string[] = [];
+    const api = createConversationApi(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      requests.push(url);
+      return f.app.request(url, init, incomingWith("127.0.0.1", 1));
+    });
+    return { requests, api };
+  };
+  const recent = requestsFor();
+  const store = new ConversationStore(id, recent.api, env);
+  await store.load();
+  expect({
+    events: store.events.length,
+    first: store.events[0]?.seq,
+    last: store.events.at(-1)?.seq,
+    requests: recent.requests.filter((url) => url.includes("/events")),
+  }).toEqual({
+    events: 2000,
+    first: 501,
+    last: 2500,
+    requests: [`/api/conversations/${id}/events?before=2501&limit=2000`],
+  });
+  await store.loadOlder();
+  expect({
+    events: store.events.length,
+    first: store.events[0]?.seq,
+    last: store.events.at(-1)?.seq,
+  }).toEqual({ events: 2500, first: 1, last: 2500 });
+
+  sqlite.prepare("UPDATE conversations SET last_read_seq=100 WHERE id=?").run(id);
+  const old = requestsFor();
+  const oldStore = new ConversationStore(id, old.api, env);
+  await oldStore.load();
+  expect({
+    events: oldStore.events.length,
+    first: oldStore.events[0]?.seq,
+    last: oldStore.events.at(-1)?.seq,
+    requests: old.requests.filter((url) => url.includes("/events")),
+  }).toEqual({
+    events: 2500,
+    first: 1,
+    last: 2500,
+    requests: [
+      `/api/conversations/${id}/events?before=2501&limit=2000`,
+      `/api/conversations/${id}/events?before=501&limit=2000`,
+    ],
+  });
 });
 it("古い履歴にこの版が知らない記録があっても、詳細に最新の許可要求を返す", async () => {
   const f = await fixture();

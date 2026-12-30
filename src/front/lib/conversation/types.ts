@@ -78,7 +78,11 @@ export type MessageResult = SendMessageResponse & {
 };
 export type ConversationApi = {
   get(this: void, id: string): Promise<Snapshot>;
-  events(this: void, id: string, after: number): Promise<EventsPage>;
+  events(
+    this: void,
+    id: string,
+    range: { after: number } | { before: number },
+  ): Promise<EventsPage>;
   preview(this: void, id: string, signal?: AbortSignal): Promise<ConversationHistory>;
   toolResultContent(
     this: void,

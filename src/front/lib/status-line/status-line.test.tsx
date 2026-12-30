@@ -106,8 +106,8 @@ const conversationApi = createConversationApi(async (input) => {
 });
 const api: typeof conversationApi = {
   ...conversationApi,
-  events: (id, after) => {
-    const read = conversationApi.events(id, after);
+  events: (id, range) => {
+    const read = conversationApi.events(id, range);
     eventReads.push(read);
     return read;
   },

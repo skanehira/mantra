@@ -55,14 +55,23 @@ function fixture(
   };
   const events = [event(1)];
   const afters: number[] = [];
+  const befores: number[] = [];
   const api: ConversationApi = {
     merge: async () => ({ result: "queued", position: 1 }),
     prMerge: async () => ({ result: "started" }),
     get: async () => structuredClone(data),
-    events: async (_id, after) => {
-      afters.push(after);
+    events: async (_id, range) => {
+      if ("before" in range) {
+        befores.push(range.before);
+        return {
+          events: events.filter((event) => event.seq < range.before),
+          lastSeq: data.conversation.lastSeq,
+          hasMore: false,
+        };
+      }
+      afters.push(range.after);
       return {
-        events: events.filter((event) => event.seq > after),
+        events: events.filter((event) => event.seq > range.after),
         lastSeq: data.conversation.lastSeq,
         hasMore: false,
       };
@@ -131,6 +140,7 @@ function fixture(
   };
   let committed: LineInfo[] = [];
   let nextId = 0;
+  let cursor = { line: 0, column: 0, topLine: 0 };
   const tail: Record<string, LineInfo[]> = {};
   const handle: BufferHandle = {
     append: (lines, clear = []) => {
@@ -139,11 +149,33 @@ function fixture(
         tail[part] = [];
       });
     },
+    prepend: (lines) => {
+      committed.unshift(...lines);
+      cursor = {
+        ...cursor,
+        line: cursor.line + lines.length,
+        topLine: cursor.topLine + lines.length,
+      };
+    },
     replace: (from, to, lines) => {
       committed.splice(from, to - from, ...lines);
     },
-    replaceAll: (lines) => {
+    replaceAll: (lines, options) => {
       committed = [...lines];
+      if (options?.position)
+        cursor = { ...cursor, line: options.position.line, column: options.position.column ?? 0 };
+      if (options?.topLine !== undefined) cursor = { ...cursor, topLine: options.topLine };
+    },
+    position: () => {
+      const line = committed[cursor.line];
+      return {
+        line: cursor.line,
+        column: cursor.column,
+        topLine: cursor.topLine,
+        ...(line?.id ? { id: line.id } : {}),
+        ...(line?.seq === undefined ? {} : { seq: line.seq }),
+        ...(line?.seqLine === undefined ? {} : { seqLine: line.seqLine }),
+      };
     },
     setTail: (part, lines) => {
       tail[part] = lines;
@@ -166,9 +198,14 @@ function fixture(
     data,
     events,
     afters,
+    befores,
     api,
     session,
     controller,
+    handle,
+    place: (line: number, column = 0, topLine = 0) => {
+      cursor = { line, column, topLine };
+    },
     lines: () => [...committed, ...Object.values(tail).flat()],
     shown: () => [...committed, ...Object.values(tail).flat()].map((line) => line.text),
   };
@@ -294,13 +331,17 @@ it("初回のページ取得中に後続seqが届いても、取得した前の�
   const pending = new Promise<void>((resolve) => {
     release = resolve;
   });
-  f.api.events = async (_id, after) => {
-    if (after === 0) {
+  f.api.events = async (_id, range) => {
+    if ("before" in range) {
       pageReady();
       await pending;
       return { events: [event(1)], lastSeq: 3, hasMore: true };
     }
-    return { events: [event(2), event(3)], lastSeq: 3, hasMore: false };
+    return {
+      events: [event(2), event(3)].filter((entry) => entry.seq > range.after),
+      lastSeq: 3,
+      hasMore: false,
+    };
   };
   const loading = f.session.load();
   await started;
@@ -318,7 +359,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-it("会話の詳細が届く前に履歴を取り始め、そろったら発言を表示する", async () => {
+it("会話の詳細を読んでから末尾の履歴を取り、そろったら発言を表示する", async () => {
   const f = fixture();
   const detail = deferred();
   f.api.get = async () => {
@@ -327,19 +368,22 @@ it("会話の詳細が届く前に履歴を取り始め、そろったら発言�
   };
 
   const loading = f.session.load();
-  const requested = [...f.afters];
+  await Promise.resolve();
+  const requested = [...f.befores];
   detail.resolve();
   await loading;
 
-  expect(requested).toEqual([0]);
+  expect(requested).toEqual([]);
+  expect(f.befores).toEqual([2]);
   expect(f.shown()).toEqual(["発言1"]);
 });
 
 it("最初の履歴を取った直後に発言が保存されたら、詳細にある番号まで取得してから開く", async () => {
   const f = fixture();
   f.data.conversation.lastSeq = 2;
-  f.api.events = async (_id, after) => ({
-    events: after === 0 ? [event(1)] : [event(2)].filter((record) => record.seq > after),
+  f.api.events = async (_id, range) => ({
+    events:
+      "before" in range ? [event(1)] : [event(2)].filter((record) => record.seq > range.after),
     lastSeq: 2,
     hasMore: false,
   });
@@ -2622,6 +2666,7 @@ it("画面のない会話を並行して読み直しても、先に終わった�
   };
 
   const first = f.session.load();
+  while (reads === 0) await Promise.resolve();
   await f.session.load();
   const lines = f.session.bodyLines().map((line) => line.text);
   firstPage.resolve();
@@ -7415,5 +7460,380 @@ describe("スレッドで引用して返信する", () => {
     } finally {
       disconnect();
     }
+  });
+});
+
+describe("会話を開くときの末尾からの読み込みと古い記録の読み込み", () => {
+  const pagedApi = (
+    f: ReturnType<typeof fixture>,
+    all: Event[],
+    pageSize = 2000,
+  ): ({ after: number } | { before: number })[] => {
+    const calls: ({ after: number } | { before: number })[] = [];
+    f.events.splice(0, f.events.length, ...all);
+    f.data.conversation.lastSeq = all.at(-1)?.seq ?? 0;
+    f.api.events = async (_id, range) => {
+      calls.push(range);
+      const lastSeq = all.at(-1)?.seq ?? 0;
+      if ("before" in range) {
+        const older = all.filter((entry) => entry.seq < range.before);
+        const page = older.slice(-pageSize);
+        return { events: page, lastSeq, hasMore: older.length > page.length };
+      }
+      const newer = all.filter((entry) => entry.seq > range.after);
+      const page = newer.slice(0, pageSize);
+      return { events: page, lastSeq, hasMore: newer.length > page.length };
+    };
+    return calls;
+  };
+  const range = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, index) => event(from + index));
+
+  it("未読が末尾近くにある会話を開くと、末尾の 1 ページと未読の先頭までの 1 回の問い合わせで開く", async () => {
+    const f = fixture();
+    const calls = pagedApi(f, range(1, 5000));
+    f.data.conversation.lastReadSeq = 4800;
+
+    await f.session.load();
+
+    expect({
+      calls,
+      through: f.session.receivedThrough(),
+      oldest: f.session.store.oldestSeq,
+      hasOlder: f.session.store.hasOlder,
+      last: f.shown().at(-1),
+    }).toEqual({
+      calls: [{ before: 5001 }],
+      through: 5000,
+      oldest: 3001,
+      hasOlder: true,
+      last: "発言5000",
+    });
+  });
+
+  it("未読が古い会話を開くと、last_read_seq の位置まで続けて読む", async () => {
+    const f = fixture();
+    const calls = pagedApi(f, range(1, 5000));
+    f.data.conversation.lastReadSeq = 500;
+
+    await f.session.load();
+
+    expect({
+      calls,
+      oldest: f.session.store.oldestSeq,
+      hasOlder: f.session.store.hasOlder,
+      first: f.shown()[0],
+    }).toEqual({
+      calls: [{ before: 5001 }, { before: 3001 }, { before: 1001 }],
+      oldest: 1,
+      hasOlder: false,
+      first: "発言1",
+    });
+  });
+
+  it("URL が古い seq を指定しているときは、その記録を含むページまで遡ってから開く", async () => {
+    const f = fixture();
+    const calls = pagedApi(f, range(1, 5000));
+    f.data.conversation.lastReadSeq = 4900;
+
+    await f.session.load(undefined, 10);
+
+    expect({
+      calls,
+      oldest: f.session.store.oldestSeq,
+      hasOlder: f.session.store.hasOlder,
+      first: f.shown()[0],
+    }).toEqual({
+      calls: [{ before: 5001 }, { before: 3001 }, { before: 1001 }],
+      oldest: 1,
+      hasOlder: false,
+      first: "発言1",
+    });
+  });
+
+  it("古い記録を読み込むと、全部を読み込んだときと同じ行と検索結果になり、retracted が指す発言は出さない", async () => {
+    const all: Event[] = [
+      {
+        seq: 1,
+        createdAt: 1,
+        type: "user_message",
+        payload: { text: "古い発言", images: [], origin: "developer" },
+      },
+      toolUse(2, "t", "Read", { file_path: "/project/a.ts" }),
+      toolResult(3, "t", "結果"),
+      { seq: 4, createdAt: 4, type: "retracted", payload: { seq: 1, client_id: "c" } },
+      event(5),
+    ];
+    const full = fixture();
+    pagedApi(full, all, 10);
+    full.data.conversation.lastReadSeq = 5;
+    await full.session.load();
+    const paged = fixture();
+    pagedApi(paged, all, 3);
+    paged.data.conversation.lastReadSeq = 5;
+    await paged.session.load();
+    expect(paged.session.store.hasOlder).toBe(true);
+
+    expect(await paged.session.loadOlder()).toBe(true);
+
+    expect({
+      hasOlder: paged.session.store.hasOlder,
+      body: paged.session.bodyLines().map((line) => line.text),
+      search: paged.session.searchLines().map((line) => line.text),
+    }).toEqual({
+      hasOlder: false,
+      body: full.session.bodyLines().map((line) => line.text),
+      search: full.session.searchLines().map((line) => line.text),
+    });
+    expect(paged.session.bodyLines().some((line) => line.text === "古い発言")).toBe(false);
+  });
+
+  it("古い記録の読み込みは重ねず、失敗したら知らせて、次に呼ぶとまた読み込む", async () => {
+    const f = fixture();
+    const calls = pagedApi(f, range(1, 5), 2);
+    f.data.conversation.lastReadSeq = 5;
+    await f.session.load();
+    expect(calls).toEqual([{ before: 6 }]);
+    let release = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let stage = 0;
+    f.api.events = async (_id, range) => {
+      calls.push(range);
+      stage += 1;
+      if (stage === 1) {
+        await waiting;
+        return { events: [event(2), event(3)], lastSeq: 5, hasMore: true };
+      }
+      if (stage === 2) throw new ConversationApiError(500, "internal", "取得できませんでした");
+      return { events: [event(1)], lastSeq: 5, hasMore: false };
+    };
+
+    const first = f.session.loadOlder();
+    expect(await f.session.loadOlder()).toBe(false);
+    release();
+    expect(await first).toBe(true);
+    expect({
+      calls: calls.length,
+      oldest: f.session.store.oldestSeq,
+    }).toEqual({ calls: 2, oldest: 2 });
+
+    expect(await f.session.loadOlder()).toBe(false);
+    expect(f.controller.snapshot().notice).toEqual({
+      kind: "error",
+      message: "前の記録を読み込めませんでした。もう一度読み込んでください",
+    });
+    expect(await f.session.loadOlder()).toBe(true);
+    expect({
+      calls: calls.length,
+      oldest: f.session.store.oldestSeq,
+      hasOlder: f.session.store.hasOlder,
+      first: f.shown()[0],
+    }).toEqual({ calls: 4, oldest: 1, hasOlder: false, first: "発言1" });
+  });
+
+  it("古い記録へ移るときは、その記録を含むページまで読み込んでから移る", async () => {
+    const f = fixture();
+    pagedApi(f, range(1, 5), 2);
+    f.data.conversation.lastReadSeq = 5;
+    await f.session.load();
+    expect(f.session.store.oldestSeq).toBe(4);
+
+    await f.session.openRecord(1);
+
+    expect({
+      oldest: f.session.store.oldestSeq,
+      hasOlder: f.session.store.hasOlder,
+      first: f.session.bodyLines()[0]?.seq,
+    }).toEqual({ oldest: 1, hasOlder: false, first: 1 });
+  });
+
+  it("古い記録を読み込んで並列ツールのまとまりが変わっても、カーソルと表示の先頭は同じ記録に残る", async () => {
+    const f = fixture();
+    const all: Event[] = [
+      {
+        seq: 1,
+        createdAt: 1,
+        type: "user_message",
+        payload: { text: "調べて", images: [], origin: "developer" },
+      },
+      event(2),
+      toolUse(3, "a", "Read", { file_path: "/project/a.ts" }),
+      toolUse(4, "b", "Read", { file_path: "/project/b.ts" }),
+      toolResult(5, "a", "結果A"),
+      toolResult(6, "b", "結果B"),
+      event(7),
+    ];
+    pagedApi(f, all, 4);
+    f.data.conversation.lastReadSeq = 7;
+    await f.session.load();
+    expect(f.session.store.oldestSeq).toBe(4);
+    const group = f.lines().findIndex((line) => line.seqs?.includes(4));
+    const top = f.lines().findIndex((line) => line.seq === 7 && line.seqLine === 0);
+    f.place(group, 1, top);
+
+    expect(await f.session.loadOlder()).toBe(true);
+
+    const position = f.handle.position!();
+    const cursor = f.lines()[position.line];
+    const topLine = f.lines()[position.topLine];
+    expect({
+      cursor: { seq: cursor?.seq, seqs: cursor?.seqs, column: position.column },
+      top: { seq: topLine?.seq, seqLine: topLine?.seqLine, text: topLine?.text },
+    }).toEqual({
+      cursor: { seq: 3, seqs: [3, 4, 5, 6], column: 1 },
+      top: { seq: 7, seqLine: 0, text: "発言7" },
+    });
+  });
+
+  it("古い記録を読み込んで関連リンクが古い記録へ移っても、カーソルと表示の先頭は同じ記録に残る", async () => {
+    const f = fixture();
+    const turnEnd: Event = {
+      seq: 3,
+      createdAt: 3,
+      type: "turn_end",
+      payload: {
+        subtype: "success",
+        usage: {
+          input_tokens: 0,
+          output_tokens: 0,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 0,
+        },
+        duration_ms: 0,
+        permission_denials: 0,
+      },
+    };
+    const all: Event[] = [
+      {
+        seq: 1,
+        createdAt: 1,
+        type: "user_message",
+        payload: { text: "古い依頼", images: [], origin: "developer" },
+      },
+      event(2),
+      turnEnd,
+      event(4),
+      event(5),
+    ];
+    pagedApi(f, all, 2);
+    f.data.conversation.lastReadSeq = 5;
+    f.data.relatedConversations = [{ id: "created1", title: "作った会話", anchorSeq: 2 }];
+    await f.session.load();
+    expect(f.session.store.oldestSeq).toBe(4);
+    expect(f.lines().some((line) => line.id === "related:created1")).toBe(true);
+    const cursorIndex = f.lines().findIndex((line) => line.seq === 5 && line.seqLine === 0);
+    const topIndex = f.lines().findIndex((line) => line.seq === 4 && line.seqLine === 0);
+    f.place(cursorIndex, 2, topIndex);
+
+    expect(await f.session.loadOlder()).toBe(true);
+
+    const position = f.handle.position!();
+    const cursor = f.lines()[position.line];
+    const topLine = f.lines()[position.topLine];
+    expect({
+      cursor: {
+        seq: cursor?.seq,
+        seqLine: cursor?.seqLine,
+        text: cursor?.text,
+        column: position.column,
+      },
+      top: { seq: topLine?.seq, seqLine: topLine?.seqLine, text: topLine?.text },
+      related: f.lines().findIndex((line) => line.id === "related:created1"),
+    }).toEqual({
+      cursor: { seq: 5, seqLine: 0, text: "発言5", column: 2 },
+      top: { seq: 4, seqLine: 0, text: "発言4" },
+      related: 1,
+    });
+  });
+
+  it("末尾が本文に出ない記録だけの長い会話は空と扱わず、古い記録を読み込んで本文が出ても案内を出さない", async () => {
+    const f = fixture();
+    const turnEnd = (seq: number): Event => ({
+      seq,
+      createdAt: seq,
+      type: "turn_end",
+      payload: {
+        subtype: "success",
+        usage: {
+          input_tokens: 0,
+          output_tokens: 0,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 0,
+        },
+        duration_ms: 0,
+        permission_denials: 0,
+      },
+    });
+    pagedApi(f, [event(1), turnEnd(2), turnEnd(3), turnEnd(4), turnEnd(5)], 2);
+    f.data.conversation.lastReadSeq = 5;
+    await f.session.load();
+    expect({
+      oldest: f.session.store.oldestSeq,
+      hasOlder: f.session.store.hasOlder,
+      shown: f.shown(),
+    }).toEqual({ oldest: 4, hasOlder: true, shown: [] });
+
+    expect(await f.session.loadOlder()).toBe(true);
+    expect({ shown: f.shown(), hasOlder: f.session.store.hasOlder }).toEqual({
+      shown: [],
+      hasOlder: true,
+    });
+
+    expect(await f.session.loadOlder()).toBe(true);
+    expect({
+      shown: f.shown(),
+      hasOlder: f.session.store.hasOlder,
+      hint: f.shown().some((text) => text.includes("指示を書いて送ると")),
+    }).toEqual({ shown: ["発言1"], hasOlder: false, hint: false });
+  });
+
+  it("2000 件を超える定期タスク発の会話では、最初の記録が読み込まれていなくても取得の注意の行を出す", async () => {
+    const f = fixture();
+    const turnEnd = (seq: number): Event => ({
+      seq,
+      createdAt: seq,
+      type: "turn_end",
+      payload: {
+        subtype: "success",
+        usage: {
+          input_tokens: 0,
+          output_tokens: 0,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 0,
+        },
+        duration_ms: 0,
+        permission_denials: 0,
+      },
+    });
+    const notice = "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました";
+    const all: Event[] = [
+      {
+        seq: 1,
+        createdAt: 1,
+        type: "user_message",
+        payload: { text: "定期タスクの指示", images: [], origin: "schedule" },
+      },
+      ...Array.from({ length: 2099 }, (_, index) => turnEnd(index + 2)),
+    ];
+    pagedApi(f, all, 2000);
+    f.data.conversation.lastReadSeq = 2100;
+    f.data.conversation.firstEventOrigin = "schedule";
+    f.data.worktreePreparation = {
+      state: "ready",
+      phase: null,
+      startedAt: 0,
+      finishedAt: 1,
+      error: null,
+      notice,
+    };
+
+    await f.session.load();
+
+    expect({
+      hasOlder: f.session.store.hasOlder,
+      shown: f.shown(),
+    }).toEqual({ hasOlder: true, shown: [notice] });
   });
 });

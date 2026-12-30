@@ -199,6 +199,22 @@ export function setTailLines(
   };
 }
 
+export function prependLines(content: BufferContent, lines: LineInfo[]): BufferOp {
+  if (lines.length === 0)
+    return {
+      content,
+      specs: [],
+      rebuild: { from: 0, to: 0 },
+    };
+  const next: BufferContent = { ...content, committed: [...lines, ...content.committed] };
+  const total = next.committed.length + tailLineCount(next);
+  return {
+    content: next,
+    specs: usedSpecs([lineRangeChange(content, 0, 0, lines)]),
+    rebuild: { from: 0, to: Math.min(total, lines.length + 1) },
+  };
+}
+
 export function replaceLines(
   content: BufferContent,
   from: number,

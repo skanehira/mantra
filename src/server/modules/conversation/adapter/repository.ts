@@ -90,20 +90,33 @@ export function createConversationRepository(sqlite: Database.Database): Convers
       return null;
     }
   };
-  const events: ConversationRepository["events"] = (id, after = 0, limit = 2001) =>
-    (
-      sqlite
-        .prepare(
-          "SELECT seq,type,payload,sdk_uuid AS sdkUuid,created_at AS createdAt FROM conversation_events WHERE conversation_id=? AND seq>? ORDER BY seq LIMIT ?",
-        )
-        .all(id, after, limit) as {
-        seq: number;
-        type: string;
-        payload: string;
-        sdkUuid: string | null;
-        createdAt: number;
-      }[]
-    ).map((row) => ({
+  const events: ConversationRepository["events"] = (id, query = {}) => {
+    const limit = query.limit ?? 2001;
+    const select =
+      "SELECT seq,type,payload,sdk_uuid AS sdkUuid,created_at AS createdAt FROM conversation_events WHERE conversation_id=?";
+    const rows =
+      query.before !== undefined
+        ? (
+            sqlite
+              .prepare(`${select} AND seq<? ORDER BY seq DESC LIMIT ?`)
+              .all(id, query.before, limit) as {
+              seq: number;
+              type: string;
+              payload: string;
+              sdkUuid: string | null;
+              createdAt: number;
+            }[]
+          ).reverse()
+        : (sqlite
+            .prepare(`${select} AND seq>? ORDER BY seq LIMIT ?`)
+            .all(id, query.after ?? 0, limit) as {
+            seq: number;
+            type: string;
+            payload: string;
+            sdkUuid: string | null;
+            createdAt: number;
+          }[]);
+    return rows.map((row) => ({
       ...eventSchema.parse({
         type: row.type,
         payload: JSON.parse(row.payload),
@@ -113,6 +126,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
       seq: row.seq,
       createdAt: row.createdAt,
     }));
+  };
   return {
     ...createMessageRetractionReads(sqlite),
     transaction: (operation) => sqlite.transaction(operation).immediate(),
@@ -189,7 +203,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
         )
         .get(id) as { seq: number | null };
       if (row.seq === null || wasQuestionSuperseded(sqlite, id, row.seq)) return null;
-      const event = events(id, row.seq - 1, 1)[0];
+      const event = events(id, { after: row.seq - 1, limit: 1 })[0];
       return event?.type === "question" ? event : null;
     },
     hasQuestionBefore: (id, beforeSeq) => hasQuestionBefore(sqlite, id, beforeSeq),

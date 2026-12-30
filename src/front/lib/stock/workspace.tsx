@@ -68,6 +68,7 @@ export function createStockWorkspace({
   syncAgent,
   refreshAgent,
   prepareThread: prepareThreadSession,
+  ensureLoaded,
   launchSeq,
   observeOverflow = observeOverflowOnScreen,
   sidePath,
@@ -95,6 +96,7 @@ export function createStockWorkspace({
     end?: number,
   ): void | Promise<void>;
   prepareThread?(this: void, session: ConversationSession, parentId: string): void;
+  ensureLoaded?(this: void, conversationId: string): Promise<void>;
   launchSeq?(this: void, conversationId: string, seq: number): number | null;
   observeOverflow?: ObserveOverflow;
   sidePath?: () => string | undefined;
@@ -578,9 +580,18 @@ export function createStockWorkspace({
     return source !== undefined && firstMarks(stock.marks(source, lines)).length > 0;
   }
 
-  function navigateMark(ctx: ActionContext, direction: number) {
+  async function navigateMark(ctx: ActionContext, direction: number) {
     const value = current();
     if (!value) return;
+    if (ctx.view === "conversation" && ensureLoaded) {
+      try {
+        await ensureLoaded(value.scope.id);
+      } catch {
+        return;
+      }
+      controller.flushWindow(ctx.window);
+    }
+    const line = controller.windowPosition(ctx.window)?.line ?? ctx.line;
     const first = firstMarks(marks(ctx, value.stock));
     if (!first.length)
       return controller.notify(
@@ -590,10 +601,10 @@ export function createStockWorkspace({
       );
     const next =
       direction > 0
-        ? first.find(([line]) => line > ctx.line)
-        : first.findLast(([line]) => line < ctx.line);
+        ? first.find(([index]) => index > line)
+        : first.findLast(([index]) => index < line);
     if (next) {
-      controller.pushJump(ctx.window, ctx.line);
+      controller.pushJump(ctx.window, line);
       controller.place(ctx.window, next[0], 0);
     } else controller.notify("これより先に印はありません");
   }

@@ -332,3 +332,64 @@ it("一覧の取得・切り替えの窓・終了したチャットを含めな�
   repository.loadDoneWork(["ended"])._unsafeUnwrap();
   expect(doneWorkReads()).toBe(1);
 });
+
+it("会話 1 件と子のスレッドの区分を、一覧の行と同じ判定で返す", () => {
+  addConversation({ id: "working", kind: "chat", runState: "working" });
+  addConversation({ id: "idle", kind: "chat", runState: "idle" });
+  addConversation({ id: "ended", kind: "chat", stage: "done", stageManual: true });
+  addConversation({ id: "parent", kind: "chat", runState: "idle" });
+  addConversation({
+    id: "child",
+    kind: "thread",
+    parentConversationId: "parent",
+    runState: "waiting_answer",
+  });
+  const repository = createInboxRepository(() => opened.db);
+  expect({
+    working: repository.loadPlacement!("working")._unsafeUnwrap(),
+    idle: repository.loadPlacement!("idle")._unsafeUnwrap(),
+    ended: repository.loadPlacement!("ended")._unsafeUnwrap(),
+    parent: repository.loadPlacement!("parent")._unsafeUnwrap(),
+    missing: repository.loadPlacement!("missing")._unsafeUnwrap(),
+  }).toEqual({
+    working: { projectId: "p", placement: { section: "working", reason: "working" } },
+    idle: { projectId: "p", placement: { section: "instruction", reason: "turn_ended" } },
+    ended: { projectId: "p", placement: null },
+    parent: { projectId: "p", placement: { section: "decision", reason: "thread" } },
+    missing: null,
+  });
+});
+
+it("区分の判定では、一覧のイベントや作業の準備の表を読まない", () => {
+  addConversation({ id: "working", kind: "chat", runState: "working" });
+  addEvent("working", 1, "assistant_text", { text: "作業中", parent_tool_use_id: null });
+  const prepared: string[] = [];
+  const counting = new Proxy(opened.sqlite, {
+    get(target, property) {
+      if (property === "prepare") {
+        return (sqlText: string) => {
+          prepared.push(sqlText);
+          return target.prepare(sqlText);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const repository = createInboxRepository(() => drizzle(counting, { schema }));
+
+  expect({
+    working: repository.loadPlacement!("working")._unsafeUnwrap(),
+    missing: repository.loadPlacement!("missing")._unsafeUnwrap(),
+  }).toEqual({
+    working: { projectId: "p", placement: { section: "working", reason: "working" } },
+    missing: null,
+  });
+  expect(
+    prepared.filter((sqlText) =>
+      /content_z|conversation_events[\s\S]{0,40}rowid|worktree_preparations|scheduled_tasks/i.test(
+        sqlText,
+      ),
+    ),
+  ).toEqual([]);
+});

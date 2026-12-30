@@ -74,7 +74,7 @@ export interface ConversationRepository extends MessageRetractionReads {
   ): QueueItem | null;
   removeQueue(id: string, itemId: string): QueueItem | null;
   returnStock(id: string): void;
-  events(id: string, after?: number, limit?: number): StoredEvent[];
+  events(id: string, query?: { after?: number; before?: number; limit?: number }): StoredEvent[];
   toolResultContent(id: string, seq: number): string | null;
   latestPermissionRequest(
     id: string,

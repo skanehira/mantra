@@ -22,7 +22,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 async function openApp(url: string) {
-  const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
+  const fixture = conversationFixture(snapshot({ lastSeq: 1 }), [userMessage(1, "始めて")]);
   const { services } = appServices(url, { inbox: inboxFixture().store }, fixture);
   await openPhone(services);
   return fixture;

@@ -689,6 +689,10 @@ export class ItemModel {
     return true;
   }
 
+  prepend(more: LineInfo[]): void {
+    this.replace(0, 0, more);
+  }
+
   append(more: LineInfo[]): void {
     const onLast = this.lines.length === 0 || this.cursor >= this.lines.length - 1;
     const follow = this.env.followTail && onLast && this.anchor === null && !this.pending;

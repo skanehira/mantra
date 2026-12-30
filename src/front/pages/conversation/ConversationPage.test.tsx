@@ -27,6 +27,7 @@ import { ConversationSession, type ConversationEnvironment } from "../../lib/con
 import { ConversationApiError, createConversationApi } from "../../lib/conversation/api";
 import { createResumeApi } from "../../lib/conversation/resume-api";
 import { createRecapApi } from "../../lib/recap/api";
+import { RecapSession } from "../../lib/recap/session";
 import type {
   ConversationApi,
   Draft,
@@ -207,6 +208,7 @@ async function mount(
     return () => clearTimeout(timer);
   },
   now: () => number = () => 1000,
+  options: { recap?: boolean } = {},
 ) {
   const controller = new BufferController({ url: "/conversations/c1" });
   const session = new ConversationSession("c1", api, controller, {
@@ -215,6 +217,23 @@ async function mount(
     now,
     schedule,
   });
+  if (options.recap) {
+    const storage = new Map<string, string>();
+    session.recap = new RecapSession(
+      session,
+      { read: async () => {} },
+      {
+        getItem: (key) => storage.get(key) ?? null,
+        setItem: (key, value) => {
+          storage.set(key, value);
+        },
+        removeItem: (key) => {
+          storage.delete(key);
+        },
+      },
+      schedule,
+    );
+  }
   await session.load();
   events.forEach((event) => session.receiveEvent(event));
   const mounted = render(
@@ -279,8 +298,10 @@ it.each([
     });
     const api = fakeApi({
       get,
-      events: async (_id, after) => ({
-        events: events.filter((event) => event.seq > after),
+      events: async (_id, range) => ({
+        events: events.filter((event) =>
+          "before" in range ? event.seq < range.before : event.seq > range.after,
+        ),
         lastSeq: events.length,
         hasMore: false,
       }),
@@ -555,8 +576,10 @@ it.each(["idle", "working"] as const)(
     });
     const api = fakeApi({
       get,
-      events: async (_id, after) => ({
-        events: records.filter((record) => record.seq > after),
+      events: async (_id, range) => ({
+        events: records.filter((record) =>
+          "before" in range ? record.seq < range.before : record.seq > range.after,
+        ),
         lastSeq: records.length,
         hasMore: false,
       }),
@@ -660,8 +683,10 @@ it.each([
     const workspace = createConversationWorkspace(
       fakeApi({
         get,
-        events: async (_id, after) => ({
-          events: navigationRecords.filter((record) => record.seq > after),
+        events: async (_id, range) => ({
+          events: navigationRecords.filter((record) =>
+            "before" in range ? record.seq < range.before : record.seq > range.after,
+          ),
           lastSeq: navigationRecords.length,
           hasMore: false,
         }),
@@ -2312,6 +2337,7 @@ describe("会話の画面", () => {
       await flush();
       const view = main();
       key(view, "/");
+      await flush();
       const input = view.dom.querySelector(".cm-vim-panel input")!;
       fireEvent.input(input, { target: { value: "one" } });
       fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
@@ -4259,8 +4285,10 @@ describe("（US-014）ツールの結果の開閉と結果の本文への移動"
           lastSeq: records(id).length,
         },
       }),
-      events: async (id, after) => ({
-        events: records(id).filter((record) => record.seq > after),
+      events: async (id, range) => ({
+        events: records(id).filter((record) =>
+          "before" in range ? record.seq < range.before : record.seq > range.after,
+        ),
         lastSeq: records(id).length,
         hasMore: false,
       }),
@@ -6141,8 +6169,12 @@ it("閉じた未読の会話をプレビューして Esc で戻っても、表�
       id === target.id
         ? { ...structuredClone(snapshot), conversation: { ...target } }
         : structuredClone(snapshot),
-    events: async (id, after) => ({
-      events: id === target.id && after < record.seq ? [record] : [],
+    events: async (id, range) => ({
+      events:
+        id === target.id &&
+        ("before" in range ? record.seq < range.before : record.seq > range.after)
+          ? [record]
+          : [],
       lastSeq: id === target.id ? record.seq : 0,
       hasMore: false,
     }),
@@ -6933,8 +6965,10 @@ describe("作業中の表示の置き場所", () => {
     data.queue = queue;
     const api = fakeApi({
       get: async () => structuredClone(data),
-      events: async (_id, after) => ({
-        events: events.filter((event) => event.seq > after),
+      events: async (_id, range) => ({
+        events: events.filter((event) =>
+          "before" in range ? event.seq < range.before : event.seq > range.after,
+        ),
         lastSeq: data.conversation.lastSeq,
         hasMore: false,
       }),
@@ -7043,8 +7077,10 @@ describe("末尾の追従と画面の高さの変化", () => {
     data.conversation.lastSeq = events.at(-1)?.seq ?? 0;
     const api = fakeApi({
       get: async () => structuredClone(data),
-      events: async (_id, after) => ({
-        events: events.filter((event) => event.seq > after),
+      events: async (_id, range) => ({
+        events: events.filter((event) =>
+          "before" in range ? event.seq < range.before : event.seq > range.after,
+        ),
         lastSeq: data.conversation.lastSeq,
         hasMore: false,
       }),
@@ -7983,4 +8019,250 @@ it("（US-103）会話の画面に schedule_new=1 が付いているときは、
   });
   await waitFor(() => expect(loadTask).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(openTask).toHaveBeenCalledWith("t2"));
+});
+
+describe("古い記録の読み込み", () => {
+  const assistant = (seq: number, text = `発言${seq}`): Event => ({
+    seq,
+    createdAt: seq,
+    type: "assistant_text",
+    payload: { text, parent_tool_use_id: null },
+  });
+  const all = Array.from({ length: 6 }, (_, index) => assistant(index + 1));
+  function pagedApi(
+    pageSize: number,
+    options: { fail?: () => boolean; calls?: string[]; lastReadSeq?: number } = {},
+  ) {
+    const calls = options.calls ?? [];
+    return fakeApi({
+      get: async () => ({
+        ...structuredClone(snapshot),
+        conversation: {
+          ...snapshot.conversation,
+          lastSeq: 6,
+          lastReadSeq: options.lastReadSeq ?? 6,
+        },
+      }),
+      events: async (_id, range) => {
+        calls.push("before" in range ? `before:${range.before}` : `after:${range.after}`);
+        if (options.fail?.())
+          throw new ConversationApiError(500, "internal", "取得できませんでした");
+        if ("before" in range) {
+          const older = all.filter((entry) => entry.seq < range.before);
+          const page = older.slice(-pageSize);
+          return { events: page, lastSeq: 6, hasMore: older.length > page.length };
+        }
+        return { events: [], lastSeq: 6, hasMore: false };
+      },
+    });
+  }
+  const lineHeight = 24;
+  function mockLineBlocks() {
+    const at = vi.spyOn(EditorView.prototype, "lineBlockAt").mockImplementation(function (
+      this: EditorView,
+      pos: number | { from: number; to: number },
+    ) {
+      const position = typeof pos === "number" ? pos : pos.from;
+      const index = this.state.doc.lineAt(position).number - 1;
+      const line = this.state.doc.line(index + 1);
+      return {
+        from: line.from,
+        to: line.to,
+        top: index * lineHeight,
+        bottom: (index + 1) * lineHeight,
+        height: lineHeight,
+      } as never;
+    });
+    const height = vi.spyOn(EditorView.prototype, "lineBlockAtHeight").mockImplementation(function (
+      this: EditorView,
+      value: number,
+    ) {
+      const index = Math.max(0, Math.min(this.state.doc.lines - 1, Math.floor(value / lineHeight)));
+      return this.lineBlockAt(this.state.doc.line(index + 1).from);
+    });
+    return [at, height];
+  }
+  const scrollTo = (value: number, user = true) => {
+    const view = main();
+    view.scrollDOM.scrollTop = value;
+    if (user) fireEvent.wheel(view.scrollDOM, { deltaY: -1 });
+    act(() => {
+      view.scrollDOM.dispatchEvent(new Event("scroll"));
+    });
+  };
+
+  it("先頭までスクロールすると 1 ページ前を読み込んで先頭に足し、失敗したら知らせて自動では再試行せず、もう一度先頭までスクロールすると読み込む", async () => {
+    const spies = mockLineBlocks();
+    let fail = false;
+    const calls: string[] = [];
+    const mounted = await mount(pagedApi(2, { fail: () => fail, calls }));
+    try {
+      scrollTo(lineHeight);
+      expect(calls).toEqual(["before:7"]);
+      scrollTo(0);
+      await flush();
+      expect({
+        doc: main().state.doc.toString(),
+        cursor: main().state.doc.lineAt(main().state.selection.main.head).text,
+        scrollTop: main().scrollDOM.scrollTop,
+        calls,
+      }).toEqual({
+        doc: "発言3\n発言4\n発言5\n発言6",
+        cursor: "発言5",
+        scrollTop: lineHeight * 2,
+        calls: ["before:7", "before:5"],
+      });
+
+      fail = true;
+      scrollTo(0);
+      await flush();
+      expect({
+        notice: mounted.controller.snapshot().notice,
+        calls,
+      }).toEqual({
+        notice: {
+          kind: "error",
+          message: "前の記録を読み込めませんでした。もう一度読み込んでください",
+        },
+        calls: ["before:7", "before:5", "before:3"],
+      });
+      await flush();
+      expect(calls).toEqual(["before:7", "before:5", "before:3"]);
+
+      fail = false;
+      scrollTo(lineHeight);
+      scrollTo(0);
+      await flush();
+      expect({
+        doc: main().state.doc.toString(),
+        calls,
+      }).toEqual({
+        doc: "発言1\n発言2\n発言3\n発言4\n発言5\n発言6",
+        calls: ["before:7", "before:5", "before:3", "before:3"],
+      });
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+      await act(async () => mounted.unmount());
+    }
+  });
+
+  it("会話内の検索は、未読み込みの古い記録があるときは全部読み込んでから探し、全部読み込んだときと同じ結果になる", async () => {
+    const search = async () => {
+      const view = main();
+      key(view, "/");
+      await waitFor(() => expect(view.dom.querySelector(".cm-vim-panel input")).not.toBeNull());
+      const input = view.dom.querySelector<HTMLInputElement>(".cm-vim-panel input")!;
+      fireEvent.input(input, { target: { value: "発言1" } });
+      fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+      await flush();
+      return view.state.doc.lineAt(view.state.selection.main.head).text;
+    };
+    const calls: string[] = [];
+    const paged = await mount(pagedApi(2, { calls }));
+    let pagedResult: { cursor: string; doc: string[]; hasOlder: boolean };
+    try {
+      const cursor = await search();
+      pagedResult = {
+        cursor,
+        doc: paged.controller.windowLines("main").map((line) => line.text),
+        hasOlder: paged.session.store.hasOlder,
+      };
+    } finally {
+      await act(async () => paged.unmount());
+    }
+    const full = await mount(pagedApi(10));
+    let fullResult: { cursor: string; doc: string[] };
+    try {
+      const cursor = await search();
+      fullResult = {
+        cursor,
+        doc: full.controller.windowLines("main").map((line) => line.text),
+      };
+    } finally {
+      await act(async () => full.unmount());
+    }
+    expect({ ...pagedResult, calls }).toEqual({
+      ...fullResult,
+      hasOlder: false,
+      calls: ["before:7", "before:5", "before:3"],
+    });
+  });
+
+  it("会話内の検索のための古い記録の読み込みに失敗したときは探さず、理由を出す", async () => {
+    const calls: string[] = [];
+    let fail = false;
+    const mounted = await mount(pagedApi(2, { fail: () => fail, calls }));
+    try {
+      fail = true;
+      key(main(), "/");
+      await flush();
+      expect({
+        panel: main().dom.querySelector(".cm-vim-panel input") !== null,
+        notice: mounted.controller.snapshot().notice,
+        calls,
+      }).toEqual({
+        panel: false,
+        notice: { kind: "error", message: "取得できませんでした" },
+        calls: ["before:7", "before:5"],
+      });
+    } finally {
+      await act(async () => mounted.unmount());
+    }
+  });
+
+  it("未読がある会話を開いた直後は、表示の先頭が 0 のスクロールイベントでも古い記録を読まず、上へスクロールすると読む", async () => {
+    const spies = mockLineBlocks();
+    const calls: string[] = [];
+    const mounted = await mount(pagedApi(4, { calls, lastReadSeq: 4 }), [], undefined, undefined, {
+      recap: true,
+    });
+    try {
+      expect({
+        calls,
+        hasOlder: mounted.session.store.hasOlder,
+        cursor: mounted.controller.currentLine()?.text,
+        scrollTop: main().scrollDOM.scrollTop,
+      }).toEqual({
+        calls: ["before:7"],
+        hasOlder: true,
+        cursor: "発言5",
+        scrollTop: 0,
+      });
+      scrollTo(0, false);
+      await flush();
+      expect(calls).toEqual(["before:7"]);
+      scrollTo(lineHeight);
+      scrollTo(0);
+      await flush();
+      expect(calls).toEqual(["before:7", "before:3"]);
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+      await act(async () => mounted.unmount());
+    }
+  });
+
+  it("古い位置へ移るときは、その記録を含むページまで読み込んでから移る", async () => {
+    const calls: string[] = [];
+    const mounted = await mount(pagedApi(2, { calls }));
+    try {
+      let result: boolean | Promise<boolean> = false;
+      await act(async () => {
+        result = mounted.controller.placeRecord("main", 1, 0, 0);
+        expect(result).toBeInstanceOf(Promise);
+        expect(await result).toBe(true);
+      });
+      await flush();
+      expect({
+        cursor: mounted.controller.currentLine()?.text,
+        hasOlder: mounted.session.store.hasOlder,
+        calls,
+      }).toEqual({
+        cursor: "発言1",
+        hasOlder: false,
+        calls: ["before:7", "before:5", "before:3"],
+      });
+    } finally {
+      await act(async () => mounted.unmount());
+    }
+  });
 });

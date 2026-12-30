@@ -107,8 +107,18 @@ describe("会話の既読の API", () => {
           .get(),
       ).toEqual(expected);
     }
-    expect(notices).toEqual(["c", "c", "c", "c"]);
+    expect(notices).toEqual(["c", "c"]);
     expect(threadNotices).toEqual([]);
+  });
+  it("位置だけの保存では既読が進まず、知らせを出さない", async () => {
+    expect((await request("c/read", "POST", { position: 10 })).status).toBe(204);
+    expect((await request("c/read", "POST", { readSeq: 0, position: 11 })).status).toBe(204);
+    expect(notices).toEqual([]);
+    expect(
+      database.sqlite
+        .prepare("SELECT last_read_seq,last_position FROM conversations WHERE id='c'")
+        .get(),
+    ).toEqual({ last_read_seq: 0, last_position: 11 });
   });
   it("（US-021）スレッドの既読の位置が進むと、元の会話の購読に threads の変化が届き、一覧の未読が消える。進まなければ届かない", async () => {
     database.sqlite
@@ -135,11 +145,12 @@ describe("会話の既読の API", () => {
     };
     hub.add(client);
     hub.receive(client, { op: "subscribe", topic: "conversation:c" });
+    hub.receive(client, { op: "subscribe", topic: "inbox" });
     sent.length = 0;
     deps = createRecapDependencies(
       () => database.db,
       () => {},
-      (id) => hub.conversationParts(id, ["threads"]),
+      (id) => hub.threadRead(id),
     );
     const unread = () =>
       createStockRepository(() => database.db)
@@ -153,6 +164,12 @@ describe("会話の既読の API", () => {
 
     expect(sent).toEqual([
       { topic: "conversation:c", seq: 20, type: "changed", payload: { parts: ["threads"] } },
+      {
+        topic: "inbox",
+        seq: expect.any(Number),
+        type: "changed",
+        payload: { conversation_ids: ["c"], project_ids: ["p"] },
+      },
     ]);
     expect(unread()).toEqual([false]);
   });

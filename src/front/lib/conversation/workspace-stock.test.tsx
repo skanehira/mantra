@@ -1,12 +1,13 @@
 import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import type { StockItem } from "../../../shared/stock";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { SWRConfig } from "swr";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { App } from "../../App";
 import { BufferController } from "../../buffer/controller";
 import { createNavigation } from "../../shell/navigation";
+import { createBrowserController } from "../browser";
 import type { RealtimeSocket } from "../realtime";
 import { parseRoute } from "../routes";
 import type { StockApi } from "../stock/api";
@@ -396,4 +397,216 @@ it("ストック送信で 409 を受けたら配信を待たずにストック�
   expect(screen.getByText("送る (送り先: 決済 / Claude Code (Ollama Cloud))")).toBeVisible();
   expect(workspace.statusLine.snapshot()?.conversation).toEqual(data.conversation);
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("?thread= の URL でスレッドを右に開くと、スレッドの記録の問い合わせは 1 回だけになる", async () => {
+  const threadSnapshot: Snapshot = {
+    ...structuredClone(snapshot),
+    conversation: {
+      ...snapshot.conversation,
+      id: "t",
+      title: "質問",
+      kind: "thread",
+      parentConversationId: "c",
+      lastSeq: 1,
+    },
+  };
+  const event = (text: string) => ({
+    seq: 1,
+    createdAt: 1,
+    type: "assistant_text",
+    payload: { text, parent_tool_use_id: null },
+  });
+  const threadEvents: string[] = [];
+  let mainRequested = false;
+  let releaseMain = () => {};
+  const mainReady = new Promise<void>((resolve) => {
+    releaseMain = resolve;
+  });
+  const api = createConversationApi(async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url === "/api/conversations/t/events?before=2&limit=2000") {
+      threadEvents.push(url);
+      return Response.json({ events: [event("スレッドの回答")], lastSeq: 1, hasMore: false });
+    }
+    if (url.includes("/api/conversations/t/events")) {
+      threadEvents.push(url);
+      return Response.json({ events: [event("スレッドの回答")], lastSeq: 1, hasMore: false });
+    }
+    if (url.includes("/api/conversations/c/events")) {
+      return Response.json({ events: [event("本体の回答")], lastSeq: 1, hasMore: false });
+    }
+    if (url.endsWith("/api/conversations/t")) return Response.json(threadSnapshot);
+    if (url.endsWith("/api/conversations/c/stock")) return Response.json({ items: [] });
+    if (url.endsWith("/api/conversations/c/threads")) return Response.json({ threads: [] });
+    if (url.endsWith("/api/conversations/c")) {
+      mainRequested = true;
+      await mainReady;
+      return Response.json(snapshot);
+    }
+    throw new Error("Unexpected " + url);
+  });
+  window.history.replaceState({}, "", "/conversations/c?thread=t");
+  const navigation = createNavigation(parseRoute("/conversations/c?thread=t"), () => {});
+  const browser = createBrowserController(window, navigation.open);
+  const controller = browser.controller;
+  const realtime = socket();
+  const workspace = createConversationWorkspace(
+    api,
+    controller,
+    { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+    () => realtime,
+    { stock: stockApi },
+  );
+  stops.push(workspace.start());
+  realtime.onopen?.();
+  render(
+    <SWRConfig value={{ provider: () => new Map(), revalidateOnFocus: false }}>
+      <App
+        controller={controller}
+        navigation={navigation}
+        loadScreen={workspace.loadScreen}
+        renderRight={workspace.renderRight}
+        connection={workspace.connection}
+      />
+    </SWRConfig>,
+  );
+  try {
+    await waitFor(() => expect(mainRequested).toBe(true));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(threadEvents).toEqual([]);
+    releaseMain();
+    await waitFor(() =>
+      expect(controller.windowLines("right").map((line) => line.text)).toContain("スレッドの回答"),
+    );
+    expect(threadEvents).toEqual(["/api/conversations/t/events?before=2&limit=2000"]);
+  } finally {
+    cleanup();
+    browser.dispose();
+  }
+});
+
+it("右のスレッドを開いた直後は、表示の先頭が 0 のスクロールで古い記録を読まず、上へスクロールすると読む", async () => {
+  const lineHeight = 24;
+  const at = vi.spyOn(EditorView.prototype, "lineBlockAt").mockImplementation(function (
+    this: EditorView,
+    pos: number | { from: number; to: number },
+  ) {
+    const position = typeof pos === "number" ? pos : pos.from;
+    const index = this.state.doc.lineAt(position).number - 1;
+    const line = this.state.doc.line(index + 1);
+    return {
+      from: line.from,
+      to: line.to,
+      top: index * lineHeight,
+      bottom: (index + 1) * lineHeight,
+      height: lineHeight,
+    } as never;
+  });
+  const height = vi.spyOn(EditorView.prototype, "lineBlockAtHeight").mockImplementation(function (
+    this: EditorView,
+    value: number,
+  ) {
+    const index = Math.max(0, Math.min(this.state.doc.lines - 1, Math.floor(value / lineHeight)));
+    return this.lineBlockAt(this.state.doc.line(index + 1).from);
+  });
+  const threadSnapshot: Snapshot = {
+    ...structuredClone(snapshot),
+    conversation: {
+      ...snapshot.conversation,
+      id: "t",
+      title: "質問",
+      kind: "thread",
+      parentConversationId: "c",
+      lastSeq: 6,
+      lastReadSeq: 6,
+    },
+  };
+  const allEvents = Array.from({ length: 6 }, (_, index) => ({
+    seq: index + 1,
+    createdAt: index + 1,
+    type: "assistant_text",
+    payload: { text: `発言${index + 1}`, parent_tool_use_id: null },
+  }));
+  const threadEvents: string[] = [];
+  const api = createConversationApi(async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("/api/conversations/t/events")) {
+      threadEvents.push(url);
+      const match = /[?&]before=(\d+)/.exec(url);
+      const before = match ? Number(match[1]) : 7;
+      const older = allEvents.filter((entry) => entry.seq < before);
+      const page = older.slice(-2);
+      return Response.json({ events: page, lastSeq: 6, hasMore: older.length > page.length });
+    }
+    if (url.includes("/api/conversations/c/events")) {
+      return Response.json({ events: [allEvents[0]], lastSeq: 1, hasMore: false });
+    }
+    if (url.endsWith("/api/conversations/t")) return Response.json(threadSnapshot);
+    if (url.endsWith("/api/conversations/c/stock")) return Response.json({ items: [] });
+    if (url.endsWith("/api/conversations/c/threads")) return Response.json({ threads: [] });
+    if (url.endsWith("/api/conversations/c")) return Response.json(snapshot);
+    throw new Error("Unexpected " + url);
+  });
+  window.history.replaceState({}, "", "/conversations/c?thread=t");
+  const navigation = createNavigation(parseRoute("/conversations/c?thread=t"), () => {});
+  const browser = createBrowserController(window, navigation.open);
+  const controller = browser.controller;
+  const realtime = socket();
+  const workspace = createConversationWorkspace(
+    api,
+    controller,
+    { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+    () => realtime,
+    { stock: stockApi },
+  );
+  stops.push(workspace.start());
+  realtime.onopen?.();
+  render(
+    <SWRConfig value={{ provider: () => new Map(), revalidateOnFocus: false }}>
+      <App
+        controller={controller}
+        navigation={navigation}
+        loadScreen={workspace.loadScreen}
+        renderRight={workspace.renderRight}
+        connection={workspace.connection}
+      />
+    </SWRConfig>,
+  );
+  try {
+    await waitFor(() =>
+      expect(controller.windowLines("right").map((line) => line.text)).toContain("発言6"),
+    );
+    const region = await screen.findByRole("region", { name: "スレッド: 質問" });
+    const view = EditorView.findFromDOM(region.querySelector<HTMLElement>(".cm-editor")!)!;
+    const scroll = (value: number, user = true) => {
+      view.scrollDOM.scrollTop = value;
+      if (user) fireEvent.wheel(view.scrollDOM, { deltaY: -1 });
+      act(() => {
+        view.scrollDOM.dispatchEvent(new Event("scroll"));
+      });
+    };
+
+    scroll(0, false);
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+    });
+    expect(threadEvents).toEqual(["/api/conversations/t/events?before=7&limit=2000"]);
+
+    scroll(lineHeight);
+    scroll(0);
+    await waitFor(() =>
+      expect(threadEvents).toEqual([
+        "/api/conversations/t/events?before=7&limit=2000",
+        "/api/conversations/t/events?before=5&limit=2000",
+      ]),
+    );
+  } finally {
+    at.mockRestore();
+    height.mockRestore();
+    cleanup();
+    browser.dispose();
+  }
 });

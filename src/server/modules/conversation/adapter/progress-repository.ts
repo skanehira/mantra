@@ -43,7 +43,12 @@ export function createProgressRepository(
       Result.fromThrowable(
         () =>
           db
-            .select()
+            .select({
+              seq: conversationEvents.seq,
+              type: conversationEvents.type,
+              payload: conversationEvents.payload,
+              createdAt: conversationEvents.createdAt,
+            })
             .from(conversationEvents)
             .where(eq(conversationEvents.conversationId, id))
             .orderBy(asc(conversationEvents.seq))

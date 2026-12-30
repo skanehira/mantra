@@ -8,7 +8,7 @@ import { ConversationSession } from "../../lib/conversation/session";
 import { createConversationApi } from "../../lib/conversation/api";
 import { RecapSession } from "./session";
 import type { RecapApi } from "./api";
-import type { Event, Snapshot } from "../../lib/conversation/types";
+import type { ConversationApi, Event, Snapshot } from "../../lib/conversation/types";
 import { ConversationPage } from "../../pages/conversation/ConversationPage";
 import type { EditorView } from "@codemirror/view";
 
@@ -120,6 +120,7 @@ async function mount(
     memory?: Map<string, string>;
     api?: Partial<RecapApi>;
     events?: Event[];
+    apiEvents?: ConversationApi["events"];
     pendingPermission?: Snapshot["pendingPermission"];
     schedule?: (fn: () => void, ms: number) => () => void;
   } = {},
@@ -142,20 +143,20 @@ async function mount(
     ...options.api,
   };
   const controller = new BufferController({ url: "/conversations/c" });
-  const session = new ConversationSession(
-    "c",
-    createConversationApi(async (url) =>
-      Response.json(
-        (typeof url === "string" ? url : url instanceof URL ? url.href : url.url).includes(
-          "/events",
-        )
-          ? { events: loadedEvents, hasMore: false, lastSeq: data.conversation.lastSeq }
-          : data,
-      ),
+  const conversationApi = createConversationApi(async (url) =>
+    Response.json(
+      (typeof url === "string" ? url : url instanceof URL ? url.href : url.url).includes("/events")
+        ? { events: loadedEvents, hasMore: false, lastSeq: data.conversation.lastSeq }
+        : data,
     ),
-    controller,
-    { clientId: "tab", id: () => "id", now: () => 1, schedule: () => () => {} },
   );
+  if (options.apiEvents) conversationApi.events = options.apiEvents;
+  const session = new ConversationSession("c", conversationApi, controller, {
+    clientId: "tab",
+    id: () => "id",
+    now: () => 1,
+    schedule: () => () => {},
+  });
   const memory = options.memory ?? new Map<string, string>();
   const recap = new RecapSession(
     session,
@@ -205,6 +206,29 @@ it.each([
     expect(selected(view)).toBe("前の回答");
   },
 );
+it("前回読んでいた位置が読み込んだ範囲より前のときは、開いたときのカーソルには使わず、Ctrl+o でその記録を含むページまで読み込んでから移る", async () => {
+  const calls: string[] = [];
+  const apiEvents: ConversationApi["events"] = async (_id, range) => {
+    calls.push("before" in range ? `before:${range.before}` : `after:${range.after}`);
+    if ("before" in range) {
+      const older = events.filter((event) => event.seq < range.before);
+      const page = older.slice(-2);
+      return { events: page, lastSeq: 5, hasMore: older.length > page.length };
+    }
+    return { events: [], lastSeq: 5, hasMore: false };
+  };
+  const { controller } = await mount({ lastReadSeq: 5, lastPosition: 2, apiEvents });
+  const view = editor("再開");
+  expect(selected(view)).toBe("保留の根拠");
+
+  await act(() => controller.jumpBack());
+  await flush();
+
+  expect({ selected: selected(view), calls }).toEqual({
+    selected: "前の回答",
+    calls: ["before:6", "before:4"],
+  });
+});
 it("（US-082）裏で動くサブエージェントの記録だけが既読の位置より後に届いても、「ここから未読」を出さず、開いた位置も変わらない", async () => {
   const subagentEvents: Event[] = [
     ...events,

@@ -1,13 +1,7 @@
 import { lastActionInTurn, toolTarget } from "../../../../shared/activity/last-action";
-import {
-  conversationStageLabels,
-  decideConversationStage,
-  objectOf,
-  resolveStage,
-} from "../../../../shared/activity/stage";
+import { conversationStageLabels, objectOf, resolveStage } from "../../../../shared/activity/stage";
 import {
   isCountedPullRequest,
-  farthestPullRequest,
   pullRequestStageLine,
 } from "../../../../shared/pull-request/pr-stage";
 import { mergeCardWaitingText } from "../../../../shared/conversation/merge-status";
@@ -15,19 +9,14 @@ import type { CardSign, InboxCard, InboxRow } from "../../../../shared/inbox/sch
 import type { InboxConversation, InboxDependencies } from "../domain/ports";
 import type { ProjectRelations } from "../domain/project-relations";
 import {
-  childThreads,
-  closedConversation,
   conversationFacts,
   lastActivity,
   threadAnswerCount,
   unreadConversation,
 } from "../domain/conversation";
 import { boardPlacement, urgentStage, type CardPlacement } from "../domain/board";
-import {
-  conversationSection,
-  refineSectionWithPullRequest,
-  threadNeedsDecision,
-} from "../domain/section";
+import { conversationSection } from "../domain/section";
+import { placementState } from "../domain/placement";
 import {
   statusText,
   threadAnswersPrefix,
@@ -48,50 +37,11 @@ export function evaluateConversation(
   deps: InboxDependencies,
 ): EvaluatedConversation {
   const { project } = relations;
-  const threads = childThreads(conversation, relations);
-  const attention = threads.find((t) => threadNeedsDecision(conversationFacts(t)));
-  const decided = decideConversationStage({
-    conversation: {
-      kind: conversation.kind,
-      stage: conversation.stage,
-      stageChangedAt: conversation.stageChangedAt,
-      stageManual: conversation.stageManual,
-    },
-    pullRequests: conversation.pullRequests,
-  });
-  const prMerge = conversation.prMerge ?? null;
-  const closed = closedConversation(conversation);
-  const basePlacement = closed
-    ? null
-    : conversationSection(
-        { ...conversationFacts(conversation), ended: false },
-        attention !== undefined,
-      );
+  const { attention, decided, prMerge, closed, placement } = placementState(
+    relations,
+    conversation,
+  );
   const waitingHuman = prMerge?.state === "waiting_human" && !conversation.stageManual && !closed;
-  const prMergeWorking =
-    prMerge !== null &&
-    (prMerge.state === "waiting_ci" || prMerge.state === "fixing" || prMerge.state === "merging") &&
-    !conversation.stageManual &&
-    !closed &&
-    basePlacement !== null &&
-    basePlacement.section === "instruction" &&
-    (basePlacement.reason === "turn_ended" || basePlacement.reason === "stopped_by_user");
-  const placement =
-    waitingHuman && basePlacement !== null && basePlacement.section !== "decision"
-      ? {
-          section: "instruction" as const,
-          reason:
-            basePlacement.section === "instruction"
-              ? basePlacement.reason
-              : ("turn_ended" as const),
-        }
-      : prMergeWorking
-        ? { section: "working" as const, reason: "pr_waiting" as const }
-        : refineSectionWithPullRequest(basePlacement, {
-            stage: decided.stage,
-            farthest: farthestStage(conversation),
-            manual: conversation.stageManual,
-          });
   const cardPlacement = boardPlacement(placement, {
     category: decided.classification,
     ended: closed,
@@ -234,11 +184,6 @@ export function refreshRow(
   deps: InboxDependencies,
 ): InboxRow | null {
   return evaluateConversation(relations, conversation, deps).row;
-}
-
-function farthestStage(c: InboxConversation) {
-  const farthestPr = farthestPullRequest(c.pullRequests);
-  return farthestPr === null || farthestPr.stage === "excluded" ? null : farthestPr.stage;
 }
 
 function stringOf(value: unknown): string {

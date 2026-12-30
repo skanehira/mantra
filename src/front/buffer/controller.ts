@@ -2716,7 +2716,7 @@ export class BufferController {
     const opened = window && this.recordOpeners.get(window.view)?.(seq, seqLine);
     if (opened instanceof Promise) {
       return opened.then((target) => {
-        if (target) this.window(side)?.flush?.();
+        this.window(side)?.flush?.();
         return target
           ? findSeqLine(this.windowLines(side), target.seq, target.seqLine)
           : findSeqLine(this.windowLines(side), seq, seqLine);
@@ -2773,6 +2773,9 @@ export class BufferController {
   }
   windowLines(side = this.state.active): readonly LineInfo[] {
     return this.window(side)?.lines() ?? [];
+  }
+  flushWindow(side = this.state.active): void {
+    this.window(side)?.flush?.();
   }
   registerWindowPrompt(view: string, prompt: () => PromptSpec | undefined): () => void {
     this.windowPrompts.set(view, prompt);

@@ -71,6 +71,7 @@ export class WsHub {
   private database: Database.Database;
   private providersKey = "";
   private notifications?: ReturnType<typeof createNotifications>;
+  private inboxRepository?: InboxDependencies["repository"];
   private snapshotPending = true;
   private notificationError?: (error: unknown) => void;
   private runStates = new Map<string, RunState>();
@@ -78,6 +79,7 @@ export class WsHub {
     this.database = database;
     if (!options?.inbox) return;
     const { inbox } = options;
+    this.inboxRepository = inbox.repository;
     this.notificationError = (error) => options.onError?.(error);
     this.notifications = createNotifications({
       notificationPush: options.notificationPush,
@@ -337,7 +339,28 @@ export class WsHub {
     const row = this.database.prepare("SELECT project_id FROM conversations WHERE id=?").get(id) as
       | Pick<ConversationRow, "project_id">
       | undefined;
-    if (row) this.inbox([id], [row.project_id]);
+    if (!row) return;
+    const loaded = this.inboxRepository?.loadPlacement?.(id);
+    if (loaded === undefined || loaded.isErr()) {
+      this.publishInbox([id], [row.project_id]);
+      return;
+    }
+    const placement = loaded.value?.placement ?? null;
+    if (placement === null || placement.section === "working") return;
+    this.publishInbox([id], [row.project_id]);
+  }
+  threadRead(parentId: string): void {
+    const row = this.database
+      .prepare("SELECT last_seq, project_id FROM conversations WHERE id=?")
+      .get(parentId) as Pick<ConversationRow, "last_seq" | "project_id"> | undefined;
+    if (!row) return;
+    this.publish({
+      topic: `conversation:${parentId}`,
+      seq: row.last_seq,
+      type: "changed",
+      payload: { parts: ["threads"] },
+    });
+    this.publishInbox([parentId], [row.project_id]);
   }
   notice(notice: RunnerNotice, membershipChanged?: boolean): void {
     if (notice.kind === "conversation") {

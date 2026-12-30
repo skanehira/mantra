@@ -13,7 +13,7 @@ export type LifecycleFeed = (
 ) => () => void;
 
 export function useLifecycleData<T>(
-  key: Key,
+  key: Key | null,
   load: () => Promise<T>,
   subscribe: LifecycleFeed,
   topic: string,

@@ -389,7 +389,7 @@ export function createLifecycleWorkspace({
       ];
       return () => unregister.forEach((remove) => remove());
     },
-    right(view: RightView) {
+    right(view: RightView, options?: { waitForStock?: boolean }) {
       if (view.view === threadView) {
         if (!view.parent) return null;
         return (
@@ -400,6 +400,7 @@ export function createLifecycleWorkspace({
             api={conversations}
             subscribe={subscribe}
             showConversation={showConversation}
+            waitForStock={options?.waitForStock === true}
           />
         );
       }

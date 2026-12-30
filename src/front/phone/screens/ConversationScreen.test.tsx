@@ -8759,3 +8759,233 @@ it("（US-081）スマホのスレッドの会話の未読の先頭には「文�
     other: screen.queryByText("文字を長押しで選ぶと質問・指示を書けます"),
   }).toEqual({ hint: "文字を長押しで選ぶと引用できます", other: null });
 });
+
+describe("スマホの会話の古い記録の読み込み", () => {
+  const turnEndEvent = (seq: number): Event => ({
+    seq,
+    createdAt: seq * 1000,
+    type: "turn_end",
+    payload: {
+      subtype: "success",
+      usage: {
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+      },
+      duration_ms: 0,
+      permission_denials: 0,
+    },
+  });
+  function paged(fixture: ReturnType<typeof conversationFixture>, all: Event[], pageSize = 2000) {
+    const lastSeq = all.at(-1)?.seq ?? 0;
+    fixture.api.events.mockImplementation(async (_id, range) => {
+      if ("before" in range) {
+        const older = all.filter((entry) => entry.seq < range.before);
+        const page = older.slice(-pageSize);
+        return { events: page, lastSeq, hasMore: older.length > page.length };
+      }
+      const newer = all.filter((entry) => entry.seq > range.after);
+      const page = newer.slice(0, pageSize);
+      return { events: page, lastSeq, hasMore: newer.length > page.length };
+    });
+  }
+
+  it("2000 件を超える会話を開くと末尾だけを読み、先頭へスクロールすると古い記録を 1 ページずつ重ねずに足し、本文に出ない記録だけでも空の会話と扱わない", async () => {
+    const all: Event[] = [
+      userMessage(1, "最初の指示"),
+      assistantText(2, "古い発言"),
+      ...Array.from({ length: 2098 }, (_, index) => turnEndEvent(index + 3)),
+    ];
+    const fixture = conversationFixture(snapshot({ lastSeq: 2100, lastReadSeq: 2100 }), all);
+    paged(fixture, all, 2000);
+    const pagedImpl = fixture.api.events.getMockImplementation()!;
+    let release = () => {};
+    const pending = new Promise<void>((done) => {
+      release = done;
+    });
+    let held = false;
+    fixture.api.events.mockImplementation(async (id, range) => {
+      if ("before" in range && range.before === 101 && !held) {
+        held = true;
+        await pending;
+      }
+      return pagedImpl(id, range);
+    });
+
+    await open(fixture);
+    expect({
+      placeholder: replyBox().placeholder,
+      hint: screen.queryByText(firstInstructionHint) !== null,
+      calls: fixture.api.events.mock.calls.map(([, range]) => range),
+      oldShown: screen.queryByText("古い発言") !== null,
+    }).toEqual({
+      placeholder: "返事を書く",
+      hint: false,
+      calls: [{ before: 2101 }],
+      oldShown: false,
+    });
+
+    const history = screen.getByRole("main");
+    history.scrollTop = 0;
+    fireEvent.scroll(history);
+    fireEvent.scroll(history);
+    expect(fixture.api.events.mock.calls.map(([, range]) => range)).toEqual([
+      { before: 2101 },
+      { before: 101 },
+    ]);
+
+    release();
+    await waitFor(() => expect(screen.getByText("古い発言")).toBeTruthy());
+    expect({
+      first: screen.getByText("最初の指示").textContent,
+      calls: fixture.api.events.mock.calls.map(([, range]) => range),
+    }).toEqual({
+      first: "最初の指示",
+      calls: [{ before: 2101 }, { before: 101 }],
+    });
+  });
+
+  it("古い記録の読み込みに失敗したら同じ文を出し、先頭にいるあいだは自動で再試行せず、スクロールし直すと再び読み込む", async () => {
+    const all: Event[] = [
+      userMessage(1, "古い指示"),
+      assistantText(2, "古い応答"),
+      assistantText(3, "新しい応答"),
+      assistantText(4, "最後"),
+    ];
+    const fixture = conversationFixture(snapshot({ lastSeq: 4, lastReadSeq: 4 }), all);
+    paged(fixture, all, 2);
+    const pagedImpl = fixture.api.events.getMockImplementation()!;
+    let fail = true;
+    fixture.api.events.mockImplementation(async (id, range) => {
+      if ("before" in range && range.before === 3 && fail) {
+        fail = false;
+        throw new ConversationApiError(500, "internal", "取得できませんでした");
+      }
+      return pagedImpl(id, range);
+    });
+
+    await open(fixture);
+    expect(screen.getByText("新しい応答")).toBeTruthy();
+    const history = screen.getByRole("main");
+    history.scrollTop = 0;
+    fireEvent.scroll(history);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "前の記録を読み込めませんでした。もう一度読み込んでください",
+      ),
+    );
+
+    fireEvent.scroll(history);
+    await act(async () => {});
+    expect(fixture.api.events.mock.calls.map(([, range]) => range)).toEqual([
+      { before: 5 },
+      { before: 3 },
+    ]);
+
+    history.scrollTop = 100;
+    fireEvent.scroll(history);
+    history.scrollTop = 0;
+    fireEvent.scroll(history);
+    await waitFor(() => expect(screen.getByText("古い応答")).toBeTruthy());
+    expect({
+      calls: fixture.api.events.mock.calls.map(([, range]) => range),
+      first: screen.getByText("古い指示").textContent,
+    }).toEqual({
+      calls: [{ before: 5 }, { before: 3 }, { before: 3 }],
+      first: "古い指示",
+    });
+  });
+
+  it("古い記録が残るスレッドでは、最初の発言が読み込めるまで後ろの発言を最初の発言や見出しに使わない", async () => {
+    const thread = snapshot({
+      id: "t1",
+      kind: "thread",
+      title: "スレッドの題名",
+      lastSeq: 4,
+      lastReadSeq: 4,
+    });
+    const all: Event[] = [
+      {
+        seq: 1,
+        createdAt: 1000,
+        type: "user_message",
+        payload: { text: "最初の質問", images: [], origin: "stock" },
+      },
+      assistantText(2, "古い応答"),
+      {
+        seq: 3,
+        createdAt: 3000,
+        type: "user_message",
+        payload: { text: "後の質問", images: [], origin: "stock" },
+      },
+      assistantText(4, "新しい応答"),
+    ];
+    const fixture = conversationFixture(thread, all);
+    const parent = snapshot({ title: "予約の会話" });
+    fixture.api.get.mockImplementation(async (id: string) =>
+      structuredClone(id === "c1" ? parent : thread),
+    );
+    fixture.stockApi.threads.mockResolvedValue([listedThread("t1", { stockId: "stock-t1" })]);
+    paged(fixture, all, 2);
+
+    await openThreadScreen(fixture);
+    const head = await screen.findByRole("region", { name: "スレッドの見出し" });
+    const before = {
+      heading: within(head).getByText("スレッドの題名").textContent,
+      later: screen.getByText("後の質問").textContent,
+      firstMatches: screen.queryAllByText("最初の質問").length,
+    };
+
+    const history = screen.getByRole("main");
+    history.scrollTop = 0;
+    fireEvent.scroll(history);
+    await waitFor(() => expect(within(head).getByText("最初の質問")).toBeTruthy());
+    expect({
+      before,
+      heading: within(head).getByText("最初の質問").textContent,
+      firstMatches: screen.queryAllByText("最初の質問").length,
+      later: screen.getByText("後の質問").textContent,
+    }).toEqual({
+      before: { heading: "スレッドの題名", later: "後の質問", firstMatches: 0 },
+      heading: "最初の質問",
+      firstMatches: 1,
+      later: "後の質問",
+    });
+  });
+
+  it("2000 件を超える定期タスク発の会話では、最初の記録が読み込まれていなくても取得の注意の行を出す", async () => {
+    const notice = "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました";
+    const all: Event[] = [
+      {
+        seq: 1,
+        createdAt: 1000,
+        type: "user_message",
+        payload: { text: "定期タスクの指示", images: [], origin: "schedule" },
+      },
+      ...Array.from({ length: 2099 }, (_, index) => turnEndEvent(index + 2)),
+    ];
+    const fixture = conversationFixture(
+      {
+        ...snapshot({ lastSeq: 2100, lastReadSeq: 2100, firstEventOrigin: "schedule" }),
+        worktreePreparation: {
+          state: "ready",
+          phase: null,
+          startedAt: 1000,
+          finishedAt: 2000,
+          error: null,
+          notice,
+        },
+      },
+      all,
+    );
+    paged(fixture, all, 2000);
+
+    await open(fixture);
+
+    expect({
+      notice: screen.getByText(notice).textContent,
+      hasOlder: fixture.stores.get("c1")!.hasOlder,
+    }).toEqual({ notice, hasOlder: true });
+  });
+});

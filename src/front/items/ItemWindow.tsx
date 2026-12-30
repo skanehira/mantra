@@ -930,6 +930,7 @@ export function ItemWindow({
         model.append(more);
         controller?.windowChanged(logicalSide, window, splitId);
       },
+      prepend: (more) => model.prepend(more),
       replace: (from, to, more) => model.replace(from, to, more),
       setTail: () => {},
       replaceAll: (next, options) => {

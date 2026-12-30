@@ -40,9 +40,15 @@ export type ArchivedQuestion = {
   chronological: boolean;
   cancelled?: true;
 };
+export type EventApplication = {
+  event: Event;
+  owner: string | null;
+  archived: readonly ArchivedQuestion[];
+};
 export type ConversationStoreHooks = {
   adopt?(data: Snapshot, preserveDraft: boolean, readVersion: number): void;
   event?(event: Event, owner: string | null, archived: readonly ArchivedQuestion[]): void;
+  rebuild?(applications: readonly EventApplication[]): void;
   received?(): void;
   agentChanged?(revision: number): void;
   delta?(): void;
@@ -74,9 +80,13 @@ export class ConversationStore {
     decodeReceivedAt: null,
     heldRate: null,
   };
-  private readonly owners = new SubagentOwners();
+  private owners = new SubagentOwners();
   private responseInputSeq: number | null = null;
   private contiguousSeq = 0;
+  private oldest: number | null = null;
+  private hasOlderEvents = false;
+  private loadingOlder: Promise<void> | null = null;
+  private loadedEvents = false;
   private readonly pendingEvents = new Map<number, Event>();
   private readonly observedMessages = new WeakMap<Event, number>();
   private subscribed = false;
@@ -160,34 +170,105 @@ export class ConversationStore {
     if (part === "events" && !failure && !this.failed.detail) this.missing = false;
     if (previous !== this.readFailure()) this.readListeners.forEach((listener) => listener());
   }
-  async load(current?: () => boolean): Promise<boolean> {
-    if (!(await this.read(current))) return false;
+  async load(current?: () => boolean, throughSeq?: number): Promise<boolean> {
+    if (!(await this.read(current, throughSeq))) return false;
     this.emit();
     return true;
   }
-  async read(current?: () => boolean): Promise<boolean> {
+  async read(current?: () => boolean, throughSeq?: number): Promise<boolean> {
     const read = ++this.nextRead;
     const record = (failure: ReadFailure) => {
       if (read === this.nextRead && (!current || current())) this.setFailure("events", failure);
     };
-    const events = (after: number) =>
-      this.api.events(this.id, after).catch((error: unknown) => {
+    const eventsPage = (range: { after: number } | { before: number }) =>
+      this.api.events(this.id, range).catch((error: unknown) => {
         record(classifyReadFailure(error));
         throw error;
       });
-    let after = this.contiguousSeq;
-    const detail = this.refresh(false, current).then(
-      () => null,
-      (error: unknown) => {
-        if (!this.state.data || this.missing) throw error;
-        if (this.failed.detail) record("failed");
-        return { error };
-      },
-    );
-    const [failure, first] = await Promise.all([detail, events(after)]);
-    let page = first;
+    let detailError: { error: unknown } | null = null;
+    try {
+      await this.refresh(false, current);
+    } catch (error) {
+      if (!this.state.data || this.missing) throw error;
+      if (this.failed.detail) record("failed");
+      detailError = { error };
+    }
+    if (read !== this.nextRead || (current && !current())) return false;
     const snapshotSeq = this.state.data?.conversation.lastSeq ?? 0;
+    if (!this.loadedEvents) {
+      const lastSeq = this.state.data?.conversation.lastSeq ?? 0;
+      const lastRead = this.state.data?.conversation.lastReadSeq ?? 0;
+      const target = Math.min(lastRead + 1, throughSeq ?? Number.POSITIVE_INFINITY);
+      const collected: Event[] = [];
+      let hasMore = false;
+      let serverLastSeq = lastSeq;
+      let before = lastSeq + 1;
+      for (;;) {
+        const page = await eventsPage({ before });
+        if (read !== this.nextRead || (current && !current())) return false;
+        const events = [...page.events].sort((a, b) => a.seq - b.seq);
+        collected.unshift(...events);
+        hasMore = page.hasMore;
+        serverLastSeq = Math.max(serverLastSeq, page.lastSeq);
+        if (!page.hasMore) break;
+        const earliest = events[0]?.seq;
+        if (earliest === undefined) break;
+        if (earliest <= target) break;
+        if (earliest >= before) {
+          record("failed");
+          throw new Error("会話の記録が読み込めませんでした");
+        }
+        before = earliest;
+      }
+      this.loadedEvents = true;
+      this.oldest = collected[0]?.seq ?? null;
+      this.hasOlderEvents = hasMore;
+      this.contiguousSeq = 0;
+      this.applyInitialEvents(collected);
+      if (this.contiguousSeq < Math.max(serverLastSeq, snapshotSeq)) {
+        if (!(await this.catchUp(eventsPage, snapshotSeq, current, read, record))) return false;
+      } else {
+        record(null);
+      }
+      while (
+        throughSeq !== undefined &&
+        this.hasOlderEvents &&
+        (this.oldest === null || this.oldest > throughSeq)
+      ) {
+        await this.loadOlder();
+        if (read !== this.nextRead || (current && !current())) return false;
+      }
+      if (detailError) throw detailError.error;
+      await this.refreshAgentBoundary(current);
+      return !current || current();
+    }
+    if (!(await this.catchUp(eventsPage, snapshotSeq, current, read, record))) return false;
+    while (
+      throughSeq !== undefined &&
+      this.hasOlderEvents &&
+      (this.oldest === null || this.oldest > throughSeq)
+    ) {
+      await this.loadOlder();
+      if (read !== this.nextRead || (current && !current())) return false;
+    }
+    if (detailError) throw detailError.error;
+    await this.refreshAgentBoundary(current);
+    return !current || current();
+  }
+  private async catchUp(
+    eventsPage: (range: { after: number } | { before: number }) => Promise<{
+      events: Event[];
+      lastSeq: number;
+      hasMore: boolean;
+    }>,
+    snapshotSeq: number,
+    current: (() => boolean) | undefined,
+    read: number,
+    record: (failure: ReadFailure) => void,
+  ): Promise<boolean> {
+    let after = this.contiguousSeq;
     let firstPage = true;
+    let page = await eventsPage({ after });
     for (;;) {
       if (read !== this.nextRead || (current && !current())) return false;
       for (const event of [...page.events].sort((a, b) => a.seq - b.seq)) this.receiveEvent(event);
@@ -196,9 +277,7 @@ export class ConversationStore {
         this.contiguousSeq < page.lastSeq || (firstPage && this.contiguousSeq < snapshotSeq);
       if (!page.hasMore && !needsCatchUp) {
         record(null);
-        if (failure) throw failure.error;
-        await this.refreshAgentBoundary(current);
-        return !current || current();
+        return true;
       }
       if ((page.hasMore && next <= after) || (!firstPage && this.contiguousSeq <= after)) {
         record("failed");
@@ -206,8 +285,148 @@ export class ConversationStore {
       }
       after = page.hasMore ? next : this.contiguousSeq;
       firstPage = false;
-      page = await events(after);
+      page = await eventsPage({ after });
     }
+  }
+  get oldestSeq(): number | null {
+    return this.oldest;
+  }
+  get hasOlder(): boolean {
+    return this.hasOlderEvents;
+  }
+  get isLoadingOlder(): boolean {
+    return this.loadingOlder !== null;
+  }
+  async loadOlder(): Promise<void> {
+    if (!this.hasOlderEvents) return;
+    if (this.loadingOlder) return this.loadingOlder;
+    const before = this.oldest;
+    if (before === null || before <= 1) {
+      this.hasOlderEvents = false;
+      return;
+    }
+    const task = (async () => {
+      const page = await this.api.events(this.id, { before });
+      const retracted = new Set<number>();
+      for (const event of this.events)
+        if (event.type === "retracted") retracted.add(event.payload.seq);
+      for (const event of page.events)
+        if (event.type === "retracted") retracted.add(event.payload.seq);
+      const existing = new Set(this.events.map((event) => event.seq));
+      const prepend = [...page.events]
+        .sort((a, b) => a.seq - b.seq)
+        .filter(
+          (event) =>
+            event.seq < before &&
+            !existing.has(event.seq) &&
+            !(event.type === "user_message" && retracted.has(event.seq)),
+        );
+      if (prepend.length > 0) this.events.unshift(...prepend);
+      const earliest = page.events.reduce<number | null>(
+        (min, event) => (min === null || event.seq < min ? event.seq : min),
+        null,
+      );
+      if (earliest !== null && (this.oldest === null || earliest < this.oldest))
+        this.oldest = earliest;
+      this.hasOlderEvents = page.hasMore && page.events.length > 0;
+      const applications = this.replay();
+      if (this.hooks.rebuild) this.hooks.rebuild(applications);
+      else this.emit();
+    })();
+    this.loadingOlder = task;
+    try {
+      await task;
+    } finally {
+      if (this.loadingOlder === task) this.loadingOlder = null;
+    }
+  }
+  private replay(): EventApplication[] {
+    const owners = new SubagentOwners();
+    const applications: EventApplication[] = [];
+    let question: QuestionEvent | null = null;
+    let responseInputSeq: number | null = null;
+    let lastAssistantResponse = 0;
+    let agentRevision = 0;
+    const archive = (
+      current: QuestionEvent,
+      answers?: Answers,
+      chronological = false,
+      cancelled = false,
+    ): ArchivedQuestion => {
+      question = null;
+      if (this.state.data?.pendingAnswers?.questionSeq === current.seq)
+        this.state.data.pendingAnswers = null;
+      return {
+        question: current,
+        chronological,
+        ...(answers ? { answers } : {}),
+        ...(cancelled ? { cancelled: true as const } : {}),
+      };
+    };
+    for (const event of this.events) {
+      const owner = owners.owner(event);
+      const subagent = isSubagentRecord(event, owner);
+      const archived: ArchivedQuestion[] = [];
+      if (!subagent) {
+        if (event.type === "user_message")
+          responseInputSeq = event.payload.origin === "answer_text" ? null : event.seq;
+        else if (event.type === "turn_end" || event.type === "stopped") responseInputSeq = null;
+        else if (
+          question &&
+          responseInputSeq !== null &&
+          question.seq < responseInputSeq &&
+          startsAssistantResponse(event.type)
+        )
+          archived.push(archive(question, undefined, true));
+        if (changesAgentSettings(event.type) && question)
+          archived.push(archive(question, undefined, true));
+        if (event.type === "question") {
+          if (question) archived.push(archive(question));
+          question = event;
+        } else if (
+          event.type === "answer" &&
+          event.payload.request_id === question?.payload.request_id
+        )
+          archived.push(archive(question!, event.payload.answers));
+        else if (event.type === "stopped" && event.payload.question_cancelled === true && question)
+          archived.push(archive(question, undefined, false, true));
+      }
+      if (startsAssistantResponse(event.type))
+        lastAssistantResponse = Math.max(lastAssistantResponse, event.seq);
+      if (changesAgentSettings(event.type)) agentRevision = Math.max(agentRevision, event.seq);
+      applications.push({ event, owner, archived });
+    }
+    this.owners = owners;
+    this.question = question;
+    this.responseInputSeq = responseInputSeq;
+    this.lastAssistantResponse = lastAssistantResponse;
+    if (agentRevision > this.agentRevision) this.agentRevision = agentRevision;
+    return applications;
+  }
+  private applyInitialEvents(events: readonly Event[]): void {
+    for (const event of events) {
+      if (event.seq <= this.contiguousSeq) continue;
+      if (this.pendingEvents.has(event.seq)) this.pendingEvents.delete(event.seq);
+      this.contiguousSeq = event.seq;
+      this.applyIncoming(event);
+      let next = this.pendingEvents.get(this.contiguousSeq + 1);
+      while (next) {
+        this.pendingEvents.delete(next.seq);
+        this.contiguousSeq = next.seq;
+        this.applyIncoming(next);
+        next = this.pendingEvents.get(this.contiguousSeq + 1);
+      }
+    }
+    this.hooks.received?.();
+  }
+  private applyIncoming(event: Event): void {
+    if (event.type === "user_message") this.observedMessages.set(event, this.retractionTime());
+    const assistantResponse = startsAssistantResponse(event.type);
+    const settingsChange = changesAgentSettings(event.type);
+    if (settingsChange) this.advanceAgentRevision(event.seq);
+    if (assistantResponse)
+      this.lastAssistantResponse = Math.max(this.lastAssistantResponse, event.seq);
+    this.applyRecorded(event);
   }
   private async refreshAgentBoundary(current?: () => boolean): Promise<void> {
     while ((!current || current()) && this.agentRevision > (this.expectedAgentRevision ?? 0)) {
@@ -443,7 +662,7 @@ export class ConversationStore {
     while (next) {
       this.pendingEvents.delete(next.seq);
       this.contiguousSeq = next.seq;
-      this.applyEvent(next);
+      this.applyRecorded(next);
       next = this.pendingEvents.get(this.contiguousSeq + 1);
     }
     this.hooks.received?.();
@@ -451,7 +670,7 @@ export class ConversationStore {
   receivedThrough(): number {
     return this.contiguousSeq;
   }
-  private applyEvent(event: Event): void {
+  private applyRecorded(event: Event): void {
     if (event.type === "retracted") {
       const index = this.events.findIndex(
         (recorded) => recorded.seq === event.payload.seq && recorded.type === "user_message",

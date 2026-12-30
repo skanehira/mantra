@@ -1,5 +1,5 @@
 import type { AgentPort } from "../../../../shared/agent-port";
-import { err } from "neverthrow";
+import { err, ok } from "neverthrow";
 import { WsHub, type HubClient } from "../../../ws-hub";
 import type { ServerMessage } from "../../../../shared/ws";
 import { ManualClock } from "../../../../test/manual-clock";
@@ -19,6 +19,7 @@ import {
 } from "../../../../shared/db/test-helpers";
 import { conversations, conversationEvents, projects } from "../../../../shared/db/schema";
 import { createProgressRepository } from "./progress-repository";
+import { conversationProgress } from "../usecase/conversation-progress";
 import { progressResponseSchema } from "../../../../shared/progress/schema";
 import { startRunnerApp } from "../../../../runner/app";
 import { ScriptedAgent } from "../../../../runner/modules/conversation/adapter/scripted-agent";
@@ -2262,4 +2263,62 @@ it("Ollama Cloud の会話の定期レポートには、その会話の接続先
   } finally {
     await runner.shutdown();
   }
+});
+
+it("進捗の API のイベント読み込みは 4 列だけを選び、全列を読んだときと同じ応答になる", async () => {
+  seedConversation();
+  database.db
+    .insert(conversationEvents)
+    .values({
+      conversationId: "chat",
+      seq: 3,
+      type: "tool_result",
+      payload: { tool_use_id: "t", is_error: false, lines: 1 },
+      sdkUuid: "uuid-3",
+      createdAt: 300,
+      contentZ: Buffer.from("not-zstd"),
+    })
+    .run();
+  const repository = createProgressRepository(database.db, database.sqlite);
+  const sql: string[] = [];
+  const prepare = database.sqlite.prepare.bind(database.sqlite);
+  const spy = vi.spyOn(database.sqlite, "prepare").mockImplementation((statement: string) => {
+    sql.push(statement);
+    return prepare(statement);
+  });
+  let fourColumns;
+  try {
+    fourColumns = await conversationProgress("chat", { repository });
+  } finally {
+    spy.mockRestore();
+  }
+  const allColumns = await conversationProgress("chat", {
+    repository: {
+      ...repository,
+      conversationEvents: (id) =>
+        ok(
+          database.db
+            .select()
+            .from(conversationEvents)
+            .where(eq(conversationEvents.conversationId, id))
+            .orderBy(conversationEvents.seq)
+            .all()
+            .map(({ seq, type, payload, createdAt }) => ({ seq, type, payload, createdAt })),
+        ),
+    },
+  });
+  const eventQuery = sql.find((statement) => statement.includes('from "conversation_events"'))!;
+  const selected = eventQuery.slice(eventQuery.indexOf("select") + 6, eventQuery.indexOf(" from"));
+  expect({
+    same: fourColumns._unsafeUnwrap(),
+    all: allColumns._unsafeUnwrap(),
+    selected: selected.split(",").map((column) => column.trim().replaceAll('"', "")),
+  }).toEqual({
+    same: allColumns._unsafeUnwrap(),
+    all: allColumns._unsafeUnwrap(),
+    selected: expect.arrayContaining(["seq", "type", "payload", "created_at"]),
+  });
+  expect(selected).not.toContain("content_z");
+  expect(selected).not.toContain("sdk_uuid");
+  expect(selected).not.toContain("conversation_id");
 });

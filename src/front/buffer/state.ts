@@ -29,6 +29,7 @@ import { contentLines, createContent, type BufferContent, type LineRange } from 
 import type { ColumnDef, LineInfo } from "./line";
 
 export const bufferChangeAnnotation = Annotation.define<boolean>();
+export const prependAnnotation = Annotation.define<boolean>();
 
 export type BufferView = {
   content: BufferContent;
@@ -170,6 +171,7 @@ export type BufferTransactionOptions = {
   search?: SearchMatch;
   selection?: EditorSelection;
   scrollIntoView?: boolean;
+  prepend?: boolean;
 };
 
 export function bufferTransaction(
@@ -193,7 +195,11 @@ export function bufferTransaction(
   return {
     changes,
     effects,
-    annotations: options.search ? [change, originalMatch.of(options.search)] : change,
+    annotations: [
+      change,
+      ...(options.search ? [originalMatch.of(options.search)] : []),
+      ...(options.prepend ? [prependAnnotation.of(true)] : []),
+    ],
     ...(options.selection === undefined ? {} : { selection: options.selection }),
     ...(options.scrollIntoView === true ? { scrollIntoView: true } : {}),
   };
@@ -281,6 +287,10 @@ export function bufferCursorFilter(
   searching = false,
 ): TransactionSpec | readonly TransactionSpec[] {
   const selection = tr.newSelection;
+  if (tr.annotation(prependAnnotation) === true && tr.docChanged && !tr.selection) {
+    const mapped = tr.startState.selection.map(tr.changes, 1);
+    if (!mapped.eq(selection)) return [tr, { selection: mapped, sequential: true }];
+  }
   if (selection.ranges.length > 1 || !selection.main.empty) {
     if (tr.selection && vim?.visualMode && !vim.visualBlock && !vim.visualLine)
       return characterSelection(tr);

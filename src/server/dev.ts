@@ -116,12 +116,7 @@ function createDevApp({
     recap: createRecapDependencies(
       () => getDatabase().db,
       (id) => getWsHub().conversationRead(id),
-      (parentId) =>
-        getWsHub().notice({
-          kind: "conversation_parts",
-          conversation_id: parentId,
-          parts: ["threads"],
-        }),
+      (parentId) => getWsHub().threadRead(parentId),
     ),
     ime: getImeDependencies(process.env.MANTRA_ANTHY_DIC || null),
     shell: createShellCandidatesDependencies(getDatabase, {

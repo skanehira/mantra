@@ -24,8 +24,9 @@ import { mergeStatusFromRow } from "../../../../shared/conversation/merge-status
 import { conversationEndedSql } from "../../../../shared/activity/stage-sql";
 import { prMergeStatusFromRow } from "../../../../shared/conversation/pr-merge-status";
 import { basename } from "node:path";
-import type { InboxError, InboxRepositoryPort } from "../domain/ports";
-import { groupBy } from "../domain/project-relations";
+import type { InboxConversation, InboxError, InboxRepositoryPort } from "../domain/ports";
+import { groupBy, projectRelations } from "../domain/project-relations";
+import { placementState } from "../domain/placement";
 import { awaitingDecision } from "../../../../shared/conversation/sqlite-question";
 import {
   boardColumnsSettingKey,
@@ -355,6 +356,184 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
           code: "internal",
           message:
             "完了のカードの作業にかかった時間を取得できませんでした。もう一度開いてください。",
+        }),
+      )();
+    },
+    loadPlacement(conversationId) {
+      return Result.fromThrowable(
+        () => {
+          const db = database();
+          const selectConversation = {
+            id: conversations.id,
+            projectId: conversations.projectId,
+            kind: conversations.kind,
+            parentConversationId: conversations.parentConversationId,
+            runState: conversations.runState,
+            stopReason: conversations.stopReason,
+            ended: sql<number>`${sql.raw(conversationEndedSql("conversations"))}`,
+            stage: conversations.stage,
+            stageChangedAt: conversations.stageChangedAt,
+            stageManual: conversations.stageManual,
+            backgroundWait: conversations.backgroundWait,
+            backgroundTasks: conversations.backgroundTasks,
+          };
+          const target = db
+            .select(selectConversation)
+            .from(conversations)
+            .where(eq(conversations.id, conversationId))
+            .get();
+          if (!target) return null;
+          const project = db
+            .select({ id: projects.id, name: projects.name })
+            .from(projects)
+            .where(and(eq(projects.id, target.projectId), isNull(projects.removedAt)))
+            .get();
+          if (!project) return null;
+          const threads = db
+            .select(selectConversation)
+            .from(conversations)
+            .where(
+              and(
+                eq(conversations.parentConversationId, conversationId),
+                eq(conversations.kind, "thread"),
+              ),
+            )
+            .orderBy(sql`conversations.rowid`)
+            .all();
+          const rows = [target, ...threads];
+          const ids = rows.map((row) => row.id);
+          const pullRequestRows = groupBy(
+            db
+              .select({
+                conversationId: conversationPullRequests.conversationId,
+                url: conversationPullRequests.url,
+                number: conversationPullRequests.number,
+                state: conversationPullRequests.state,
+                isDraft: conversationPullRequests.isDraft,
+                reviewDecision: conversationPullRequests.reviewDecision,
+                reviewRequested: conversationPullRequests.reviewRequested,
+                mergeable: conversationPullRequests.mergeable,
+                checks: conversationPullRequests.checks,
+                mergedAt: conversationPullRequests.mergedAt,
+                headCommit: conversationPullRequests.headCommit,
+                fetchError: conversationPullRequests.fetchError,
+              })
+              .from(conversationPullRequests)
+              .where(inArray(conversationPullRequests.conversationId, ids))
+              .orderBy(asc(conversationPullRequests.number), asc(conversationPullRequests.url))
+              .all(),
+            (pr) => pr.conversationId,
+          );
+          const mergeRows = new Map(
+            db
+              .select({
+                conversationId: conversationMergeApprovals.conversationId,
+                mergingStartedAt: conversationMergeApprovals.mergingStartedAt,
+                mergedAt: conversationMergeApprovals.mergedAt,
+                mergePhase: conversationMergeApprovals.mergePhase,
+                mergeIssue: conversationMergeApprovals.mergeIssue,
+                mergeError: conversationMergeApprovals.mergeError,
+                mergeFailedIssues: conversationMergeApprovals.mergeFailedIssues,
+              })
+              .from(conversationMergeApprovals)
+              .where(inArray(conversationMergeApprovals.conversationId, ids))
+              .all()
+              .map((row) => [row.conversationId, mergeStatusFromRow(row, null)]),
+          );
+          const prMergeRows = new Map(
+            db
+              .select({
+                conversationId: conversationPrMerges.conversationId,
+                url: conversationPrMerges.url,
+                number: conversationPrMerges.number,
+                state: conversationPrMerges.state,
+                reason: conversationPrMerges.reason,
+              })
+              .from(conversationPrMerges)
+              .where(inArray(conversationPrMerges.conversationId, ids))
+              .all()
+              .map((row) => {
+                const pr = row.url
+                  ? (pullRequestRows.get(row.conversationId) ?? []).find(
+                      (entry) => entry.url === row.url,
+                    )
+                  : undefined;
+                return [
+                  row.conversationId,
+                  prMergeStatusFromRow(
+                    row as never,
+                    pr ? { mergeable: pr.mergeable, checks: pr.checks } : null,
+                  ),
+                ];
+              }),
+          );
+          const questionCounts = new Map<string, number>();
+          for (const row of db
+            .select({ conversationId: questions.conversationId })
+            .from(questions)
+            .where(and(inArray(questions.conversationId, ids), awaitingDecision()))
+            .all()) {
+            questionCounts.set(
+              row.conversationId,
+              (questionCounts.get(row.conversationId) ?? 0) + 1,
+            );
+          }
+          const loaded: InboxConversation[] = rows.map((row) => ({
+            id: row.id,
+            projectId: row.projectId,
+            kind: row.kind,
+            parentConversationId: row.parentConversationId,
+            title: null,
+            cwd: "",
+            runState: row.runState,
+            stopReason: row.stopReason,
+            resetsAt: null,
+            lastSeq: 0,
+            lastReadSeq: 0,
+            lastActivityAt: null,
+            closedAt: null,
+            ended: row.ended === 1,
+            stage: row.stage,
+            stageChangedAt: row.stageChangedAt,
+            stageManual: row.stageManual,
+            backgroundWait: row.backgroundWait
+              ? backgroundWaitSchema.parse(JSON.parse(row.backgroundWait))
+              : null,
+            backgroundTasks: row.backgroundTasks,
+            pullRequests: (pullRequestRows.get(row.id) ?? []).map((pr) => ({
+              url: pr.url,
+              number: pr.number,
+              state: pr.state,
+              isDraft: pr.isDraft,
+              reviewDecision: pr.reviewDecision,
+              reviewRequested: pr.reviewRequested,
+              mergeable: pr.mergeable,
+              checks: pr.checks,
+              mergedAt: pr.mergedAt,
+              headCommit: pr.headCommit,
+              fetchError: pr.fetchError,
+            })),
+            workTime: null,
+            merge: mergeRows.get(row.id) ?? null,
+            prMerge: prMergeRows.get(row.id) ?? null,
+            events: [],
+            questions: Array.from({ length: questionCounts.get(row.id) ?? 0 }, () => ""),
+          }));
+          const relations = projectRelations({
+            id: project.id,
+            name: project.name,
+            closedChatCount: 0,
+            conversations: loaded,
+          });
+          const conversation = loaded.find((entry) => entry.id === conversationId)!;
+          return {
+            projectId: target.projectId,
+            placement: placementState(relations, conversation).placement,
+          };
+        },
+        (): InboxError => ({
+          code: "internal",
+          message: "会話の一覧の行を取得できませんでした。もう一度開いてください。",
         }),
       )();
     },

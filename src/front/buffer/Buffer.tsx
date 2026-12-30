@@ -46,6 +46,7 @@ import type { SavedPosition } from "./position-store";
 import { menuAt, numberMenus, numberMenuOperation } from "./menu";
 import { FrameContext } from "./Frame";
 import { applyVim, runVisualMotion, vimCount, vimMode } from "./keymap/apply-vim";
+import { eventKey } from "./keymap/notation";
 import { canPlaceCursor, initialLine, placeCursor } from "./no-cursor";
 import { findGroupLine, findSeqLine } from "./seq-index";
 import {
@@ -68,6 +69,7 @@ import {
   contentLines,
   contentText,
   createContent,
+  prependLines,
   replaceAllLines,
   replaceLines,
   setTailLines,
@@ -210,6 +212,7 @@ type LinePositionOptions = {
 
 export type BufferHandle = {
   append(lines: LineInfo[], clearTail?: TailPart[]): void;
+  prepend(lines: LineInfo[]): void;
   replace(from: number, to: number, lines: LineInfo[]): void;
   setTail(part: TailPart, lines: LineInfo[], breaks?: readonly number[]): void;
   replaceAll(
@@ -218,9 +221,19 @@ export type BufferHandle = {
       missingCursorTarget?: string;
       ready?: boolean;
       position?: LinePosition;
+      topLine?: number;
       followTail?: boolean;
     },
   ): void;
+  position?(): {
+    line: number;
+    column: number;
+    topLine: number;
+    id?: string;
+    seq?: number;
+    seqLine?: number;
+  };
+  place?(position: SavedPosition, options?: { restore?: boolean; firstCharacter?: boolean }): void;
   setDisplay?(extension: Extension): void;
   jumpTo(line: number, options?: LinePositionOptions): void;
   searchQuery?(): string;
@@ -251,16 +264,20 @@ export type BufferProps = {
   ready?: boolean;
   menuStart?: number;
   working?: WorkingTarget;
+  onTopReached?: () => void;
+  beforeSearch?: () => Promise<void>;
   onReady: (handle: BufferHandle) => void;
 };
 
 type CursorIntent =
   | { kind: "append" }
+  | { kind: "prepend"; count: number }
   | { kind: "setTail"; from: number; to: number; count: number }
   | { kind: "replace"; from: number; to: number; count: number }
   | {
       kind: "replaceAll";
       position?: LinePosition;
+      topLine?: number;
       missingCursorTarget?: string;
       followTail?: boolean;
     };
@@ -507,6 +524,7 @@ function cursorSelection(
     return EditorSelection.single(lineStart(nextLines, nextLines.length - 1));
   }
   if (intent.kind === "append") return undefined;
+  if (intent.kind === "prepend") return undefined;
 
   if (intent.kind === "replace" || intent.kind === "setTail") {
     const from = Math.max(0, Math.min(intent.from, lines.length));
@@ -781,6 +799,8 @@ export function Buffer({
   ready = true,
   menuStart = 1,
   working,
+  onTopReached,
+  beforeSearch,
   onReady,
 }: BufferProps) {
   const controller = useContext(BufferControllerContext);
@@ -829,6 +849,8 @@ export function Buffer({
     followTail,
     scrollPastEnd,
     menuStart,
+    onTopReached,
+    beforeSearch,
     onReady,
   });
 
@@ -854,7 +876,10 @@ export function Buffer({
       const id = ++alignToken.current;
       alignScroll(view, pos, align, alignToken, id);
     };
-    let searchKey: KeyboardEvent | undefined;
+    let searching = false;
+    let searchWaiting = false;
+    let topCalled = false;
+    let topArmed = false;
     const extensions: Extension[] = [
       EditorView.updateListener.of((update) => {
         if (
@@ -884,7 +909,7 @@ export function Buffer({
         bufferCursorFilter(
           tr,
           viewRef.current ? getCM(viewRef.current)?.state.vim : undefined,
-          !!searchKey?.eventPhase,
+          searching,
         ),
       ),
       bufferColumns.of(config.columns),
@@ -975,6 +1000,7 @@ export function Buffer({
       const batch = batchRef.current;
       if (batch === null || viewRef.current !== view) return;
       batchRef.current = null;
+      topArmed = false;
       const options: BufferTransactionOptions = {};
       let doc = view.state.doc;
       let selection = view.state.selection;
@@ -998,7 +1024,12 @@ export function Buffer({
           ? { anchor: vimState.sel.anchor.ch, head: vimState.sel.head.ch }
           : undefined;
       let menuChanged = false;
+      let prependCount = 0;
+      let replaceTopLine: number | null = null;
       for (const { intent, op, changes } of batch.operations) {
+        if (intent.kind === "prepend") prependCount += intent.count;
+        if (intent.kind === "replaceAll" && intent.topLine !== undefined)
+          replaceTopLine = intent.topLine;
         const nextLines = contentLines(op.content);
         const visual =
           intent.kind === "replaceAll" && intent.position === undefined && vimState?.visualMode
@@ -1039,10 +1070,16 @@ export function Buffer({
             }
           }
         }
-        selection = resolved ?? selection.map(changes);
+        if (resolved !== undefined) selection = resolved;
+        else if (intent.kind === "prepend") selection = selection.map(changes, 1);
+        else selection = selection.map(changes);
         if (resolved !== undefined) {
           options.selection = selection;
-          if (intent.kind === "replaceAll" && intent.position !== undefined) {
+          if (
+            intent.kind === "replaceAll" &&
+            intent.position !== undefined &&
+            intent.topLine === undefined
+          ) {
             options.scrollIntoView = true;
           }
         } else if (options.selection !== undefined) {
@@ -1080,7 +1117,31 @@ export function Buffer({
         );
         if (reply) Object.assign(options, reply);
       }
+      const topBlockBefore = prependCount ? view.lineBlockAtHeight(view.scrollDOM.scrollTop) : null;
+      const topBefore = topBlockBefore ? view.state.doc.lineAt(topBlockBefore.from).number - 1 : 0;
+      const topOffset = topBlockBefore ? view.scrollDOM.scrollTop - topBlockBefore.top : 0;
+      if (prependCount > 0) options.prepend = true;
       view.dispatch(bufferTransaction(batch.changes, batch.content, batch.rebuild, options));
+      if (prependCount > 0 && topBlockBefore !== null) {
+        const lines = view.state.field(bufferField).lines;
+        const targetLine = Math.min(lines.length - 1, topBefore + prependCount);
+        const pos = lineStart(lines, targetLine);
+        const block = view.lineBlockAt(pos);
+        view.scrollDOM.scrollTop = Math.max(0, block.top + topOffset);
+        if (targetLine > 0) topCalled = false;
+      }
+      if (replaceTopLine !== null) {
+        const lines = view.state.field(bufferField).lines;
+        if (lines.length > 0) {
+          const targetLine = Math.max(0, Math.min(replaceTopLine, lines.length - 1));
+          const pos = lineStart(lines, targetLine);
+          view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: "start" }) });
+          const block = view.lineBlockAt(pos);
+          view.scrollDOM.scrollTop = Math.max(0, block.top);
+          alignTo(pos, "top");
+          if (targetLine > 0) topCalled = false;
+        }
+      }
       const layout = view.state.field(foldField);
       if (layout.all.length && view.state.selection.main.empty) {
         const line = view.state.doc.lineAt(view.state.selection.main.head).number - 1;
@@ -1204,6 +1265,7 @@ export function Buffer({
       markLines: (line) => headingLines(view.state, line),
       toggleFold: () => toggleHeading(view),
       place: (position, { restore = false, firstCharacter = false } = {}) => {
+        topArmed = false;
         const lines = view.state.field(bufferField).lines;
         const byId = position.id ? lines.findIndex((line) => line.id === position.id) : -1;
         const bySeq =
@@ -1265,14 +1327,19 @@ export function Buffer({
       if (event.target instanceof Element && event.target.closest(foldButton))
         event.preventDefault();
     };
+    const startSearching = () => {
+      searching = true;
+      queueMicrotask(() => {
+        searching = false;
+      });
+    };
     const keyFold = (event: KeyboardEvent) => {
-      searchKey =
+      const search =
         (event.key === "Enter" && event.target instanceof HTMLInputElement) ||
         (event.target === view.contentDOM &&
           /^[nN*#]$/.test(event.key) &&
-          !cm?.state.vim?.expectLiteralNext)
-          ? event
-          : undefined;
+          !cm?.state.vim?.expectLiteralNext);
+      if (search && !controller?.snapshot().prefix) startSearching();
       if (!controller?.snapshot().prefix) foldKeys(view, event);
     };
     const onButton = ({ target }: Event) => {
@@ -1454,6 +1521,12 @@ export function Buffer({
       append(appendLines_, clearTail) {
         enqueue({ kind: "append" }, (base) => appendLines(base, appendLines_, clearTail ?? []));
       },
+      prepend(prependLines_) {
+        if (prependLines_.length === 0) return;
+        enqueue({ kind: "prepend", count: prependLines_.length }, (base) =>
+          prependLines(base, prependLines_),
+        );
+      },
       replace(from, to, replaceLines_) {
         enqueue({ kind: "replace", from, to, count: replaceLines_.length }, (base) =>
           replaceLines(base, from, to, replaceLines_),
@@ -1465,18 +1538,29 @@ export function Buffer({
           (base) => setTailLines(base, part, tailLines, breaks),
         );
       },
-      replaceAll(allLines, { ready = true, missingCursorTarget, position, followTail } = {}) {
+      replaceAll(
+        allLines,
+        { ready = true, missingCursorTarget, position, topLine, followTail } = {},
+      ) {
         enqueue(
-          { kind: "replaceAll", missingCursorTarget, position, followTail },
+          { kind: "replaceAll", missingCursorTarget, position, topLine, followTail },
           (base) => replaceAllLines(base, numberMenus(allLines, config.menuStart)),
           ready,
         );
+      },
+      position() {
+        return window.position();
+      },
+      place(position, options) {
+        topArmed = false;
+        window.place(position, options);
       },
       setDisplay(extension) {
         if (viewRef.current === view) view.dispatch({ effects: display.reconfigure(extension) });
       },
       jumpTo(line, options) {
         if (viewRef.current !== view) return;
+        topArmed = false;
         flushNow();
         if (options?.remember !== false) controller?.pushJump(logicalSide, window.position().line);
         const currentLines = view.state.field(bufferField).lines;
@@ -1507,29 +1591,47 @@ export function Buffer({
       },
       restoreSearch(query) {
         if (!query || viewRef.current !== view) return;
-        flushNow();
-        const cm = getCM(view);
-        const vim = cm?.state.vim;
-        if (!cm || !vim) return;
-        const regexp = new RegExp(query, /^[^A-Z]*$/.test(query) ? "im" : "m");
-        const state = vim.searchState_ ?? createSearchState();
-        vim.searchState_ = state;
-        state.setQuery(regexp);
-        state.setOverlay({ query: regexp });
-        cm.addOverlay({ query: regexp });
-        const text = view.state.doc.toString();
-        const global = new RegExp(regexp.source, `${regexp.flags}g`);
-        const from = view.state.selection.main.head;
-        global.lastIndex = from;
-        let match = global.exec(text);
-        if (!match) {
-          global.lastIndex = 0;
-          match = global.exec(text);
+        const perform = () => {
+          if (viewRef.current !== view) return;
+          flushNow();
+          const cm = getCM(view);
+          const vim = cm?.state.vim;
+          if (!cm || !vim) return;
+          const regexp = new RegExp(query, /^[^A-Z]*$/.test(query) ? "im" : "m");
+          const state = vim.searchState_ ?? createSearchState();
+          vim.searchState_ = state;
+          state.setQuery(regexp);
+          state.setOverlay({ query: regexp });
+          cm.addOverlay({ query: regexp });
+          const text = view.state.doc.toString();
+          const global = new RegExp(regexp.source, `${regexp.flags}g`);
+          const from = view.state.selection.main.head;
+          global.lastIndex = from;
+          let match = global.exec(text);
+          if (!match) {
+            global.lastIndex = 0;
+            match = global.exec(text);
+          }
+          if (match)
+            view.dispatch({
+              annotations: searchMatchAnnotation.of({ position: match.index, query: regexp }),
+            });
+        };
+        if (!config.beforeSearch) {
+          perform();
+          return;
         }
-        if (match)
-          view.dispatch({
-            annotations: searchMatchAnnotation.of({ position: match.index, query: regexp }),
-          });
+        if (searchWaiting) return;
+        searchWaiting = true;
+        void config.beforeSearch().then(
+          () => {
+            searchWaiting = false;
+            perform();
+          },
+          () => {
+            searchWaiting = false;
+          },
+        );
       },
       cursorRevision: () => cursorRevision,
       pushJump(line, record) {
@@ -1545,6 +1647,8 @@ export function Buffer({
       },
     };
     const initialize = () => {
+      topArmed = false;
+      topCalled = false;
       config.onReady(handle);
       flushNow();
       const previous = previousAttachment.current;
@@ -1554,10 +1658,82 @@ export function Buffer({
     };
     const unregister = controller?.registerWindow(logicalSide, window, initialize, splitId);
     if (!controller) initialize();
+    const searchToken = (event: KeyboardEvent) => {
+      if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return null;
+      if (event.target !== view.contentDOM) return null;
+      const token = eventKey(event);
+      return token && ["/", "?", "n", "N", "*", "#"].includes(token) ? token : null;
+    };
+    const controllerHandles = (token: string) => {
+      if (!controller) return false;
+      const state = controller.snapshot();
+      const vim = getCM(view)?.state.vim;
+      const context = vim?.visualMode ? "visual" : "normal";
+      const full = `${state.prefix}${token}`;
+      const { matches, exact } = controller.matchInputKeys(
+        context,
+        viewName ?? side,
+        full,
+        false,
+        context === "normal" ? controller.currentLine(logicalSide)?.kind : undefined,
+      );
+      if (exact || matches.length > 0) return true;
+      if (
+        state.prefixChoices.some(
+          (choice) => choice.context === context && choice.keys.startsWith(full),
+        )
+      )
+        return true;
+      return state.prefix !== "";
+    };
+    const searchGuard = (event: KeyboardEvent) => {
+      searching = false;
+      if (controller) {
+        const state = controller.snapshot();
+        if (state.confirmation || state.resize !== null) return;
+      }
+      if (searchWaiting) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      const token = searchToken(event);
+      if (!token || !config.beforeSearch) return;
+      if (controllerHandles(token)) return;
+      const vimState = getCM(view)?.state.vim;
+      if (vimState?.insertMode || vimState?.expectLiteralNext) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      searchWaiting = true;
+      void config.beforeSearch().then(
+        () => {
+          searchWaiting = false;
+          if (viewRef.current !== view) return;
+          flushNow();
+          const cm = getCM(view);
+          if (!cm) return;
+          searching = true;
+          try {
+            if (token === "/" || token === "?") {
+              const vimState = cm.state.vim;
+              if (vimState) vimState.status = `${vimState.status ?? ""}${token}`;
+              Vim.handleKey(cm, token, "user");
+            } else if (!foldMotion(view, token, "user")) {
+              Vim.handleKey(cm, token, "user");
+            }
+          } finally {
+            searching = false;
+          }
+        },
+        () => {
+          searchWaiting = false;
+        },
+      );
+    };
+    view.dom.addEventListener("keydown", searchGuard, true);
     const unmap = controller
-      ? applyVim(view, controller, logicalSide, viewName ?? side, (key, event) => {
-          searchKey =
-            /^[nN*#/?]$/.test(key) && !cm?.state.vim?.expectLiteralNext ? event : undefined;
+      ? applyVim(view, controller, logicalSide, viewName ?? side, (key) => {
+          if (/^[nN*#/?]$/.test(key) && !cm?.state.vim?.expectLiteralNext) startSearching();
           return foldMotion(view, key, "mapping");
         })
       : undefined;
@@ -1585,6 +1761,80 @@ export function Buffer({
     view.scrollDOM.addEventListener("scroll", remember);
     const reportScroll = () => config.onScroll?.(window.position().topLine);
     view.scrollDOM.addEventListener("scroll", reportScroll);
+    const reportTop = () => {
+      const topLine = window.position().topLine;
+      if (topLine === 0) {
+        if (!topCalled && topArmed) {
+          topCalled = true;
+          config.onTopReached?.();
+        }
+      } else topCalled = false;
+    };
+    const armTop = (callNow: boolean) => {
+      topArmed = true;
+      if (callNow) reportTop();
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (typeof event.deltaY === "number" && event.deltaY >= 0) return;
+      armTop(true);
+    };
+    let touchY: number | null = null;
+    const touchPoint = (event: TouchEvent) => event.touches[0] ?? event.changedTouches[0];
+    const onTouchStart = (event: TouchEvent) => {
+      touchY = touchPoint(event)?.clientY ?? null;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      const point = touchPoint(event);
+      if (!point) return;
+      if (touchY !== null && point.clientY > touchY) topArmed = true;
+      touchY = point.clientY;
+    };
+    const onTouchEnd = () => {
+      touchY = null;
+    };
+    const topUpKeys = new Set([
+      "ArrowUp",
+      "PageUp",
+      "Home",
+      "k",
+      "g",
+      "u",
+      "b",
+      "H",
+      "{",
+      "<C-u>",
+      "<C-b>",
+      "<C-y>",
+    ]);
+    const topDownKeys = new Set([
+      "ArrowDown",
+      "PageDown",
+      "End",
+      "j",
+      "d",
+      "f",
+      "G",
+      "L",
+      "}",
+      " ",
+      "<C-d>",
+      "<C-f>",
+      "<C-e>",
+    ]);
+    const onScrollKey = (event: KeyboardEvent) => {
+      if (event.target !== view.contentDOM || event.isComposing || event.metaKey || event.altKey)
+        return;
+      const key = event.ctrlKey ? `<C-${event.key.toLowerCase()}>` : event.key;
+      if (topUpKeys.has(key)) armTop(true);
+      else if (topDownKeys.has(key)) armTop(false);
+    };
+    view.scrollDOM.addEventListener("scroll", reportTop);
+    view.scrollDOM.addEventListener("wheel", onWheel, { passive: true });
+    view.scrollDOM.addEventListener("touchstart", onTouchStart, { passive: true });
+    view.scrollDOM.addEventListener("touchmove", onTouchMove, { passive: true });
+    view.scrollDOM.addEventListener("touchend", onTouchEnd);
+    view.scrollDOM.addEventListener("touchcancel", onTouchEnd);
+    view.dom.addEventListener("keydown", onScrollKey, true);
 
     return () => {
       if (!temporary) previousAttachment.current = { position: window.position(), restored };
@@ -1611,6 +1861,14 @@ export function Buffer({
       view.dom.removeEventListener("keyup", remember);
       view.scrollDOM.removeEventListener("scroll", remember);
       view.scrollDOM.removeEventListener("scroll", reportScroll);
+      view.scrollDOM.removeEventListener("scroll", reportTop);
+      view.scrollDOM.removeEventListener("wheel", onWheel);
+      view.scrollDOM.removeEventListener("touchstart", onTouchStart);
+      view.scrollDOM.removeEventListener("touchmove", onTouchMove);
+      view.scrollDOM.removeEventListener("touchend", onTouchEnd);
+      view.scrollDOM.removeEventListener("touchcancel", onTouchEnd);
+      view.dom.removeEventListener("keydown", onScrollKey, true);
+      view.dom.removeEventListener("keydown", searchGuard, true);
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
       frameRef.current = null;
       batchRef.current = null;

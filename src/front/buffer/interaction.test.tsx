@@ -3450,6 +3450,7 @@ function mountSplits(
   props: {
     right?: boolean;
     renderRight?: (view: { view: string; target: string }) => ReactNode;
+    beforeSearch?: () => Promise<void>;
   } = {},
 ) {
   const handles: BufferHandle[] = [];
@@ -3464,6 +3465,7 @@ function mountSplits(
             side="main"
             viewName="conversation"
             lines={lines}
+            beforeSearch={props.beforeSearch}
             onReady={(handle) => handles.push(handle)}
           />
         </Frame>
@@ -6027,6 +6029,83 @@ describe("ウィンドウの下の行", () => {
 
     act(() => controller.openCommand());
     expect(within(splitOf("画面 w1")).getByRole("textbox", { name: "コマンド" })).toHaveValue("");
+  });
+
+  it("確認中に n を押すと確認を閉じ、検索の前の履歴の読み込みを始めない", () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    const beforeSearch = vi.fn(async () => {});
+    const { viewOf } = mountSplits(controller, { beforeSearch });
+    const view = viewOf("画面 w1");
+    act(() => view.focus());
+    act(() => {
+      controller.confirm("消しますか?", controller.context(), vi.fn());
+    });
+    fireEvent.keyDown(view.contentDOM, { key: "n" });
+
+    expect({
+      confirmation: controller.snapshot().confirmation,
+      beforeSearch: beforeSearch.mock.calls.length,
+    }).toEqual({ confirmation: null, beforeSearch: 0 });
+  });
+
+  it("n を別のアクションに割り当てた会話画面では、beforeSearch があっても n を検索に使わずアクションを実行する", async () => {
+    const controller = new BufferController({
+      url: "/a",
+      navigate: vi.fn(),
+      keymap: {
+        load: async () => ({
+          version: 1,
+          entries: [{ keys: "n", context: "normal", to: { action: "test.run" } }],
+        }),
+        subscribe: () => () => {},
+        save: vi.fn(),
+      },
+    });
+    const run = register(controller, "test.run", vi.fn(), { views: ["conversation"] });
+    const beforeSearch = vi.fn(async () => {});
+    const { viewOf } = mountSplits(controller, { beforeSearch });
+    await act(async () => {});
+    const view = viewOf("画面 w1");
+    act(() => view.focus());
+    fireEvent.keyDown(view.contentDOM, { key: "n" });
+    await act(async () => {});
+
+    expect({
+      run: run.mock.calls.length,
+      beforeSearch: beforeSearch.mock.calls.length,
+    }).toEqual({ run: 1, beforeSearch: 0 });
+  });
+
+  it("/ をプレフィックスに割り当てた会話画面では、beforeSearch があっても / は検索を始めずプレフィックス待ちになる", async () => {
+    const controller = new BufferController({
+      url: "/a",
+      navigate: vi.fn(),
+      keymap: {
+        load: async () => ({
+          version: 1,
+          entries: [{ keys: "/x", context: "normal", to: { action: "test.run" } }],
+        }),
+        subscribe: () => () => {},
+        save: vi.fn(),
+      },
+    });
+    const run = register(controller, "test.run", vi.fn(), { views: ["conversation"] });
+    const beforeSearch = vi.fn(async () => {});
+    const { viewOf } = mountSplits(controller, { beforeSearch });
+    await act(async () => {});
+    const view = viewOf("画面 w1");
+    act(() => view.focus());
+    fireEvent.keyDown(view.contentDOM, { key: "/" });
+    await act(async () => {});
+
+    expect({
+      prefix: controller.snapshot().prefix,
+      beforeSearch: beforeSearch.mock.calls.length,
+    }).toEqual({ prefix: "/", beforeSearch: 0 });
+
+    fireEvent.keyDown(view.contentDOM, { key: "x" });
+    await act(async () => {});
+    expect(run.mock.calls.length).toBe(1);
   });
 
   it("確認を出すウィンドウと違うウィンドウのコマンド行は閉じずに残す", async () => {

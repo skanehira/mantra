@@ -5,6 +5,8 @@ import { BufferController } from "../../buffer/controller";
 import { Layout } from "../../buffer/Layout";
 import { ConversationCompletion } from "../conversation/completion";
 import type { StockApi } from "./api";
+import { SWRConfig } from "swr";
+import { createConversationApi } from "../conversation/api";
 import { createStockApi } from "./api";
 import { createStockWorkspace } from "./workspace";
 
@@ -252,5 +254,166 @@ test("送った指示の印の行で Enter を押すと、埋め込みの会話�
     expect(f.controller.snapshot().active).toBe("schedule-conversation");
   } finally {
     f.close();
+  }
+});
+
+test("印の移動の前に、読み込んでいない古い記録を全部読み込む", async () => {
+  const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+  controller.notify = vi.fn() as never;
+  let lines = [{ kind: "text" as const, text: "新しい発言", seq: 5, seqLine: 0 }];
+  let position = { line: 0, column: 0, topLine: 0 };
+  const removeWindow = controller.registerWindow("main", {
+    focus: () => {},
+    contains: () => false,
+    name: "会話",
+    view: "conversation",
+    posKey: "/conversations/c1:main",
+    url: "/conversations/c1",
+    lines: () => lines,
+    position: () => ({ ...position }),
+    place: (next) => {
+      position = { line: next.line, column: next.column, topLine: 0 };
+    },
+    scrollCursor: () => {},
+  });
+  const stockApi = {
+    list: vi.fn(async () => [item("c1", "古い発言")]),
+    threads: vi.fn(async () => []),
+    add: vi.fn(),
+    edit: vi.fn(),
+    cancel: vi.fn(),
+    restore: vi.fn(),
+    send: vi.fn(),
+    propose: vi.fn(),
+    close: vi.fn(),
+    finish: vi.fn(),
+  } as unknown as StockApi;
+  const ensureLoaded = vi.fn(async () => {
+    lines = [{ kind: "text" as const, text: "古い発言", seq: 1, seqLine: 0 }, ...lines];
+    position = { ...position, line: position.line + 1 };
+  });
+  const workspace = createStockWorkspace({
+    api: stockApi,
+    controller,
+    conversations: { upload: vi.fn() } as never,
+    env: { clientId: "tab", id: () => "entry", now: () => 0, schedule: () => () => {} },
+    completion: new ConversationCompletion({} as never, {
+      now: () => 0,
+      schedule: () => () => {},
+    }),
+    subscribe: () => () => {},
+    subscribeThread: () => () => {},
+    openFile: vi.fn(),
+    queuedId: () => undefined,
+    lookup: (id) => ({ id, title: "会話" }),
+    ensureLoaded,
+  });
+  const stop = workspace.start();
+  try {
+    workspace.enter({ id: "c1", title: "会話" });
+    await act(async () => {
+      await workspace.session("c1").load();
+    });
+    controller.focus("main");
+    await act(async () => {
+      await controller.run("mark.prev");
+    });
+    expect({
+      calls: ensureLoaded.mock.calls,
+      position,
+      text: lines[position.line]?.text,
+    }).toEqual({
+      calls: [["c1"]],
+      position: { line: 0, column: 0, topLine: 0 },
+      text: "古い発言",
+    });
+  } finally {
+    stop();
+    removeWindow();
+  }
+});
+
+test("右のウィンドウにスレッドを開くと、スレッドの記録はストックのスレッドの窓のセッションが 1 回だけ読む", async () => {
+  const threadEvents: string[] = [];
+  const fetcher = vi.fn<typeof fetch>(async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("/api/conversations/t/events")) {
+      threadEvents.push(url);
+      return Response.json({
+        events: [
+          {
+            seq: 1,
+            createdAt: 1,
+            type: "assistant_text",
+            payload: { text: "スレッドの回答", parent_tool_use_id: null },
+          },
+        ],
+        lastSeq: 1,
+        hasMore: false,
+      });
+    }
+    if (url.endsWith("/api/conversations/t")) {
+      return Response.json({
+        conversation: {
+          id: "t",
+          projectId: "p",
+          projectName: "p",
+          title: "質問",
+          kind: "thread",
+          apiProvider: null,
+          agent: "claude",
+          parentConversationId: "c",
+          cwd: "/p",
+          worktree: null,
+          runState: "idle",
+          stopReason: null,
+          resetsAt: null,
+          lastSeq: 1,
+          lastReadSeq: 0,
+          lastPosition: null,
+          closedAt: null,
+        },
+        draft: null,
+        queue: [],
+        pendingAnswers: null,
+        pendingPermission: null,
+        backgroundWait: null,
+      });
+    }
+    if (url.includes("/commands")) return Response.json({ commands: [], loading: false });
+    if (url.endsWith("/api/conversations/c/stock")) return Response.json({ items: [] });
+    if (url.endsWith("/api/conversations/c/threads")) return Response.json({ threads: [] });
+    throw new Error("Unexpected " + url);
+  });
+  const controller = new BufferController({ url: "/conversations/c?thread=t" });
+  const conversations = createConversationApi(fetcher);
+  const workspace = createStockWorkspace({
+    api: createStockApi(fetcher),
+    controller,
+    conversations,
+    env: { clientId: "tab", id: () => "entry", now: () => 0, schedule: () => () => {} },
+    completion: new ConversationCompletion(conversations, {
+      now: () => 0,
+      schedule: () => () => {},
+    }),
+    subscribe: () => () => {},
+    subscribeThread: () => () => {},
+    openFile: vi.fn(),
+    queuedId: () => undefined,
+    lookup: (id) => ({ id, title: "会話" }),
+  });
+  const stop = workspace.start();
+  controller.openRight({ view: "thread", target: "t", parent: "c" }, { focus: false });
+  const rendered = render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <Layout controller={controller} main={null} renderRight={(view) => workspace.right(view)} />
+    </SWRConfig>,
+  );
+  try {
+    await waitFor(() => expect(screen.getAllByText("スレッドの回答").length).toBeGreaterThan(0));
+    expect(threadEvents).toEqual(["/api/conversations/t/events?before=2&limit=2000"]);
+  } finally {
+    rendered.unmount();
+    stop();
   }
 });

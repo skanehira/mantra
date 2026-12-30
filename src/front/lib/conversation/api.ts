@@ -87,10 +87,12 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
       request(path(id), "GET", undefined, async (response) =>
         conversationSnapshotSchema.parse(await response.json()),
       ),
-    events: (id, after) =>
-      request(`${path(id)}/events?after=${after}&limit=2000`, "GET", undefined, async (response) =>
+    events: (id, range) => {
+      const query = "before" in range ? `before=${range.before}` : `after=${range.after}`;
+      return request(`${path(id)}/events?${query}&limit=2000`, "GET", undefined, async (response) =>
         conversationEventsPageSchema.parse(await response.json()),
-      ),
+      );
+    },
     preview: async (id, signal) => {
       const url = path(id);
       const { conversation } = await request<{ conversation: { cwd: string; lastSeq: number } }>(

@@ -170,12 +170,7 @@ const server = serve(
       recap: createRecapDependencies(
         () => getDatabase().db,
         (id) => getWsHub().conversationRead(id),
-        (parentId) =>
-          getWsHub().notice({
-            kind: "conversation_parts",
-            conversation_id: parentId,
-            parts: ["threads"],
-          }),
+        (parentId) => getWsHub().threadRead(parentId),
       ),
       ime: getImeDependencies(env.anthyDictionary),
       shell: createShellCandidatesDependencies(getDatabase, {

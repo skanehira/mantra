@@ -73,6 +73,7 @@ import {
   ConversationStore,
   type ArchivedQuestion,
   type ConversationEnvironment,
+  type EventApplication,
   type MessageAttempt,
 } from "./conversation-store";
 import { createConversationActions, type ConversationActions } from "./actions";
@@ -230,6 +231,60 @@ type AnswerPromptState = {
   uploads: Map<string, Promise<void>>;
   uploadSequence: number;
 };
+type SavedLinePosition = {
+  seq?: number;
+  seqLine?: number;
+  seqs?: readonly number[];
+  id?: string;
+  text: string;
+  column: number;
+};
+
+function saveLinePosition(
+  lines: readonly LineInfo[],
+  index: number,
+  column: number,
+): SavedLinePosition | undefined {
+  const line = lines[index];
+  if (!line) return undefined;
+  return {
+    ...(line.seq === undefined ? {} : { seq: line.seq }),
+    ...(line.seqLine === undefined ? {} : { seqLine: line.seqLine }),
+    ...(line.seqs === undefined ? {} : { seqs: line.seqs }),
+    ...(line.id === undefined ? {} : { id: line.id }),
+    text: line.text,
+    column,
+  };
+}
+
+function locateLinePosition(
+  lines: readonly LineInfo[],
+  saved: SavedLinePosition | undefined,
+): number | null {
+  if (!saved) return null;
+  if (saved.seq !== undefined) {
+    const exact: number[] = [];
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
+      if (line.seqs === undefined && line.seq === saved.seq && line.seqLine === saved.seqLine)
+        exact.push(index);
+    }
+    if (exact.length > 0)
+      return exact.find((index) => lines[index].text === saved.text) ?? exact[0]!;
+    const group = lines.findIndex((line) => line.seqs?.includes(saved.seq!));
+    if (group >= 0) return group;
+  }
+  if (saved.seqs !== undefined && saved.seqs.length > 0) {
+    const group = lines.findIndex((line) => line.seqs?.some((seq) => saved.seqs!.includes(seq)));
+    if (group >= 0) return group;
+  }
+  if (saved.id !== undefined) {
+    const byId = lines.findIndex((line) => line.id === saved.id);
+    if (byId >= 0) return byId;
+  }
+  return null;
+}
+
 export class ConversationSession {
   recap?: RecapSession;
   shownRead?: ShownRead;
@@ -245,6 +300,7 @@ export class ConversationSession {
   private loadingUnboundHistory = false;
   private openResults = new Set<number>();
   private openGroups = new Set<number>();
+  private openDiffs = new Set<number>();
   private resultContents = new Map<number, string>();
   private loadingResults = new Map<number, Promise<string>>();
   private sentQuotes = new Map<number, StockItem[]>();
@@ -336,6 +392,7 @@ export class ConversationSession {
       hooks: {
         adopt: (data, preserveDraft, readVersion) => this.adopt(data, preserveDraft, readVersion),
         event: (event, owner, archived) => this.applyEvent(event, owner, archived),
+        rebuild: (applications) => this.rebuildBlocks(applications),
         agentChanged: (revision) => {
           this.dismissRetiredAnswers(revision, "回答する質問が変わりました。読み直してください。");
           if (this.store.question && !this.question) {
@@ -395,10 +452,10 @@ export class ConversationSession {
   private emit(): void {
     this.store.emit();
   }
-  async load(current?: () => boolean): Promise<string> {
+  async load(current?: () => boolean, throughSeq?: number): Promise<string> {
     if (this.handle === null && this.blocks.length === 0) this.loadingUnboundHistory = true;
     try {
-      if (!(await this.store.read(current))) return this.id;
+      if (!(await this.store.read(current, throughSeq))) return this.id;
     } finally {
       if (this.loadingUnboundHistory) {
         this.loadingUnboundHistory = false;
@@ -413,6 +470,141 @@ export class ConversationSession {
     this.emit();
     return this.id;
   }
+  async loadOlder(): Promise<boolean> {
+    if (!this.store.hasOlder || this.store.isLoadingOlder) return false;
+    try {
+      await this.store.loadOlder();
+      return true;
+    } catch {
+      this.controller.notify("前の記録を読み込めませんでした。もう一度読み込んでください", "error");
+      return false;
+    }
+  }
+  async ensureAllLoaded(): Promise<void> {
+    try {
+      while (this.store.hasOlder) await this.store.loadOlder();
+    } catch (error) {
+      this.controller.notify(this.reason(error), "error");
+      throw error;
+    }
+  }
+  private committedLines(): LineInfo[] {
+    return [...this.head, ...this.blocks.flatMap((block) => block.shown)];
+  }
+  private rebuildBlocks(applications: readonly EventApplication[]): void {
+    const data = this.state.data;
+    if (!data) return;
+    const before = this.handle?.position?.();
+    const previous = this.committedLines();
+    const cursorAt = before ? saveLinePosition(previous, before.line, before.column) : undefined;
+    const topAt = before ? saveLinePosition(previous, before.topLine, 0) : undefined;
+    const cwd = data.conversation.cwd;
+    const blocks: Block[] = [];
+    const firstToolUses = new Map<string, Block>();
+    const recordOwners = new Map<number, string>();
+    const subagentSeqs = new Set<number>();
+    const retired = retiredPermissionRequests(this.events);
+    for (const { event, owner, archived } of applications) {
+      if (owner !== null) recordOwners.set(event.seq, owner);
+      for (const archivedQuestion of archived) {
+        const question = archivedQuestion.question;
+        const lines = questionDisplayLines(
+          question,
+          archivedQuestion.answers ?? {},
+          archivedQuestion.answers ? "answered" : "retired",
+          this.id,
+          (urls, index, descriptions) =>
+            this.controller.openImageModal(urls, index, "image", descriptions),
+        );
+        const block: Block = { event: question, lines, shown: [] };
+        if (archivedQuestion.chronological) {
+          const index = blocks.findIndex((entry) => entry.event.seq > question.seq);
+          if (index >= 0) blocks.splice(index, 0, block);
+          else blocks.push(block);
+        } else blocks.push(block);
+      }
+      if (isSubagentRecord(event, owner)) {
+        subagentSeqs.add(event.seq);
+        continue;
+      }
+      if (event.type === "question") continue;
+      let source: ResultSource | undefined;
+      if (event.type === "tool_result") {
+        const use = firstToolUses.get(event.payload.tool_use_id);
+        const follows =
+          use !== undefined && blocks.findLast((block) => block.lines.length > 0) === use;
+        if (use?.event.type === "tool_use") {
+          use.lines = this.toolUseLines(use.event, cwd, event);
+          source = { use: use.event, follows };
+        } else source = { follows };
+      }
+      const lines = this.hidesOpening(event)
+        ? []
+        : event.type === "diff"
+          ? this.diffLines(event, cwd, this.openDiffs.has(event.seq))
+          : event.type === "tool_result"
+            ? this.resultLines(event, source!)
+            : event.type === "tool_use"
+              ? this.toolUseLines(event, cwd, null)
+              : event.type === "permission_request" && retired.has(event.seq)
+                ? [retiredPermissionLine(event)]
+                : this.messageLines(event, cwd);
+      const block: Block = { event, lines, shown: [], ...(source ? { source } : {}) };
+      blocks.push(block);
+      if (event.type === "tool_use" && !firstToolUses.has(event.payload.tool_use_id))
+        firstToolUses.set(event.payload.tool_use_id, block);
+    }
+    const related = data.relatedConversations ?? [];
+    if (related.length) {
+      const targets = relatedTargets(related, this.events);
+      for (const block of blocks) {
+        const extra = targets.get(block.event.seq);
+        if (extra?.length)
+          block.lines = [
+            ...block.lines.filter((line) => !line.id?.startsWith(relatedLinkPrefix)),
+            ...extra,
+          ];
+      }
+    }
+    this.blocks = blocks;
+    this.firstToolUses.clear();
+    for (const [key, value] of firstToolUses) this.firstToolUses.set(key, value);
+    this.recordOwners.clear();
+    for (const [key, value] of recordOwners) this.recordOwners.set(key, value);
+    this.subagentSeqs.clear();
+    for (const seq of subagentSeqs) this.subagentSeqs.add(seq);
+    this.restyle();
+    const next = this.committedLines();
+    let same = 0;
+    while (
+      same < previous.length &&
+      same < next.length &&
+      JSON.stringify(previous[previous.length - 1 - same]) ===
+        JSON.stringify(next[next.length - 1 - same])
+    )
+      same += 1;
+    const clearHint = this.emptyHintText !== null && next.length > 0;
+    if (clearHint) this.emptyHintText = null;
+    if (!clearHint && same === previous.length && next.length >= previous.length) {
+      const prefix = next.slice(0, next.length - previous.length);
+      if (prefix.length > 0) this.handle?.prepend(prefix);
+    } else {
+      const cursorLine = locateLinePosition(next, cursorAt);
+      const topLine = locateLinePosition(next, topAt);
+      this.handle?.replaceAll(next, {
+        ...(cursorLine !== null && cursorAt
+          ? { position: { line: cursorLine, column: cursorAt.column } }
+          : {}),
+        ...(topLine !== null ? { topLine } : {}),
+      });
+    }
+    this.installQuestionActions();
+    for (const block of blocks)
+      if (block.event.type === "diff") this.installDiffAction(block.event.seq);
+    this.refreshTail();
+    this.emit();
+  }
+
   private adopt(data: Snapshot, preserveDraft: boolean, readVersion: number): void {
     const previousRevision = this.store.expectedAgentRevision ?? 0;
     const previousDraft = this.state.data?.draft;
@@ -920,6 +1112,7 @@ export class ConversationSession {
   hasQuestion = (): boolean => this.question !== null;
   private emptyConversation(): boolean {
     return (
+      !this.store.hasOlder &&
       !this.blocks.some((block) => block.lines.length > 0) &&
       !this.question &&
       !this.state.data?.queue.length
@@ -1850,7 +2043,9 @@ export class ConversationSession {
     }
     const firstEvent = this.events[0];
     const scheduleStarted =
-      firstEvent?.type === "user_message" && firstEvent.payload.origin === "schedule";
+      data.conversation.firstEventOrigin !== undefined
+        ? data.conversation.firstEventOrigin === "schedule"
+        : firstEvent?.type === "user_message" && firstEvent.payload.origin === "schedule";
     const preparationNotice: LineInfo[] =
       !data.conversation.ended &&
       preparation?.state === "ready" &&
@@ -3273,6 +3468,8 @@ export class ConversationSession {
   expandDiff(seq: number, open: boolean): void {
     const block = this.blocks.find((block) => block.event.seq === seq);
     if (block?.event.type !== "diff" || !this.state.data) return;
+    if (open) this.openDiffs.add(seq);
+    else this.openDiffs.delete(seq);
     this.replaceBlock(block, this.diffLines(block.event, this.state.data.conversation.cwd, open));
     if (this.view === "stock-thread") this.emit();
   }
@@ -3358,6 +3555,25 @@ export class ConversationSession {
     return agent === undefined ? null : (this.launchInBody(agent)?.event.seq ?? null);
   }
   openRecord(
+    seq: number,
+    seqLine?: number,
+  ): RecordTarget | undefined | Promise<RecordTarget | undefined> {
+    if (this.store.hasOlder && (this.store.oldestSeq === null || seq < this.store.oldestSeq)) {
+      return this.loadThroughSeq(seq).then(
+        () => this.openLoadedRecord(seq, seqLine),
+        (error: unknown) => {
+          this.controller.notify(this.reason(error), "error");
+          return undefined;
+        },
+      );
+    }
+    return this.openLoadedRecord(seq, seqLine);
+  }
+  private async loadThroughSeq(seq: number): Promise<void> {
+    while (this.store.hasOlder && (this.store.oldestSeq === null || this.store.oldestSeq > seq))
+      await this.store.loadOlder();
+  }
+  private openLoadedRecord(
     seq: number,
     seqLine?: number,
   ): RecordTarget | undefined | Promise<RecordTarget | undefined> {

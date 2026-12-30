@@ -163,8 +163,10 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
   let ids = 0;
   const api = {
     get: vi.fn(async (_id: string) => structuredClone(data)),
-    events: vi.fn(async (_id: string, after: number) => ({
-      events: events.filter((event) => event.seq > after),
+    events: vi.fn(async (_id: string, range: { after: number } | { before: number }) => ({
+      events: events.filter((event) =>
+        "before" in range ? event.seq < range.before : event.seq > range.after,
+      ),
       lastSeq: events.at(-1)?.seq ?? 0,
       hasMore: false,
     })),

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { ReadyScreen, ScreenLoader } from "../../App";
 import type { ServerMessage } from "../../../shared/ws";
 import {
+  isThreadRight,
   isTimelineView,
   projectFileTreeView,
   rightGuide,
@@ -208,6 +209,9 @@ export function createConversationWorkspace(
           .get(id)
           ?.snapshot()
           .data?.queue.find((queued) => queuedStockIds(queued).includes(item))?.id,
+      ensureLoaded: async (id) => {
+        await sessions.get(id)?.ensureAllLoaded();
+      },
       prepareThread: (thread, parent) => {
         subagents.attach(thread, parent);
         if (!recap) return;
@@ -297,7 +301,7 @@ export function createConversationWorkspace(
       realtime,
       filesApi,
       getConversation,
-      (id, after) => api.events(id, after),
+      (id, after) => api.events(id, { after }),
       (message) => controller.notify(message, "error"),
       (id) => [...active.keys()].find((session) => session.id === id)?.receivedThrough(),
     );
@@ -375,10 +379,11 @@ export function createConversationWorkspace(
   const loadConversation = async (
     id: string,
     current?: () => boolean,
+    throughSeq?: number,
   ): Promise<ConversationSession> => {
     const session = sessionFor(id);
     session.recap?.visibility(visible);
-    await session.load(current);
+    await session.load(current, throughSeq);
     return session;
   };
   const subscribeTimeline = (monitor: WorkMonitor, splitId?: string) => {
@@ -584,7 +589,9 @@ export function createConversationWorkspace(
         controller.update({});
         return files.render(route, root, opening, fileResolved(initial));
       }
-      const session = await loadConversation(route.id);
+      const routeSeq = Number(new URLSearchParams(route.query).get("seq"));
+      const throughSeq = Number.isSafeInteger(routeSeq) && routeSeq > 0 ? routeSeq : undefined;
+      const session = await loadConversation(route.id, undefined, throughSeq);
       const parent = session.snapshot().data?.conversation.parentConversationId;
       if (files && parent && !storedConversation(parent)) await getConversation(parent);
       controller.update({});
@@ -669,7 +676,11 @@ export function createConversationWorkspace(
         />
       ) : null;
     }
-    return lifecycle?.right(view) ?? null;
+    return (
+      lifecycle?.right(view, {
+        waitForStock: stock !== undefined && isThreadRight(view),
+      }) ?? null
+    );
   };
   const currentProject = () => {
     const route = parseRoute(controller.options.url ?? "/");

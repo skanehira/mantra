@@ -391,6 +391,7 @@ it.each([
       ).toEqual(["前提の答え", ...partial.split("\n")]),
     );
     fireEvent.keyDown(view.contentDOM, { key: "/" });
+    await waitFor(() => expect(view.dom.querySelector(".cm-vim-panel input")).not.toBeNull());
     const input = view.dom.querySelector(".cm-vim-panel input")!;
     fireEvent.input(input, { target: { value: "one" } });
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });

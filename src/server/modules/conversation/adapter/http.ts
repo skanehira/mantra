@@ -337,18 +337,19 @@ export function createConversationRoutes(
     const parsed = eventPageSchema.safeParse(c.req.query());
     if (!parsed.success) return c.json({ error: invalid }, 400);
     const id = c.req.param("id");
-    const { after, limit } = parsed.data;
-    const events = deps.repository.events(id, after, limit + 1);
+    const { after, before, limit } = parsed.data;
+    const events = deps.repository.events(
+      id,
+      before === undefined ? { after: after ?? 0, limit: limit + 1 } : { before, limit: limit + 1 },
+    );
+    const page = before === undefined ? events.slice(0, limit) : events.slice(-limit);
     return c.json({
-      events: events
-        .slice(0, limit)
-        .map(publicEvent)
-        .map(({ seq, type, payload, createdAt }) => ({
-          seq,
-          type,
-          payload,
-          createdAt,
-        })),
+      events: page.map(publicEvent).map(({ seq, type, payload, createdAt }) => ({
+        seq,
+        type,
+        payload,
+        createdAt,
+      })),
       lastSeq: deps.repository.conversation(id)!.lastSeq,
       hasMore: events.length > limit,
     });

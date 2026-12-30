@@ -1,7 +1,7 @@
 import type { Result } from "neverthrow";
 import type { RecapError } from "../../../../shared/recap/ports";
 export type { RecapError };
-export type SavedRead = { advancedThreadOf: string | null };
+export type SavedRead = { advanced: boolean; advancedThreadOf: string | null };
 export interface RecapRepository {
   saveRead(
     id: string,

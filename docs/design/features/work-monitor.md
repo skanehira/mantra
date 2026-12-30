@@ -45,6 +45,19 @@ AI が裏の作業の終わりを待って番を終えたときは、待って�
 | 計画の催促と定期レポート | デシジョンテーブル, シーケンス | 状態機械: 会話の状態は実行の土台が持つ。催促と報告は記録と時計を照合し、送信・生成・保存の順を守る |
 | 会話の分岐と画面への更新 | シーケンス | 状態機械: 保存した内容を、それぞれの受け手が読み直す |
 
+## 特性と検証
+
+| 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
+| --- | --- | --- | --- | --- | --- |
+| 性能 | ハーネス `performance.md`「よくある手段と考慮すべきこと」「検証の手順」「達成できないとき」 | タイムラインの画面を開いているあいだ、進捗の API の読み直しが速く終わる | インデックスとクエリの見直し (会話の記録から `seq`・`type`・`payload`・`created_at` の 4 列だけを選ぶ) | 読む記録と結果を変えない。`content_z`・`sdk_uuid`・`conversation_id` は読まない。既存の主キーの索引 (`conversation_events (conversation_id, seq)`) だけを使い、新しい索引やマイグレーションは足さない | 条件: 本番のデータベース (709 会話・約 78 万イベント・1.6GB) の `sqlite3 ~/.local/share/mantra/mantra.db ".backup <複製のパス>"` で作った複製と、変更前のコミットの worktree。本番のデータとサーバーには書かない。手順: 変更前のコミットを `git worktree add --detach <一時パス> <変更前のコミット>` で取り出して `vp install` と `vp build` を流し、計測のテスト (`src/server/modules/conversation/adapter/progress-performance.integration.test.ts`) を変更後の worktree に置く。環境変数 `MANTRA_STORAGE_COPY` に複製のパス、`MANTRA_STORAGE_BASELINE_DIR` に変更前の worktree のパスを渡し、`CI=1 vp test --run src/server/modules/conversation/adapter/progress-performance.integration.test.ts` を流す。テストは複製を一時ディレクトリに写し、変更前と変更後の worktree のビルド済みの画面のサーバーをそれぞれ起動する (既存の `storage-performance.integration.test.ts` と同じ形)。操作は複製の会話 01MADFVNR8367F4DGV3WGDYP5S (11,187 件) と 01M98E3MD4F0MVEN0YV89BXX0K (5,336 件・タイムラインのタスク 66 件) への `GET /api/conversations/:id/progress` で、ウォームアップ 1 回のあと、変更前と変更後のサーバーで交互に 5 回ずつ測り、計測値・中央値・95%tile と応答の SHA-256 を出力する。あわせて、イベントの問い合わせの `EXPLAIN QUERY PLAN` が主キーの索引 (`conversation_events (conversation_id, seq)`) を使うことを確かめる。合格: 2 つの会話のどちらも、変更後の中央値が変更前の中央値の 90% 以下で、11,187 件の会話は 80% 以下になる (台帳の参考値は、11,187 件で変更前 22.1〜30.9ms (timeline なし)・25.2〜29.1ms (timeline あり)、5,336 件で変更前 23.5〜26.4ms。見込みは 11,187 件で 15〜24ms、5,336 件で 20〜23ms)。変更前より遅くなった操作が無い。変更前と変更後の worktree で応答の SHA-256 が一致する。達成できないときは、プレイブックの「達成できないとき」に従い 3 回まで直して再計測し、届かなければ目標を緩めるか設計を変えるかを開発者に聞く |
+
+当てはまらないと確認した特性:
+- セキュリティ (外部からの入力や認証・権限を扱わない)
+- アクセシビリティ (画面の操作と見た目を変えない)
+- データ量・境界 (読む列は減るが、保存するデータと上限は変えない)
+- 同時実行・二重実行 (読み取りだけで、状態を変えない)
+- 外部依存・障害 (外部のサービスを呼ばない)
+
 ## 入出力と振る舞い
 
 ### この機能の前提
@@ -803,6 +816,7 @@ issue ごとの木の立て方と、止まったときの記録は `features/con
 - `history` と `reports` は新しい順、`comments` と `unresolvedComments` は古い順に返す
 - `status` の値は、プラグインと同じ `pending`・`in_progress`・`completed`・`blocked` である
 - `readError` は、タイムラインの読み取りに失敗したときに理由を入れ、そのときの `timeline` は `null` にする。画面は同じ会話の直前の取得結果を使う。会話そのものの読み取りに失敗した場合は API のエラー応答にする
+- イベントは、会話の記録から `seq`・`type`・`payload`・`created_at` の 4 列だけを選んで読む。`content_z`・`sdk_uuid`・`conversation_id` は読まない。読む記録と結果は変えない
 - 失敗: 会話が無ければ 404 `not_found`
 
 ### 配信
@@ -870,6 +884,9 @@ issue ごとの木の立て方と、止まったときの記録は `features/con
 | 続きの依頼、相談の前置き、止める操作 | UI | `src/front/lib/work-actions.ts` | 足す |
 | タスクが初めて進行中になった時刻と最後に完了になった時刻を、木を再生するときの変更から求め、API のタスクに足す | 共有 | `src/shared/progress/timeline-replay.ts`, `src/shared/progress/schema.ts` | 足す |
 | 進捗の API のタスクに、会話の記録から求めた `workTimeMs` と `growingSince` を足す。完了のカードのタスクの時間の合計も、会話の記録から求めたタスクの作業時間で求める | ユースケース / 共有 | `src/server/modules/conversation/usecase/conversation-progress.ts`, `src/shared/progress/done-work.ts` | 足す |
+| 進捗の API のイベント読み込みで、会話の記録から `seq`・`type`・`payload`・`created_at` の 4 列だけを選ぶ → conversation_events | インフラ (Repository) | `src/server/modules/conversation/adapter/progress-repository.ts` | 足す |
+| 4 列だけを選んで読んだ結果から組み立てた進捗の API の応答が、全列を読んだときと同じになることの結合テスト | テスト | `src/server/modules/conversation/adapter/progress-routes.test.ts` | 足す |
+| 本番のデータの複製で、進捗の API の処理の時間、応答の SHA-256、実行計画を確かめる計測のテスト | テスト | `src/server/modules/conversation/adapter/progress-performance.integration.test.ts` | 作る |
 | タイムラインを表示しているあいだ、作業時間の増え方が変わる記録で進捗の API を読み直す (PC とスマホ) | UI | `src/front/lib/conversation/work-monitor.tsx`, `src/front/phone/screens/ReadScreens.tsx` | 足す |
 | タスクにかかった時間の文 (タスクの状態と確定分と増えている区間の始まりと今の時刻とランナーとつながっているかから、`—` か経過の文を返す純粋な関数) | UI | `src/front/lib/timeline-lines.ts` | 足す |
 | タスクの一覧の「時間」の列 (右寄せ) と、タスクの詳細の「時間」の行 | UI | `src/front/components/timeline-pane.tsx`, `src/front/components/task-detail-pane.tsx` | 足す |
@@ -909,7 +926,7 @@ issue ごとの木の立て方と、止まったときの記録は `features/con
 10. 端末と画面をまたぐこと: タイムラインは計画の操作の表と報告から求め、どの端末でも同じ内容を出す。作業中の表示は、PC とスマホとも会話の本文の末尾の同じ位置に出す。開発者が始めた会話の工程はサーバーに持ち、どの端末でも同じになる。相談の書きかけは、会話の書きかけとして端末の間で共有する。開いている木、タイムラインを開いているか、カーソルの位置はタブごとに持つ (P3)
 11. 並びと数え方: タスクは木ごとに深さ優先、定期レポートは新しい順、概要の決定事項・確認待ち・次の作業は AI が返した順で最後の 5 件まで、履歴は新しい順、コメントは古い順に並べる。末端のタスクは子の無いタスクを数える。作業時間の数え方は「作業の状況の求め方」に従う。タスクにかかった時間は、初めて進行中になった時刻から、完了なら最後に完了になった時刻まで、そうでなければ今までのうち、AI が作業していた時間の合計を数える。開発者待ちと止まっていた時間は数えない。番の経過は今の番の始まりか、その後に質問や許可の確認に答えた時刻の新しいほうから、木の経過は木を足した時刻から数える。質問や許可の確認に答えると、答えた時刻から数え直すので、答える前の時間は番の経過に入らない。トークンの数も同じ起点から数え、画面は起点のイベントを受けた時点で、前の起点からの数を捨てる。出力の速さは、今のメッセージの最初のトークンから数える。裏の作業を待つ会話の表示の内訳は、サブエージェント・ワークフロー・コマンド・Monitor・そのほかの作業の順に並べる。起動からの時間は最も早い起動から、最後の活動からの時間は最も新しい活動から数える
 11. 並びと数え方: タスクは木ごとに深さ優先、定期レポートは新しい順、履歴は新しい順、コメントは古い順に並べる。末端のタスクは子の無いタスクを数える。作業時間の数え方は「作業の状況の求め方」に従う。タスクにかかった時間は、初めて進行中になった時刻から、完了なら最後に完了になった時刻まで、そうでなければ今までのうち、AI が作業していた時間の合計を数える。開発者待ちと止まっていた時間は数えない。番の経過は今の番の始まりか、その後に質問や許可の確認に答えた時刻の新しいほうから、木の経過は木を足した時刻から数える。質問や許可の確認に答えると、答えた時刻から数え直すので、答える前の時間は番の経過に入らない。トークンの数も同じ起点から数え、画面は起点のイベントを受けた時点で、前の起点からの数を捨てる。出力の速さは、今のメッセージの最初のトークンから数える。`木` の行は木の本数の順に並べ、止まっている木と進行中の木が混ざるときは、木を足した時刻の新しい順に並べる。裏の作業を待つ会話の表示の内訳は、サブエージェント・ワークフロー・コマンド・Monitor・そのほかの作業の順に並べる。起動からの時間は最も早い起動から、最後の活動からの時間は最も新しい活動から数える
-12. 既存への波及: 作業中の表示をステータス行から外したので、`src/front/buffer/StatusLine.test.tsx`、`src/front/lib/status-line/status-line.test.tsx`、`src/front/components/waiting-line.test.tsx`、`e2e/work-monitor.spec.ts` のステータス行の作業中の表示を確かめるテストを、会話の本文の作業中の表示に直す。`activity` から `stageStartedAt` を消し、一覧のカードに `workTime` を足す。テストの見本と期待値 (`src/shared/activity/stage.test.ts`、`src/shared/activity/stage.prop.test.ts`、`src/front/components/working-line.test.tsx`、`src/server/modules/conversation/adapter/progress-routes.test.ts`、`src/server/modules/inbox/`、`src/front/components/board/inbox-board.test.ts`、`src/front/phone/screens/ListScreens.test.tsx`、`src/front/phone/screens/ConversationScreen.test.tsx`、`src/front/lib/inbox.test-support.ts`、`src/front/pages/inbox.test.tsx`、`src/front/pages/project.test.tsx`) を合わせる。`e2e/work-monitor.spec.ts` は作業中の表示の工程と時間の部分を確かめていれば合わせる。UI_SKETCH.html の作業中の表示と一覧の例を作業時間に合わせる。マイグレーションで足した `conversation_work` は空で始まり、ランナーの起動時の写しが埋める。そのあいだは作業時間の行が無い会話があり、画面は工程の名前だけを出す。タスクの時間から開発者待ちと止まっていた時間を外し、`docs/design/USECASES.md` の BR-140 と US-069・US-081 の受け入れ基準を合わせる。`docs/design/features/stats.md`「時間の内訳の求め方」と `docs/design/features/inbox.md`「完了のカードの作業にかかった時間」を合わせる。`src/shared/stats/time-breakdown.ts`・`src/shared/stats/time-breakdown.test.ts`・`src/shared/stats/time-breakdown.prop.test.ts`・`src/shared/activity/work-time.ts`・`src/shared/activity/work-time.test.ts`・`src/shared/activity/work-time.prop.test.ts`・`src/shared/progress/schema.ts`・`src/server/modules/conversation/usecase/conversation-progress.ts`・`src/server/modules/conversation/adapter/progress-routes.test.ts`・`src/front/lib/timeline-lines.ts`・`src/front/lib/timeline-lines.test.ts`・`src/front/components/timeline-pane.tsx`・`src/front/components/timeline-pane.test.tsx`・`src/front/components/timeline-pane.interaction.test.tsx`・`src/front/components/task-detail-pane.tsx`・`src/front/components/task-detail-pane.test.tsx`・`src/front/lib/conversation/work-monitor.tsx`・`src/front/phone/screens/ReadScreens.tsx`・`src/front/phone/screens/ReadScreens.test.tsx`・`src/front/pages/terminal/terminal-page.test.tsx`・`src/shared/progress/timeline-replay.prop.test.ts`・`e2e/work-monitor.spec.ts` を合わせる。`docs/design/features/phone.md`「タイムラインの行」を合わせる。
+12. 既存への波及: 作業中の表示をステータス行から外したので、`src/front/buffer/StatusLine.test.tsx`、`src/front/lib/status-line/status-line.test.tsx`、`src/front/components/waiting-line.test.tsx`、`e2e/work-monitor.spec.ts` のステータス行の作業中の表示を確かめるテストを、会話の本文の作業中の表示に直す。`activity` から `stageStartedAt` を消し、一覧のカードに `workTime` を足す。テストの見本と期待値 (`src/shared/activity/stage.test.ts`、`src/shared/activity/stage.prop.test.ts`、`src/front/components/working-line.test.tsx`、`src/server/modules/conversation/adapter/progress-routes.test.ts`、`src/server/modules/inbox/`、`src/front/components/board/inbox-board.test.ts`、`src/front/phone/screens/ListScreens.test.tsx`、`src/front/phone/screens/ConversationScreen.test.tsx`、`src/front/lib/inbox.test-support.ts`、`src/front/pages/inbox.test.tsx`、`src/front/pages/project.test.tsx`) を合わせる。`e2e/work-monitor.spec.ts` は作業中の表示の工程と時間の部分を確かめていれば合わせる。UI_SKETCH.html の作業中の表示と一覧の例を作業時間に合わせる。マイグレーションで足した `conversation_work` は空で始まり、ランナーの起動時の写しが埋める。そのあいだは作業時間の行が無い会話があり、画面は工程の名前だけを出す。タスクの時間から開発者待ちと止まっていた時間を外し、`docs/design/USECASES.md` の BR-140 と US-069・US-081 の受け入れ基準を合わせる。`docs/design/features/stats.md`「時間の内訳の求め方」と `docs/design/features/inbox.md`「完了のカードの作業にかかった時間」を合わせる。`src/shared/stats/time-breakdown.ts`・`src/shared/stats/time-breakdown.test.ts`・`src/shared/stats/time-breakdown.prop.test.ts`・`src/shared/activity/work-time.ts`・`src/shared/activity/work-time.test.ts`・`src/shared/activity/work-time.prop.test.ts`・`src/shared/progress/schema.ts`・`src/server/modules/conversation/usecase/conversation-progress.ts`・`src/server/modules/conversation/adapter/progress-routes.test.ts`・`src/front/lib/timeline-lines.ts`・`src/front/lib/timeline-lines.test.ts`・`src/front/components/timeline-pane.tsx`・`src/front/components/timeline-pane.test.tsx`・`src/front/components/timeline-pane.interaction.test.tsx`・`src/front/components/task-detail-pane.tsx`・`src/front/components/task-detail-pane.test.tsx`・`src/front/lib/conversation/work-monitor.tsx`・`src/front/phone/screens/ReadScreens.tsx`・`src/front/phone/screens/ReadScreens.test.tsx`・`src/front/pages/terminal/terminal-page.test.tsx`・`src/shared/progress/timeline-replay.prop.test.ts`・`e2e/work-monitor.spec.ts` を合わせる。`docs/design/features/phone.md`「タイムラインの行」を合わせる。 進捗の API のイベント読み込みを 4 列の選択に替えても、応答の JSON と読む記録は変えない。`src/server/modules/conversation/adapter/progress-routes.test.ts` の期待値は今のまま通る。
 
 ## テスト方針
 
@@ -1015,6 +1032,10 @@ issue ごとの木の立て方と、止まったときの記録は `features/con
 - E2E は、前提データとして、作業中の会話と、その会話が保存した計画ツールの呼び出しと結果を用意する。ランナーの記録の保存を通さずに前提データを書くときは、計画の操作の表と要約の表の行も同じ内容で書く。端末用プラグインは入れない
 - 計画の写しの結合テストは、本物の SQLite に、分岐時に引き継いだ操作・移行した操作・旧ツールとアプリの計画ツールの呼び出しと結果を持つ会話を用意し、ランナーの起動の写しのあとの木を、同じ記録から読み出していた木と比べる
 - 一覧の行の単体テストの前提には、番の終わりのあとに、サブエージェントの記録とタスクの集合の記録が足されて `last_seq` が進んだ会話を入れる (`features/inbox.md`「一覧のセクション分け」の番の終わりの判定)
+
+
+- 進捗の API のイベント読み込みは、本物の SQLite に会話の記録を書いて結合テストで確かめる。`seq`・`type`・`payload`・`created_at` の 4 列だけを選んで読んだ結果から組み立てた応答が、全列を読んだときと同じになる。`content_z` を持つ `tool_result` の記録と、`sdk_uuid` を持つ記録を含める
+- 性能の検証は、本番のデータベースの複製を環境変数 `MANTRA_STORAGE_COPY` で渡したときだけ流す。複製は `sqlite3 ~/.local/share/mantra/mantra.db ".backup <複製のパス>"` で作り、本番のデータとサーバーには書かない。変更前のコミットの worktree に計測のテストを写して流す
 
 E2E 対象動線: （US-024）作業中の会話を見て、タイムラインを開き、止めるまでを、Vim と同じ操作感のキーボード操作だけで行える
 

@@ -31,7 +31,7 @@ async function loadThread(api: ConversationApi, id: string, parentId: string) {
   const events: Event[] = [];
   let after = 0;
   while (true) {
-    const page = await api.events(id, after);
+    const page = await api.events(id, { after });
     events.push(...page.events);
     if (!page.hasMore) break;
     const next = page.events.at(-1)?.seq ?? after;
@@ -89,16 +89,18 @@ export function ThreadPreview({
   parentId,
   subscribe,
   showConversation,
+  waitForStock = false,
 }: {
   api: ConversationApi;
   id: string;
   parentId: string;
   subscribe: LifecycleFeed;
   showConversation: (id: string) => () => void;
+  waitForStock?: boolean;
 }) {
   const controller = useContext(BufferControllerContext);
   const { data, error } = useLifecycleData(
-    ["thread-preview", api, id, parentId],
+    waitForStock ? null : ["thread-preview", api, id, parentId],
     () => loadThread(api, id, parentId),
     subscribe,
     "conversation:" + id,

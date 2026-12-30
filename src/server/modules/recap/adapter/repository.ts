@@ -41,6 +41,7 @@ export function createRecapRepository(database: () => Database): RecapRepository
                 .run();
             const advanced = (read()?.lastReadSeq ?? before.lastReadSeq) > before.lastReadSeq;
             return {
+              advanced,
               advancedThreadOf: advanced && before.kind === "thread" ? before.parentId : null,
             };
           }),
