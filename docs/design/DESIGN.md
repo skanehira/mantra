@@ -73,13 +73,18 @@ flowchart LR
 | `src/front` | SPA。`pages`、`components`、`buffer` (画面の土台のうち Vim のバッファ、キー、ウィンドウの並び)、`items` (画面の土台のうち部品のウィンドウと値の欄)、`phone` (スマホの画面。`buffer` のキーとウィンドウ、`items` を使わない)、`lib` (API・配信・状態と、会話の行の組み立て。PC とスマホが共有する) |
 | `src/server` | 画面のサーバー。`main.ts` (入口)、`app.ts` (組み立て)、`modules/<コンテキスト>/{domain,usecase,adapter}`。プロセスに 1 つだけ置く部品として `runtime.ts` (データベースの接続と WebSocket の受け口)、`ws-hub.ts` (配信)、`runner-link.ts` (ランナーとの接続) |
 | `src/runner` | ランナー。`main.ts` (入口)、`app.ts` (組み立て)、`modules/<コンテキスト>/{domain,usecase,adapter}` |
-| `src/shared` | 画面・サーバー・ランナーが共有する型と Zod のスキーマ (API の入出力、イベント、プロセスの間のやりとり、データベースのスキーマ)。入出力を持たないドメインの関数 (例: 会話の工程の決め方) と、複数のプロセスが共有する IO の補助 (`git` とコマンドの実行、ファイルの読み取り、DB の接続) も置く |
+| `src/shared` | 画面・サーバー・ランナーが共有する型と Zod のスキーマ (API の入出力、イベント、プロセスの間のやりとり、データベースのスキーマ)。入出力を持たないドメインの関数 (例: 会話の工程の決め方) と、複数のプロセスやコンテキストが共有する Port と型、複数のプロセスが共有する IO の補助 (`git` とコマンドの実行、ファイルの読み取り、DB の接続) も置く |
 | `harness/` | ハーネスの原本と、Codex 用のサブエージェントの生成物と生成の道具。Claude Code のプラグインの形で置く。アプリのコードではなく、アプリから import しない (`features/harness.md`「置き場所」) |
 
 - `domain` はフレームワークにも外側の層にも依存しない。`usecase` は `domain` だけに依存する。`src/front` は `src/server` と `src/runner` を import しない。境界は lint で強制する (PoC `vite-plus-node-stack`)
+- 画面のコードは、Node の組み込みモジュールか Node 専用のライブラリ (`better-sqlite3`、`sharp`、`node-pty`、`drizzle-orm`) を import する `src/shared` のモジュールを import できない
+- 共有のモジュールを通してそのようなモジュールに届く `src/shared` のモジュールも import できない。境界は lint で強制する
 - 外界 (Agent SDK、Codex の app-server、`git`、`gh`、時計、乱数、Tailscale、Web Push) は `domain` の Port で受け、組み立ての場所で実物を渡す。テストでは偽物に差し替える
 - コンテキストは次の 10 つとする: `conversation`、`recap`、`stock`、`pull-request` (会話の PR の確認)、`workspace` (ワークスペース・プロジェクト・worktree・ファイル・ターミナル)、`inbox` (一覧・未読・通知)、`settings`、`flow` (教訓・改善案)、`ime` (日本語入力の辞書と学習)、`schedule` (定期タスク)
-- AI に渡すアプリのツールの口は、`conversation` のコンテキストの `src/runner/modules/conversation/usecase/app-tool-registry.ts` に置き、ツールの登録はそれぞれのコンテキストの `adapter/` に置く (新しい会話を作るツールは `src/runner/modules/conversation/adapter/`)。どの会話にどのツールを渡すかは `features/conversation.md`「会話の種類ごとに渡すツール」に従う
+- コンテキストは、同じプロセスの他のコンテキストを import できない。境界は lint で強制する。テストの補助 (`test-support`) とテストのファイルは除く
+- 複数のコンテキストが使う型・Port・規則は `src/shared` に置き、コンテキストの実装どうしの結び付けは `src/server/app.ts` と `src/runner/app.ts` (画面のサーバーの worktree とマージの片付けは `src/server/runtime.ts` など) で行う
+
+- AI に渡すアプリのツールの登録の口は、`src/shared/agent-tools.ts` に置き、ツールの登録はそれぞれのコンテキストの `adapter/` に置く (新しい会話を作るツールは `src/runner/modules/conversation/adapter/`)。どの会話にどのツールを渡すかは `features/conversation.md`「会話の種類ごとに渡すツール」に従う
 - 3 つの層は、コンテキストが使う分だけ置く
 - `src/server/modules/identity` はコンテキストではない。テストで接続元を組み立てる補助 (`test-support.ts`) だけを置く
 

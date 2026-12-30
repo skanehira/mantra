@@ -57,8 +57,9 @@ flowchart LR
 - `domain` は、`usecase`・`adapter`・データベース・フレームワーク (Hono、Drizzle ORM、React など) を import できない
 - `usecase` は、`adapter`・データベース・フレームワークを import できない。外界は `domain` に置いた Port で受ける
 - `src/front` は、`src/server` と `src/runner` を import できない。画面と共有する型は `src/shared` に置く
+- `src/front` は、Node の組み込みモジュールや Node 専用のライブラリを使う `src/shared` のモジュールも import できない (DESIGN.md「層と依存の向き」参照)
 - `src/server` と `src/runner` は互いを import できない。共有する型・規則・IO の補助は `src/shared` に置く
-- コンテキストは他のコンテキストの `adapter` を import できない。ランナーの `conversation` は他のコンテキストに依存せず、組み立ては `src/runner/app.ts` で注入する。画面のサーバーの `workspace`・`inbox`・`stock` は `conversation` に依存しない
+- コンテキストは他のコンテキストを import できない。複数のコンテキストが使う型・Port・規則は `src/shared` に置き、コンテキストの実装どうしの結び付けは `src/runner/app.ts` と `src/server/app.ts` (画面のサーバーの worktree とマージの片付けは `src/server/runtime.ts` など) で注入する (DESIGN.md「層と依存の向き」参照)
 
 3 つの層がそろわないコンテキストもある。画面のサーバーの `flow` と `ime` は `adapter` だけを持つ。
 
@@ -92,6 +93,9 @@ flowchart LR
 | `gh/`、`gh-script.ts`、`agent-script.ts` | `gh` の実行器と、`gh` と AI の偽物が読む台本の形 |
 | `workspace/`、`command.ts` | 2 つのプロセスが共有する `git` の実行・ファイルの読み取り・パス検査・コマンド実行の補助 |
 | `activity/`、`pull-request/`、`recap/`、`conversation/` など | 2 つ以上のプロセスが使うドメインの規則。会話の工程の値と分類 (`activity/stage.ts`) と PR の段階の決め方 (`pull-request/pr-stage.ts`) もここにある |
+| `clock.ts`、`agent-port.ts`、`agent-tools.ts`、`conversation/`、`images/` など | 複数のコンテキストが共有する Port と型 (`Clock`、`AgentPort`、`AppToolRegistry`、`ConversationStore`、`RunOptions`、`EndWorktreeTarget` など) |
+
+Node の組み込みモジュールや Node 専用のライブラリを使う共有のモジュールは、画面のコードから import できない。一覧は `scripts/shared-node-boundary.ts` にあり、境界は `vite.config.ts` の lint で強制する。
 
 ## 画面 (`src/front`)
 

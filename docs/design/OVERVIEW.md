@@ -151,6 +151,7 @@ stateDiagram-v2
 | 土台 | [Markdown の折りたたみ](features/markdown-fold.md) | 見出しを開閉し、必要なときだけ長い説明や表を読む |
 | 土台 | [差分の行の表示](features/diff-display.md) | 差分の行の変わった語や記号を濃く示す |
 | 土台 | [実行の土台](features/runtime.md) | AI を動かす部分と画面を分け、出力を保存して届ける |
+| 土台 | [共有の整理](features/shared-cleanup.md) | 境界と重複を防ぐ |
 
 ## 作らないもの
 
