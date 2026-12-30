@@ -327,6 +327,54 @@ it("（US-020）引用の先頭が空行のときは、最初の文字のある�
   }).toEqual({ buttons: 1, before: "> ", line: "> テスト文章" });
 });
 
+it("（US-020）引用の先頭がコードの囲みの記号の行のときは、隠れていないコードの行に「元の箇所へ」を出す", async () => {
+  const items = [sentItem("01", conversationQuote("```\nconst quoted = 1;\n```"), "直して")];
+  const { controller, view } = await openConversation(() => items);
+  await waitFor(() =>
+    expect(controller.windowLines("main").some((line) => line.text === "> const quoted = 1;")).toBe(
+      true,
+    ),
+  );
+  const button = screen.getByRole("button", { name: "元の箇所へ" });
+  const row = button.closest(".cm-line");
+  const index = Array.from(view.contentDOM.querySelectorAll(".cm-line")).indexOf(row as Element);
+
+  expect({
+    buttons: screen.getAllByRole("button", { name: "元の箇所へ" }).length,
+    line: view.state.doc.line(index + 1).text,
+    classes: [...(row as Element).classList].filter((name) => name.startsWith("cm-file-code")),
+    padButton: view.contentDOM.querySelectorAll(".cm-file-code-pad .cm-quote-button").length,
+  }).toEqual({
+    buttons: 1,
+    line: "> const quoted = 1;",
+    classes: ["cm-file-code-line", "cm-file-code-last"],
+    padButton: 0,
+  });
+});
+
+it.each([
+  ["横線の行", "---\n本文", "> 本文"],
+  ["リスト記号と同じ行に始まるコードの囲みの記号の行", "- ```js\n  code\n  ```", ">   code"],
+  ["コードの囲みの中のチルダの行", "```\n~~~\n```", "> ~~~"],
+])(
+  "（US-020）引用の先頭が%sのときは、隠れていない最初の文字のある行に「元の箇所へ」を出す",
+  async (_name, quote, line) => {
+    const items = [sentItem("01", conversationQuote(quote), "直して")];
+    const { controller, view } = await openConversation(() => items);
+    await waitFor(() =>
+      expect(controller.windowLines("main").some((entry) => entry.text === line)).toBe(true),
+    );
+    const button = screen.getByRole("button", { name: "元の箇所へ" });
+    const row = button.closest(".cm-line");
+    const index = Array.from(view.contentDOM.querySelectorAll(".cm-line")).indexOf(row as Element);
+
+    expect({
+      buttons: screen.getAllByRole("button", { name: "元の箇所へ" }).length,
+      line: view.state.doc.line(index + 1).text,
+    }).toEqual({ buttons: 1, line });
+  },
+);
+
 it("（US-020）先頭 2 行が空行で畳まれている引用の「元の箇所へ」は「… 残り n 行」の行にあり、押すと全文を開かずに元の AI の発言へ移る", async () => {
   const items = [sentItem("01", conversationQuote("\n\n\nテスト文章"), "直して")];
   const { controller } = await openConversation(() => items);

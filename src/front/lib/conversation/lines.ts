@@ -14,6 +14,7 @@ import {
   questionCallDisplay,
 } from "../../../shared/recap/tool-questions";
 import { imageUrl } from "../files/markdown-images";
+import { linesWithVisibleText } from "../files/markdown-visible";
 import {
   modalQuestionImages,
   questionImageDescriptions,
@@ -855,9 +856,6 @@ function plain(line: LineInfo): LineInfo {
   delete copy.markdown;
   return copy;
 }
-function blankQuoteLine(text: string): boolean {
-  return /^[ \t]*(?:>[ \t]*)*$/.test(text);
-}
 export function withSentQuotes(
   lines: readonly LineInfo[],
   cards: readonly SentQuoteCard[],
@@ -914,9 +912,9 @@ export function withSentQuotes(
     const start = at(first);
     const buttonOffset =
       quote.kind === "conversation"
-        ? Array.from({ length: shown }, (_, offset) => lines[start + offset]).findIndex(
-            (body) => !blankQuoteLine(body.text),
-          )
+        ? linesWithVisibleText(
+            lines.slice(start, start + shown).map((body) => body.text),
+          ).findIndex(Boolean)
         : -1;
     const folded = shown < count;
     const buttonOnLast = quote.kind === "conversation" && buttonOffset < 0;

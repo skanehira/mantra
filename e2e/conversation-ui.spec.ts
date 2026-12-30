@@ -724,6 +724,10 @@ test("（US-014）PC の会話で、あなたの帯と AI の発言の印と行�
       }
       throw new Error(`文字が見つかりません: ${text}`);
     };
+    const markPseudo = (line: HTMLElement): "::before" | "::after" =>
+      line.classList.contains("cm-file-code-line") || line.classList.contains("cm-file-code-pad")
+        ? "::after"
+        : "::before";
     const markCenter = (line: HTMLElement, pseudo: "::before" | "::after") => {
       const style = getComputedStyle(line, pseudo);
       const box = line.getBoundingClientRect();
@@ -746,7 +750,7 @@ test("（US-014）PC の会話で、あなたの帯と AI の発言の印と行�
     ] as const;
     const rows = cases.map((entry) => {
       const line = findLine(entry.text);
-      const mark = markCenter(line, "::before");
+      const mark = markCenter(line, markPseudo(line));
       const text = textInfo(line, entry.text);
       return {
         name: entry.name,
@@ -762,7 +766,7 @@ test("（US-014）PC の会話で、あなたの帯と AI の発言の印と行�
       };
     });
     const pad = main.querySelector<HTMLElement>(".cm-line.cm-ai-bullet.cm-file-code-pad")!;
-    const padMark = markCenter(pad, "::before");
+    const padMark = markCenter(pad, markPseudo(pad));
     const padBox = pad.getBoundingClientRect();
     const padStyle = getComputedStyle(pad);
     const padContentCenter =
@@ -1417,4 +1421,298 @@ test("（US-016）選択肢の画像をモーダルに開くと、長い説明�
   await page.keyboard.press("Escape");
   await expect(twentyDialog).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("コードの囲みで始まる発言の箱は行の左端から 10px に揃い、印は箱の外の左の余白に出る", async ({
+  page,
+}) => {
+  const now = Date.now();
+  await mockConversationApi(page, {
+    snapshot: conversationSnapshot({ lastSeq: 6, lastReadSeq: 6 }),
+    events: [
+      {
+        seq: 1,
+        createdAt: now - 60_000,
+        type: "user_message",
+        payload: { text: "コードを返します", images: [], origin: "developer" },
+      },
+      {
+        seq: 2,
+        createdAt: now - 50_000,
+        type: "assistant_text",
+        payload: { text: "    const indented = 1;", parent_tool_use_id: null },
+      },
+      {
+        seq: 3,
+        createdAt: now - 40_000,
+        type: "assistant_text",
+        payload: { text: "```\nconst fenced = 1;\n```", parent_tool_use_id: null },
+      },
+      {
+        seq: 4,
+        createdAt: now - 30_000,
+        type: "user_message",
+        payload: { text: "    const userIndented = 1;", images: [], origin: "developer" },
+      },
+      {
+        seq: 5,
+        createdAt: now - 20_000,
+        type: "assistant_text",
+        payload: { text: "普通の文です。", parent_tool_use_id: null },
+      },
+      {
+        seq: 6,
+        createdAt: now - 10_000,
+        type: "user_message",
+        payload: { text: "```\nconst userFenced = 1;\n```", images: [], origin: "developer" },
+      },
+    ],
+  });
+  await page.goto("/conversations/c1");
+  const main = page.locator("[data-main-window]");
+  await expect(main.locator(".cm-line").filter({ hasText: "const indented = 1;" })).toBeVisible();
+  await main.locator(".cm-content").focus();
+  await page.keyboard.press("g");
+  await page.keyboard.press("g");
+  await expect(main.locator(".cm-line").filter({ hasText: "コードを返します" })).toBeInViewport();
+  const measured = await main.evaluate((root) => {
+    const lines = [...root.querySelectorAll<HTMLElement>(".cm-line")];
+    const windowLeft = root.getBoundingClientRect().left;
+    const round = (value: number) => Math.round(value * 100) / 100;
+    const describe = (line: HTMLElement) => {
+      const before = getComputedStyle(line, "::before");
+      const after = getComputedStyle(line, "::after");
+      const lineLeft = line.getBoundingClientRect().left;
+      return {
+        lineLeft: round(lineLeft - windowLeft),
+        box: {
+          content: before.content,
+          left: before.left,
+          fromWindow: round(lineLeft - windowLeft + Number.parseFloat(before.left)),
+          background: before.backgroundColor,
+        },
+        mark: {
+          content: after.content,
+          left: after.left,
+          top: after.top,
+          lineHeight: after.lineHeight,
+          background: after.backgroundColor,
+        },
+      };
+    };
+    const byText = (text: string) => describe(lines.find((line) => line.textContent === text)!);
+    const padsTop = [...root.querySelectorAll<HTMLElement>(".cm-file-code-pad-top")];
+    const padsBottom = [...root.querySelectorAll<HTMLElement>(".cm-file-code-pad-bottom")];
+    return {
+      aiIndented: byText("const indented = 1;"),
+      aiFencedPadTop: describe(padsTop[0]),
+      aiFencedCode: byText("const fenced = 1;"),
+      aiFencedPadBottom: describe(padsBottom[0]),
+      userIndented: byText("const userIndented = 1;"),
+      userFencedPadTop: describe(padsTop[1]),
+      userFencedCode: byText("const userFenced = 1;"),
+      userFencedPadBottom: describe(padsBottom[1]),
+      aiPlain: byText("普通の文です。"),
+    };
+  });
+  const box = {
+    content: '""',
+    left: "10px",
+    fromWindow: 13,
+    background: "rgb(244, 245, 247)",
+  };
+  const bullet = {
+    content: '"•"',
+    left: "0px",
+    top: "0px",
+    background: "rgba(0, 0, 0, 0)",
+  };
+  const arrow = { ...bullet, content: '"›"' };
+  expect({
+    boxes: [
+      measured.aiIndented,
+      measured.aiFencedPadTop,
+      measured.aiFencedCode,
+      measured.aiFencedPadBottom,
+      measured.userIndented,
+      measured.userFencedPadTop,
+      measured.userFencedCode,
+      measured.userFencedPadBottom,
+    ].map((entry) => ({ lineLeft: entry.lineLeft, box: entry.box })),
+    marks: {
+      aiIndented: measured.aiIndented.mark,
+      aiFencedPadTop: measured.aiFencedPadTop.mark,
+      aiFencedCode: measured.aiFencedCode.mark.content,
+      aiFencedPadBottom: measured.aiFencedPadBottom.mark.content,
+      userIndented: measured.userIndented.mark,
+      userFencedPadTop: measured.userFencedPadTop.mark,
+      userFencedCode: measured.userFencedCode.mark.content,
+      userFencedPadBottom: measured.userFencedPadBottom.mark.content,
+    },
+    aiPlain: {
+      before: {
+        content: measured.aiPlain.box.content,
+        left: measured.aiPlain.box.left,
+        background: measured.aiPlain.box.background,
+      },
+      after: measured.aiPlain.mark.content,
+    },
+  }).toEqual({
+    boxes: [
+      { lineLeft: 3, box },
+      { lineLeft: 3, box },
+      { lineLeft: 3, box },
+      { lineLeft: 3, box },
+      { lineLeft: 3, box },
+      { lineLeft: 3, box },
+      { lineLeft: 3, box },
+      { lineLeft: 3, box },
+    ],
+    marks: {
+      aiIndented: { ...bullet, lineHeight: "18.4875px" },
+      aiFencedPadTop: { ...bullet, lineHeight: "16px" },
+      aiFencedCode: "none",
+      aiFencedPadBottom: "none",
+      userIndented: { ...arrow, lineHeight: "18.4875px" },
+      userFencedPadTop: { ...arrow, lineHeight: "16px" },
+      userFencedCode: "none",
+      userFencedPadBottom: "none",
+    },
+    aiPlain: {
+      before: {
+        content: '"•"',
+        left: "0px",
+        background: "rgba(0, 0, 0, 0)",
+      },
+      after: "none",
+    },
+  });
+  await capture(page, "code-start box and mark");
+});
+
+test("（US-020）送信済みの発言の引用の囲みがコードの囲みの記号の行から始まるとき、「元の箇所へ」は隠れないコードの行に収まる", async ({
+  page,
+}) => {
+  const now = Date.now();
+  const quote = (
+    seq: number,
+    line: number,
+    text: string,
+    from: number,
+    to: number,
+    endLine = line,
+    endCol = to,
+  ): StockItem["quote"] => ({
+    kind: "conversation",
+    mode: "line",
+    text,
+    start: { seq, line, col: from },
+    end: { seq, line: endLine, col: endCol },
+  });
+  const item = (
+    id: string,
+    state: StockItem["state"],
+    quoteValue: StockItem["quote"],
+    sentSeq: number | null,
+  ): StockItem => ({
+    id,
+    conversationId: "c1",
+    kind: "instruction",
+    text: "直して",
+    images: [],
+    quote: quoteValue,
+    state,
+    stale: false,
+    sentAt: sentSeq === null ? null : now - 5_000,
+    sentSeq,
+    thread: null,
+  });
+  const body = [
+    "> # 引用する見出し",
+    ">",
+    "> ```",
+    "> const quoted = 1;",
+    "> ```",
+    "",
+    "引用の返信",
+  ].join("\n");
+  await mockConversationApi(page, {
+    snapshot: conversationSnapshot({ lastSeq: 2, lastReadSeq: 2 }),
+    events: [
+      {
+        seq: 1,
+        createdAt: now - 60_000,
+        type: "assistant_text",
+        payload: {
+          text: "# 引用する見出し\n\n```\nconst quoted = 1;\n```",
+          parent_tool_use_id: null,
+        },
+      },
+      {
+        seq: 2,
+        createdAt: now - 30_000,
+        type: "user_message",
+        payload: { text: body, images: [], origin: "stock" },
+      },
+    ],
+    stock: [
+      item("sent-heading", "sent", quote(1, 0, "# 引用する見出し", 0, 8), 2),
+      item("sent-code", "sent", quote(1, 2, "```\nconst quoted = 1;\n```", 0, 3, 4, 3), 2),
+      item("mark-heading", "stocked", quote(2, 0, "# 引用する見出し", 0, 8), null),
+      item("mark-code", "stocked", quote(2, 3, "> const quoted = 1;", 0, 19), null),
+    ],
+  });
+  await page.goto("/conversations/c1");
+  const main = page.locator("[data-main-window]");
+  await expect(main.locator(".cm-quote-line").filter({ hasText: "引用する見出し" })).toBeVisible();
+  await expect(
+    main.locator(".cm-quote-line").filter({ hasText: "const quoted = 1;" }),
+  ).toBeVisible();
+  const buttons = await main.evaluate((root) => {
+    const rect = (element: Element) => element.getBoundingClientRect();
+    const mainRect = rect(root);
+    return [...root.querySelectorAll<HTMLElement>(".cm-quote-button")].map((button) => {
+      const line = button.closest<HTMLElement>(".cm-line")!;
+      const box = rect(button);
+      const lineBox = rect(line);
+      const hit = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+      return {
+        text: button.textContent,
+        headingLine: line.textContent?.includes("引用する見出し") ?? false,
+        codeText: line.textContent?.includes("const quoted = 1;") ?? false,
+        codeLine: line.classList.contains("cm-file-code-line"),
+        padLine: line.classList.contains("cm-file-code-pad"),
+        insideLine:
+          box.left >= lineBox.left - 0.5 &&
+          box.right <= lineBox.right + 0.5 &&
+          box.top >= lineBox.top - 0.5 &&
+          box.bottom <= lineBox.bottom + 0.5,
+        insideWindow: box.left >= mainRect.left - 0.5 && box.right <= mainRect.right + 0.5,
+        hit: hit === button || (hit !== null && button.contains(hit)),
+      };
+    });
+  });
+  expect(buttons).toEqual([
+    {
+      text: "元の箇所へ",
+      headingLine: true,
+      codeText: false,
+      codeLine: false,
+      padLine: false,
+      insideLine: true,
+      insideWindow: true,
+      hit: true,
+    },
+    {
+      text: "元の箇所へ",
+      headingLine: false,
+      codeText: true,
+      codeLine: true,
+      padLine: false,
+      insideLine: true,
+      insideWindow: true,
+      hit: true,
+    },
+  ]);
+  await capture(page, "コードの囲みの引用の「元の箇所へ」がコードの行に収まった状態");
 });

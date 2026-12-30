@@ -102,6 +102,21 @@ function createBufferTheme(side: BufferSide, conversation: boolean): Extension {
   const activeLine = `&.cm-focused > .cm-scroller:not(.${VISUAL_CHAR}) .cm-line.cm-activeLine`;
   const basePad = conversation ? "0" : linePad;
   const baseEnd = conversation ? "0" : lineEnd;
+  const bandMark = {
+    position: "absolute",
+    left: "0",
+    top: "0",
+    paddingTop: "inherit",
+    color: "var(--color-muted)",
+    lineHeight: "var(--mark-line-height, inherit)",
+    pointerEvents: "none",
+    userSelect: "none",
+  } as const;
+  const youBandFirst = `.cm-line.${BAND_YOU}.${BAND_FIRST}:not(.${QUOTE_LINE}):not(.${LINE_MARK})`;
+  const aiBandBullet = `.cm-line.${BAND_AI}.${AI_BULLET}:not(.${LINE_MARK})`;
+  const outsideCodeBox = ":not(.cm-file-code-line):not(.cm-file-code-pad)";
+  const onCodeBox = (base: string) =>
+    `${base}.cm-file-code-line::after, ${base}.cm-file-code-pad::after`;
   return EditorView.theme({
     "&": {
       flex: "1",
@@ -276,29 +291,18 @@ function createBufferTheme(side: BufferSide, conversation: boolean): Extension {
             paddingBottom: "2px",
             backgroundColor: "transparent",
           },
-          [`.cm-line.${BAND_YOU}.${BAND_FIRST}:not(.${QUOTE_LINE}):not(.${LINE_MARK})::before`]: {
+          [`${youBandFirst}${outsideCodeBox}::before`]: {
+            ...bandMark,
             content: '"›"',
-            position: "absolute",
-            left: "0",
-            top: "0",
-            paddingTop: "inherit",
-            color: "var(--color-muted)",
             fontWeight: "500",
-            lineHeight: "var(--mark-line-height, inherit)",
-            pointerEvents: "none",
-            userSelect: "none",
           },
-          [`.cm-line.${BAND_AI}.${AI_BULLET}:not(.${LINE_MARK})::before`]: {
-            content: '"•"',
-            position: "absolute",
-            left: "0",
-            top: "0",
-            paddingTop: "inherit",
-            color: "var(--color-muted)",
-            lineHeight: "var(--mark-line-height, inherit)",
-            pointerEvents: "none",
-            userSelect: "none",
+          [`${aiBandBullet}${outsideCodeBox}::before`]: { ...bandMark, content: '"•"' },
+          [onCodeBox(youBandFirst)]: {
+            ...bandMark,
+            content: '"›"',
+            fontWeight: "500",
           },
+          [onCodeBox(aiBandBullet)]: { ...bandMark, content: '"•"' },
           [`.cm-line.${LINE_MARK}`]: { position: "relative" },
           [`.cm-line.${LINE_MARK}::before`]: {
             content: "attr(data-mark)",

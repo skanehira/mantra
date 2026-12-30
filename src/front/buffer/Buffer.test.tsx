@@ -1164,11 +1164,11 @@ describe("発言の帯と札", () => {
       scheduleFirst: lineClasses(view.state, 6),
       text: view.state.doc.toString(),
       arrow:
-        /\.cm-line\.cm-band-you\.cm-band-first:not\(\.cm-quote-line\):not\(\.cm-line-mark\)::before\s*\{[^}]*content:\s*"›"/.test(
+        /\.cm-line\.cm-band-you\.cm-band-first:not\(\.cm-quote-line\):not\(\.cm-line-mark\):not\(\.cm-file-code-line\):not\(\.cm-file-code-pad\)::before\s*\{[^}]*content:\s*"›"/.test(
           css,
         ),
       bullet:
-        /\.cm-line\.cm-band-ai\.cm-ai-bullet:not\(\.cm-line-mark\)::before\s*\{[^}]*content:\s*"•"/.test(
+        /\.cm-line\.cm-band-ai\.cm-ai-bullet:not\(\.cm-line-mark\):not\(\.cm-file-code-line\):not\(\.cm-file-code-pad\)::before\s*\{[^}]*content:\s*"•"/.test(
           css,
         ),
       label:
@@ -1239,9 +1239,10 @@ describe("発言の帯と札", () => {
         shadow: ai.boxShadow,
       },
       mark: rule(".cm-line.cm-line-mark::before"),
-      bulletSuppressed: /\.cm-line\.cm-band-ai\.cm-ai-bullet:not\(\.cm-line-mark\)::before/.test(
-        css,
-      ),
+      bulletSuppressed:
+        /\.cm-line\.cm-band-ai\.cm-ai-bullet:not\(\.cm-line-mark\):not\(\.cm-file-code-line\):not\(\.cm-file-code-pad\)::before/.test(
+          css,
+        ),
     }).toEqual({
       gutters: 0,
       markClass: true,
@@ -1425,6 +1426,134 @@ describe("発言の帯と札", () => {
           css,
         ),
     }).toEqual({ mark: true, dataMark: "?", box: true, markAfter: true });
+  });
+
+  it("コードの囲みで始まる発言の印は箱の ::before と取り合わず、箱の行の印を ::after に描く", async () => {
+    const ai = (value: string, seq: number, seqLine: number) =>
+      text(value, { seq, seqLine, markdown: true, band: "ai" });
+    const you = (value: string, seq: number, seqLine: number) =>
+      text(value, { seq, seqLine, markdown: true, band: "you" });
+    const { view } = mount({
+      conversation: true,
+      lines: [
+        ai("    const indented = 1;", 1, 0),
+        ai("```", 2, 0),
+        ai("const fenced = 1;", 2, 1),
+        ai("```", 2, 2),
+        you("    const userIndented = 1;", 3, 0),
+        ai("普通の文です。", 4, 0),
+        you("```", 5, 0),
+        you("const userFenced = 1;", 5, 1),
+        you("```", 5, 2),
+      ],
+    });
+    await nextFrame();
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent ?? "")
+      .join("\n");
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((match) =>
+      match[1].split(",").map((part) => ({ selector: part.trim(), body: match[2] })),
+    );
+    const markerRules = (band: string, markClass: string, pseudo: string, mark: string) =>
+      rules.filter(
+        (rule) =>
+          rule.selector.includes(`.${band}`) &&
+          rule.selector.includes(`.${markClass}`) &&
+          rule.selector.includes(pseudo) &&
+          rule.body.includes(`content: "${mark}"`),
+      );
+    const lines = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+    const pick = (value: string) => lines.find((line) => line.textContent === value)!;
+    const has = (value: string, names: string[]) =>
+      names.every((name) => pick(value).classList.contains(name));
+    const describe = (found: { selector: string; body: string }[]) =>
+      found.map((rule) => ({
+        selector: rule.selector,
+        left: /left:\s*0\b/.test(rule.body),
+        top: /top:\s*0\b/.test(rule.body),
+        lineHeight: /line-height:\s*var\(--mark-line-height, inherit\)/.test(rule.body),
+        background: /background/.test(rule.body),
+      }));
+    const excludesBox = (found: { selector: string }[]) =>
+      found.every(
+        (rule) =>
+          rule.selector.includes(":not(.cm-file-code-line)") &&
+          rule.selector.includes(":not(.cm-file-code-pad)"),
+      );
+    const arrowBefore = markerRules("cm-band-you", "cm-band-first", "::before", "›");
+    const arrowAfter = markerRules("cm-band-you", "cm-band-first", "::after", "›");
+    const bulletBefore = markerRules("cm-band-ai", "cm-ai-bullet", "::before", "•");
+    const bulletAfter = markerRules("cm-band-ai", "cm-ai-bullet", "::after", "•");
+    expect({
+      classes: {
+        aiIndented: has("const indented = 1;", ["cm-band-ai", "cm-ai-bullet", "cm-file-code-line"]),
+        aiFencedPadTop: [
+          ...view.contentDOM.querySelectorAll<HTMLElement>(".cm-file-code-pad-top"),
+        ][0].classList.contains("cm-ai-bullet"),
+        aiFencedCode: has("const fenced = 1;", ["cm-file-code-line"]),
+        userIndented: has("const userIndented = 1;", [
+          "cm-band-you",
+          "cm-band-first",
+          "cm-file-code-line",
+        ]),
+        userFencedPadTop: [
+          ...view.contentDOM.querySelectorAll<HTMLElement>(".cm-file-code-pad-top"),
+        ][1].classList.contains("cm-band-first"),
+        userFencedCode: has("const userFenced = 1;", ["cm-file-code-line"]),
+      },
+      boxRule:
+        /\.cm-file-code-line::before,[^{]*\.cm-file-code-pad::before\s*\{[^}]*content:\s*""[^}]*left:\s*var\(--code-box-left, var\(--line-pad, 0px\)\)/.test(
+          css,
+        ),
+      arrowBefore: { count: arrowBefore.length, excludesBox: excludesBox(arrowBefore) },
+      arrowAfter: describe(arrowAfter),
+      bulletBefore: { count: bulletBefore.length, excludesBox: excludesBox(bulletBefore) },
+      bulletAfter: describe(bulletAfter),
+    }).toEqual({
+      classes: {
+        aiIndented: true,
+        aiFencedPadTop: true,
+        aiFencedCode: true,
+        userIndented: true,
+        userFencedPadTop: true,
+        userFencedCode: true,
+      },
+      boxRule: true,
+      arrowBefore: { count: 1, excludesBox: true },
+      arrowAfter: [
+        {
+          selector: expect.stringContaining(".cm-file-code-line::after"),
+          left: true,
+          top: true,
+          lineHeight: true,
+          background: false,
+        },
+        {
+          selector: expect.stringContaining(".cm-file-code-pad::after"),
+          left: true,
+          top: true,
+          lineHeight: true,
+          background: false,
+        },
+      ],
+      bulletBefore: { count: 1, excludesBox: true },
+      bulletAfter: [
+        {
+          selector: expect.stringContaining(".cm-file-code-line::after"),
+          left: true,
+          top: true,
+          lineHeight: true,
+          background: false,
+        },
+        {
+          selector: expect.stringContaining(".cm-file-code-pad::after"),
+          left: true,
+          top: true,
+          lineHeight: true,
+          background: false,
+        },
+      ],
+    });
   });
 });
 
