@@ -198,6 +198,15 @@ export MANTRA_RUNNER_SOCKET="$runner_socket"
 # (vp が HOME から自分の置き場所を探すので、変えると環境が戻る)。そのため Claude のプラグイン・
 # スキル・会話の記録は本物の ~/.claude を使う。
 unset CLAUDE_CONFIG_DIR
+# 親のシェルの接続先・認証・E2E 用の環境変数は引き継がない。引き継ぐと、検証の会話が
+# 別の接続先につながって認証で止まったり、偽物のエージェントや gh が動いたりする
+for key in $(compgen -e); do
+  case "$key" in
+    OLLAMA_API_KEY | FIREWORKS_API_KEY | ANTHROPIC_* | CLAUDE_CODE_* | CLAUDE_MODEL | CLAUDE_MODEL_* | MANTRA_AGENT | MANTRA_AGENT_SCRIPT | MANTRA_GH | MANTRA_APP_REPOSITORY | MANTRA_FAKE_CLOCK | MANTRA_INBOX_CLOSED_SHOWN | MANTRA_BUILD_OUT_DIR)
+      unset "$key"
+      ;;
+  esac
+done
 export MANTRA_VERIFY_PROJECT="$verify_home/project"
 # 会話の作業ディレクトリに使う空のプロジェクト。エージェントの一覧の呼び出しに cwd を渡すので、
 # ホームの外の絶対パスにする (`~` は展開されない)。ハーネスのスキルは、ランナーが mantra の
