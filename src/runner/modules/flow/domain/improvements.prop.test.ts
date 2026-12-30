@@ -5,10 +5,10 @@ import {
   commitMessage,
   hasFlaggedEvidence,
   isCommitRuleMessage,
-  overlappingPaths,
   validateGrouping,
   type GroupingLesson,
 } from "./improvements";
+import { diffHashFromItems } from "../../../../shared/improvements/item-diff";
 
 const segment = fc.stringMatching(/^[a-z][a-z0-9-]{0,7}$/);
 const roots = fc.uniqueArray(segment, { minLength: 1, maxLength: 3 });
@@ -109,15 +109,27 @@ test.prop([
   expect([...counted.values()]).toEqual(Array(count).fill(1));
 });
 
-test.prop([fc.uniqueArray(segment, { maxLength: 5 }), fc.uniqueArray(segment, { maxLength: 5 })])(
-  "同じファイルを変える 2 つの改善案は重なりとして検出され、同じ未反映の一覧に同時に残らない",
-  (left, right) => {
-    const overlap = overlappingPaths(left, right);
-    expect(overlap).toEqual([...new Set(left)].filter((path) => right.includes(path)));
-    const pending = [left];
-    const saved = overlap.length === 0 ? [...pending, right] : pending;
-    const files = saved.flat();
-    expect(new Set(files).size).toBe(files.length);
+test.prop([
+  segment,
+  fc.uniqueArray(segment, { minLength: 1, maxLength: 3 }),
+  fc.uniqueArray(segment, { minLength: 1, maxLength: 3 }),
+])(
+  "同じファイルを変える 2 つの改善案は、変える内容が違えば別の diffHash を持ち、同じ未反映の一覧に並んで残る",
+  (file, left, right) => {
+    fc.pre([...left].sort().join(",") !== [...right].sort().join(","));
+    const before = "元\n";
+    const make = (added: string[]) => [
+      {
+        path: `${file}.md`,
+        before,
+        after: `${before}${added.map((line) => `${line}\n`).join("")}`,
+      },
+    ];
+    const first = make(left);
+    const second = make(right);
+    expect(diffHashFromItems(first)).not.toBe(diffHashFromItems(second));
+    const pending = [...first, ...second];
+    expect(pending.map((item) => item.path)).toEqual([`${file}.md`, `${file}.md`]);
   },
 );
 

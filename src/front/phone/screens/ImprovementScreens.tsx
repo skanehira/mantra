@@ -783,10 +783,7 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
               <div className="px-4 pt-3">
                 <p className="text-[15px] font-bold">{improvement.title}</p>
                 <p className="mt-0.5 text-[12px] text-muted">
-                  {stateWords.text}　{names.full}
-                  {improvement.source === "criteria"
-                    ? names.note
-                    : `${names.note} の ${improvement.branch} ブランチ`}
+                  {stateWords.text}　{names.full}　{names.note}
                 </p>
                 <p className="mt-1 text-[14px] leading-6">{improvement.body}</p>
                 {improvement.cautions.length > 0 ? (

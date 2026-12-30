@@ -549,10 +549,7 @@ export function ImprovementHeading({ improvement }: { improvement: Improvement }
         </span>
       </div>
       <p className="mt-0.5 text-[12px] text-muted">
-        <span className={stateClass}>{stateWords.text}</span>　{names.full}　
-        {improvement.source === "criteria"
-          ? names.note
-          : `${names.note} の ${improvement.branch} ブランチ`}
+        <span className={stateClass}>{stateWords.text}</span>　{names.full}　{names.note}
       </p>
       <p className="mt-1 text-[14px] leading-6">{improvement.body}</p>
       {improvement.cautions.length > 0 ? (

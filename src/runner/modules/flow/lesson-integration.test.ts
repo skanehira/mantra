@@ -1295,11 +1295,7 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
     { kind: "summarized", count: 1, total: 1 },
   ]);
   calls[5]!.release();
-  await reach(8);
-  expect([calls[6]!.purpose, calls[7]!.purpose]).toEqual([
-    "improvement_edits",
-    "improvement_edits",
-  ]);
+  await reach(7, "improvement_edits");
   calls[6]!.release();
   await vi.waitFor(
     () => expect(f.db.select().from(improvements).all().length).toBeGreaterThanOrEqual(1),
@@ -1313,6 +1309,7 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
       .filter((row) => row.kind === "proposal_created")
       .map(({ refId, subject, count }) => ({ refId, subject, count })),
   ).toEqual([{ refId: createdImprovement.id, subject: proposal.title, count: 1 }]);
+  await reach(8, "improvement_edits");
   calls[7]!.release();
   await f.runner.lessons.idle();
   expect(progress()).toEqual([false, null]);
@@ -2294,6 +2291,7 @@ it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら�
     retry: null,
   });
   complete.mockClear();
+  f.db.update(improvements).set({ state: "rejected", rejectReason: "確認" }).run();
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
   expect(scanned().map((row) => row.conversationId)).toEqual(["a", "b"]);

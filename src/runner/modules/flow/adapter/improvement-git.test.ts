@@ -77,9 +77,8 @@ it("任意のコミットで作業場所を作り、コミットしたらブラ�
     })
   )._unsafeUnwrap();
   expect(git(workspace, "rev-parse", "HEAD")).toBe(later);
-  const head = (
-    await port.commit(workspace, new Map([["a.md", "一\n二\n"]]), "改善\n")
-  )._unsafeUnwrap();
+  (await port.writeFiles(workspace, new Map([["a.md", "一\n二\n"]])))._unsafeUnwrap();
+  const head = (await port.commitAll(workspace, "改善\n"))._unsafeUnwrap();
   expect(git(repo, "rev-parse", "HEAD")).toBe(base);
   (await port.updateBranch(repo, "mantra/improve-r", head))._unsafeUnwrap();
   await port.removeWorkspace(repo, workspace);
@@ -187,8 +186,9 @@ it("改善案は、既定ブランチの先端から作った作業場所のフ�
     ["docs/new.md", "新しい\n"],
     ["old.md", null],
   ]);
+  (await port.writeFiles(workspace, changes))._unsafeUnwrap();
   const head = (
-    await port.commit(workspace, changes, "📝 docs: [BEHAVIORAL] 題\n\n本文\n")
+    await port.commitAll(workspace, "📝 docs: [BEHAVIORAL] 題\n\n本文\n")
   )._unsafeUnwrap();
   (await port.updateBranch(repo, "mantra/improve-x", head))._unsafeUnwrap();
   await port.removeWorkspace(repo, workspace);
@@ -199,6 +199,16 @@ it("改善案は、既定ブランチの先端から作った作業場所のフ�
     git(repo, "rev-parse", "mantra/improve-x"),
     git(repo, "worktree", "list", "--porcelain").includes(workspace),
   ]).toEqual(["📝 docs: [BEHAVIORAL] 題\n\n本文", "a.md\ndocs/new.md", "一\n二", head, false]);
+});
+
+it("ファイルを移動したコミットの変えるパスは、移動前と移動後の 2 つを返す", async () => {
+  const repo = repository();
+  const base = git(repo, "rev-parse", "HEAD");
+  git(repo, "mv", "a.md", "b.md");
+  git(repo, "commit", "-qm", "move");
+  const head = git(repo, "rev-parse", "HEAD");
+  const changed = (await improvementGit().changedPaths(repo, base, head))._unsafeUnwrap();
+  expect(changed.sort()).toEqual(["a.md", "b.md"]);
 });
 
 async function workspaceOf(repo: string) {
@@ -224,8 +234,8 @@ it("作業場所の外を指すシンボリックリンクは、一覧に出さ�
   git(repo, "add", "-A");
   git(repo, "commit", "-qm", "links");
   const { port, workspace } = await workspaceOf(repo);
-  const linked = await port.commit(workspace, new Map([["link.md", "書き換え\n"]]), "題\n");
-  const throughDirectory = await port.commit(workspace, new Map([["dir/new.md", "新\n"]]), "題\n");
+  const linked = await port.writeFiles(workspace, new Map([["link.md", "書き換え\n"]]));
+  const throughDirectory = await port.writeFiles(workspace, new Map([["dir/new.md", "新\n"]]));
   expect([
     await port.readFile(workspace, "link.md"),
     await port.readFile(workspace, "dir/secret.md"),
@@ -259,10 +269,9 @@ it("../ を含むパスは、作業場所の外を読み書きしない", async 
   writeFileSync(join(root, "state-outside.md"), "外\n");
   const repo = repository();
   const { port, workspace } = await workspaceOf(repo);
-  const written = await port.commit(
+  const written = await port.writeFiles(
     workspace,
     new Map([["../../state-outside.md", "書き換え\n"]]),
-    "題\n",
   );
   expect([
     await port.readFile(workspace, "../../state-outside.md"),
@@ -358,13 +367,14 @@ it("リポジトリのフックがあっても、改善案の作業場所・コ�
   ]);
   installHooks(join(local, ".git"), ["post-merge", "reference-transaction"]);
   const { port, workspace } = await workspaceOf(repo);
-  const committed = await port.commit(workspace, new Map([["a.md", "一\n二\n"]]), "題\n");
-  writeFileSync(join(workspace, "b.md"), "別\n");
-  const amended = await port.amend(workspace);
+  (await port.writeFiles(workspace, new Map([["a.md", "一\n二\n"]])))._unsafeUnwrap();
+  const committed = await port.commitAll(workspace, "題\n");
+  (await port.writeFiles(workspace, new Map([["b.md", "別\n"]])))._unsafeUnwrap();
+  const second = await port.commitAll(workspace, "二つ目\n");
   const from = git(repo, "rev-parse", "main");
-  const to = amended.isOk() ? amended._unsafeUnwrap().commit : "";
+  const to = second.isOk() ? second._unsafeUnwrap() : "";
   const updated = await port.updateBranch(repo, "mantra/improve-x", to);
-  await port.removeBranch(repo, "mantra/improve-x");
+  const removed = await port.removeBranch(repo, "mantra/improve-x");
   const fetched = await port.fetchTip(repo, "main");
   const advanced = await port.advance(repo, { defaultBranch: "main", from, to });
   commitFile(originWork, "c.md", "三つ目\n");
@@ -376,8 +386,9 @@ it("リポジトリのフックがあっても、改善案の作業場所・コ�
   expect([
     existsSync(marker),
     committed.isOk(),
-    amended.isOk(),
+    second.isOk(),
     updated.isOk(),
+    removed.isOk(),
     git(repo, "branch", "--list", "mantra/improve-x"),
     fetched.isOk(),
     advanced.isOk(),
@@ -386,7 +397,7 @@ it("リポジトリのフックがあっても、改善案の作業場所・コ�
     git(repo, "show", `${to}:a.md`),
     git(repo, "show", `${to}:b.md`),
     git(local, "rev-parse", "main"),
-  ]).toEqual([false, true, true, true, "", true, true, true, true, "一\n二", "別", pushed]);
+  ]).toEqual([false, true, true, true, true, "", true, true, true, true, "一\n二", "別", pushed]);
 });
 
 it("リポジトリのフックがあっても、改善案の push はフックを実行しない", async () => {
@@ -417,15 +428,10 @@ it("リポジトリのフックがあっても、改善案の push はフック�
   ]).toEqual([false, true, head, "", true, head]);
 });
 
-it("本物の git で、衝突しない rebase は tip を親にしたコミットを返し、衝突する rebase は衝突ファイルとマーカーを返す", async () => {
+it("本物の git で、3-way で差分を当て、衝突が無ければ結果を書き、衝突すれば衝突ファイルとマーカーを返す", async () => {
   const repo = repository("rebase-repo");
-  const origin = join(root, "rebase-origin.git");
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
-  git(repo, "remote", "add", "origin", origin);
-  git(repo, "push", "-q", "origin", "main");
-  const base = git(repo, "rev-parse", "HEAD");
   git(repo, "checkout", "-qb", "proposal");
-  const head = commitFile(repo, "a.md", "一\n二\n三\n四\n");
+  commitFile(repo, "a.md", "一\n二\n三\n四\n");
   git(repo, "checkout", "-q", "main");
   const cleanTip = commitFile(repo, "other.md", "別\n");
   const port = improvementGit();
@@ -433,19 +439,14 @@ it("本物の git で、衝突しない rebase は tip を親にしたコミッ�
   (
     await port.addWorkspace({ repositoryPath: repo, path: cleanWorkspace, commit: cleanTip })
   )._unsafeUnwrap();
-  const clean = await port.rebase({
-    repositoryPath: repo,
-    workspace: cleanWorkspace,
-    baseCommit: base,
-    headCommit: head,
-    message: "改善の題\n\n本文\n",
-  });
-  const cleanValue = clean._unsafeUnwrap();
-  expect(cleanValue.conflicts).toEqual([]);
-  expect(cleanValue.commit).not.toBeNull();
-  expect(git(repo, "rev-parse", `${cleanValue.commit}^`)).toBe(cleanTip);
-  expect(git(repo, "show", `${cleanValue.commit}:a.md`)).toBe("一\n二\n三\n四");
-  expect(git(repo, "show", "-s", "--format=%B", cleanValue.commit!)).toBe("改善の題\n\n本文");
+  const clean = await port.applyDiff(cleanWorkspace, [
+    { path: "a.md", before: "一\n二\n三\n", after: "一\n二\n三\n四\n" },
+  ]);
+  expect(clean._unsafeUnwrap().conflicts).toEqual([]);
+  expect(readFileSync(join(cleanWorkspace, "a.md"), "utf8")).toBe("一\n二\n三\n四\n");
+  (await port.writeFiles(cleanWorkspace, new Map()))._unsafeUnwrap();
+  const committed = await port.commitAll(cleanWorkspace, "改善の題\n\n本文\n");
+  expect(git(repo, "show", `${committed._unsafeUnwrap()}:a.md`)).toBe("一\n二\n三\n四");
   await port.removeWorkspace(repo, cleanWorkspace);
 
   const conflictTip = commitFile(repo, "a.md", "一\n二\n三\n別\n");
@@ -453,19 +454,17 @@ it("本物の git で、衝突しない rebase は tip を親にしたコミッ�
   (
     await port.addWorkspace({ repositoryPath: repo, path: conflictWorkspace, commit: conflictTip })
   )._unsafeUnwrap();
-  const conflict = await port.rebase({
-    repositoryPath: repo,
-    workspace: conflictWorkspace,
-    baseCommit: base,
-    headCommit: head,
-    message: "改善\n",
-  });
+  const conflict = await port.applyDiff(conflictWorkspace, [
+    { path: "a.md", before: "一\n二\n三\n", after: "一\n二\n三\n四\n" },
+  ]);
   const conflictValue = conflict._unsafeUnwrap();
-  expect(conflictValue.commit).toBeNull();
   expect(conflictValue.conflicts.map((item) => item.path)).toEqual(["a.md"]);
-  expect(conflictValue.conflicts[0]!.content).toMatch(/^<<<<<<< /m);
+  expect(conflictValue.conflicts[0]!.content).toMatch(/^<<<<<<< ours/m);
   expect(conflictValue.conflicts[0]!.content).toMatch(/^=======$/m);
-  expect(conflictValue.conflicts[0]!.content).toMatch(/^>>>>>>> /m);
+  expect(conflictValue.conflicts[0]!.content).toMatch(/^>>>>>>> theirs/m);
+  expect(readFileSync(join(conflictWorkspace, "a.md"), "utf8")).toBe(
+    conflictValue.conflicts[0]!.content,
+  );
   await port.removeWorkspace(repo, conflictWorkspace);
 });
 
@@ -496,21 +495,6 @@ it("本物の git の差分で、内容が ++ / -- で始まる行を含んで�
   const files = await createDiffGit(createGitCli()).diff(repo, base, head);
   expect(files).not.toBeNull();
   expect(diffHashFromDiffText(text)).toBe(diffHashFromDiffFiles(files!));
-});
-
-it("本物の git で、commitMessage は指定コミットのメッセージを末尾の改行を除いて返し、無いコミットは null を返す", async () => {
-  const repo = repository("message-repo");
-  const head = commitFile(repo, "a.md", "一\n二\n三\n四\n");
-  const port = improvementGit();
-  const workspace = join(root, "state", "ws-message");
-  (
-    await port.addWorkspace({ repositoryPath: repo, path: workspace, commit: head })
-  )._unsafeUnwrap();
-  expect(await port.commitMessage(workspace, head)).toBe("a.md 一\n二\n三\n四");
-  expect(
-    await port.commitMessage(workspace, "0000000000000000000000000000000000000000"),
-  ).toBeNull();
-  await port.removeWorkspace(repo, workspace);
 });
 
 it("本物の git で、readFileAt は指定コミットのファイル内容を返し、パスやコミットが無ければ null を返す", async () => {

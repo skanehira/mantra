@@ -173,24 +173,32 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
     deleteItem(id) {
       db.delete(improvementItems).where(eq(improvementItems.id, id)).run();
     },
-    syncItemPaths(improvementId, paths, now, id) {
+    syncItems(improvementId, items, now, id) {
       const existing = db
         .select()
         .from(improvementItems)
         .where(eq(improvementItems.improvementId, improvementId))
         .all();
-      const wanted = new Set(paths);
+      const byPath = new Map(existing.map((item) => [item.path, item]));
+      const wanted = new Set(items.map((item) => item.path));
       for (const item of existing)
         if (!wanted.has(item.path))
           db.delete(improvementItems).where(eq(improvementItems.id, item.id)).run();
-      const have = new Set(existing.map((item) => item.path));
-      for (const path of paths)
-        if (!have.has(path))
+      for (const item of items) {
+        const current = byPath.get(item.path);
+        if (current) {
+          db.update(improvementItems)
+            .set({ before: item.before, after: item.after, updatedAt: now })
+            .where(eq(improvementItems.id, current.id))
+            .run();
+        } else {
           db.insert(improvementItems)
             .values({
               id: id(),
               improvementId,
-              path,
+              path: item.path,
+              before: item.before,
+              after: item.after,
               replyingSince: null,
               conflictResolved: false,
               error: null,
@@ -199,6 +207,8 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
               updatedAt: now,
             })
             .run();
+        }
+      }
     },
     comments: (itemId) =>
       db

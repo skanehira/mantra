@@ -202,6 +202,8 @@ const expectedColumns: Record<string, string[]> = {
     "created_at",
     "updated_at",
     "session",
+    "before",
+    "after",
   ],
   improvement_comments: [
     "id",

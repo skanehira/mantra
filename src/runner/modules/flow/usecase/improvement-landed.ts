@@ -18,6 +18,10 @@ export function landedCheckFailedReason(message: string) {
   return `既定ブランチに変更が入っているかを確かめられませんでした: ${message}。時間をおいて、もう一度反映してください`;
 }
 
+export function criteriaBranch(improvementId: string) {
+  return `mantra/improve-${improvementId}`;
+}
+
 function isAbsoluteClone(value: string) {
   return value.startsWith("/") || value.startsWith("~/");
 }
@@ -52,34 +56,34 @@ export function createLandedChecker(deps: { git: ImprovementGit; github: Improve
     tips.set(keyOf(repositoryPath, defaultBranch), Promise.resolve(ok(tip)));
   }
   async function check(improvement: ImprovementRow): Promise<Result<LandedCheck, string>> {
+    const repositoryPath = improvement.repositoryPath;
+    if (!repositoryPath || !improvement.appliedCommit)
+      return ok({ landed: false, appliedCommit: null });
     if (improvement.source === "criteria") {
-      const repositoryPath = improvement.repositoryPath;
-      const branch = improvement.branch;
-      const headCommit = improvement.headCommit;
-      if (!repositoryPath || !branch || !headCommit)
-        return ok({ landed: false, appliedCommit: null });
-      const merged = await deps.github.mergedPullRequest(repositoryPath, branch);
+      const merged = await deps.github.mergedPullRequest(
+        repositoryPath,
+        criteriaBranch(improvement.id),
+      );
       if (merged.isErr()) return err(merged.error.message);
       if (!merged.value) return ok({ landed: false, appliedCommit: null });
-      if (merged.value.headRefOid !== headCommit) return ok({ landed: false, appliedCommit: null });
+      if (merged.value.headRefOid !== improvement.appliedCommit)
+        return ok({ landed: false, appliedCommit: null });
       if (!merged.value.mergeCommit) return err("merge 済みの PR の merge のコミットがありません");
       return ok({ landed: true, appliedCommit: merged.value.mergeCommit });
     }
-    const repositoryPath = improvement.repositoryPath;
     const defaultBranch = improvement.defaultBranch;
-    if (!repositoryPath || !defaultBranch) return ok({ landed: false, appliedCommit: null });
-    const candidates = [improvement.appliedCommit, improvement.headCommit].filter(
-      (commit): commit is string => !!commit,
-    );
-    if (candidates.length === 0) return ok({ landed: false, appliedCommit: null });
+    if (!defaultBranch) return ok({ landed: false, appliedCommit: null });
     const tip = await tipOf(repositoryPath, defaultBranch);
     if (tip.isErr()) return err(tip.error);
-    for (const commit of candidates) {
-      const ancestor = await deps.git.isAncestor(repositoryPath, commit, tip.value);
-      if (ancestor.isErr()) return err(ancestor.error.message);
-      if (ancestor.value) return ok({ landed: true, appliedCommit: commit });
-    }
-    return ok({ landed: false, appliedCommit: null });
+    const ancestor = await deps.git.isAncestor(
+      repositoryPath,
+      improvement.appliedCommit,
+      tip.value,
+    );
+    if (ancestor.isErr()) return err(ancestor.error.message);
+    return ancestor.value
+      ? ok({ landed: true, appliedCommit: improvement.appliedCommit })
+      : ok({ landed: false, appliedCommit: null });
   }
   return { check, useTip };
 }
@@ -123,14 +127,7 @@ export async function finishLandedImprovement(
   if (repositoryPath) {
     const direct = await deps.git.changedPaths(repositoryPath, `${appliedCommit}^`, appliedCommit);
     if (direct.isOk()) paths = direct.value;
-    else if (improvement.baseCommit && improvement.headCommit) {
-      const fallback = await deps.git.changedPaths(
-        repositoryPath,
-        improvement.baseCommit,
-        improvement.headCommit,
-      );
-      if (fallback.isOk()) paths = fallback.value;
-    }
+    if (paths.length === 0) paths = deps.repo.items(improvement.id).map((item) => item.path);
   }
   const at = deps.now();
   deps.repo.transaction(() => {
@@ -152,10 +149,10 @@ export async function finishLandedImprovement(
     });
   });
   deps.changed(improvement.id);
-  if (repositoryPath && improvement.branch) {
-    if (improvement.source === "criteria")
-      await deps.git.deleteRemoteBranch(repositoryPath, improvement.branch);
-    await deps.git.removeBranch(repositoryPath, improvement.branch);
+  if (repositoryPath && improvement.source === "criteria") {
+    const branch = criteriaBranch(improvement.id);
+    await deps.git.deleteRemoteBranch(repositoryPath, branch);
+    await deps.git.removeBranch(repositoryPath, branch);
   }
   await fastForwardClone(deps, improvement);
 }

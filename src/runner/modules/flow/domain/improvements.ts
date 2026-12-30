@@ -55,14 +55,6 @@ export function insidePaths(path: string, paths: readonly string[]): boolean {
   return paths.length === 0 || paths.some((root) => path === root || path.startsWith(root + "/"));
 }
 
-export function overlappingPaths(
-  paths: readonly string[],
-  existingPaths: readonly string[],
-): string[] {
-  const existing = new Set(existingPaths);
-  return [...new Set(paths)].filter((path) => existing.has(path));
-}
-
 export const harnessTarget = "harness";
 export const harnessGeneratedPrefix = "harness/codex-agents/";
 
@@ -111,10 +103,10 @@ export function applyEdits(
     if (edit.op === "create") {
       if (content !== null) return err(`${edit.path} はすでにあります。replace で直してください。`);
       after = edit.content;
-    } else if (content === null) {
-      return err(`${edit.path} がありません。`);
     } else if (edit.op === "delete") {
       after = null;
+    } else if (content === null) {
+      return err(`${edit.path} がありません。`);
     } else {
       const count = content.split(edit.old).length - 1;
       if (count !== 1)
@@ -178,6 +170,17 @@ export function loosensByFullChanges(
       all.set(path, { before: baseContents.get(path) ?? null, after: change.after });
   }
   return loosensByApp("harness", all);
+}
+
+export function loosensByItems(
+  target: ImprovementTarget,
+  items: readonly { path: string; before: string | null; after: string | null }[],
+): boolean {
+  if (target !== "harness") return false;
+  const changes: FileChanges = new Map(
+    items.map((item) => [item.path, { before: item.before, after: item.after }]),
+  );
+  return loosensByApp("harness", changes);
 }
 
 export function loosensByDiffText(target: ImprovementTarget, diff: string): boolean {
@@ -656,6 +659,7 @@ export function editsPrompt(
   context: ProposalContext,
   workspace: WorkspacePrompt,
   allowRuleExists: boolean,
+  mode: "create" | "attach" = "create",
 ) {
   return [
     "次の形の JSON を 1 つだけ返す:",
@@ -686,6 +690,9 @@ export function editsPrompt(
     JSON.stringify({ target: context.target, project: context.projectName }),
     "同じリポジトリのほかの未反映の案が変えるファイルのパス",
     JSON.stringify(context.existingFiles),
+    mode === "create"
+      ? "作業場所には、同じリポジトリの未反映の案の変更が入っている。それらを消したり書き換えたりせず、この案の変更を上に足す。同じファイルを変えてもよい。"
+      : "作業場所には、下に積んだ案の変更が入っていて、既存の案の変更は入っていない。既存の案の教訓と新しく足す教訓を合わせた変更を作り直す。",
     ...workspaceLines(workspace),
   ].join("\n");
 }
@@ -862,7 +869,6 @@ export type ReplyContext = {
   criteria: string;
   target: ImprovementTarget;
   repositoryPath: string;
-  branch: string;
   source: "lessons" | "criteria";
   title: string;
   body: string;
@@ -876,7 +882,7 @@ export type ReplyContext = {
   workspace: WorkspacePrompt;
 };
 
-export type ResumeChangeNotes = { headChanged: boolean; criteriaChanged: boolean };
+export type ResumeChangeNotes = { diffChanged: boolean; criteriaChanged: boolean };
 
 export function quotePromptLines(quote: ImprovementQuote): string[] {
   const source =
@@ -898,11 +904,10 @@ export function commentReplyPrompt(context: ReplyContext) {
     JSON.stringify({ title: context.title, body: context.body }),
     "変更背景",
     context.why,
-    "直す先のリポジトリとブランチ",
+    "直す先のリポジトリ",
     JSON.stringify({
       target: context.target,
       repositoryPath: context.repositoryPath,
-      branch: context.branch,
     }),
     "変更の単位の現在の差分",
     context.diff,
@@ -923,7 +928,7 @@ export function commentReplyResumePrompt(context: ReplyContext, notes: ResumeCha
     `{"reply":"<開発者への返信。1〜2,000 文字>","edits":null,"title":null,"body":null,"loosensVerification":false,"justification":null}`,
     `${replyEditsRule}edits があるとき、title と body が文字列なら改善案の題と本文も変える。`,
     "レビューの観点・検査・止まる基準を消すか弱めるときは loosensVerification を真にし、justification にその規則が判断を変えていない根拠を書く。",
-    ...(notes.headChanged ? ["前のやりとりから改善案の先頭のコミットが変わりました。"] : []),
+    ...(notes.diffChanged ? ["前のやりとりから改善案の差分が変わりました。"] : []),
     ...(notes.criteriaChanged ? ["改善案を作る基準が変わりました。", context.criteria] : []),
     "開発者のコメント",
     context.comment,
@@ -943,12 +948,10 @@ export type FailureContext = {
   repositories: readonly {
     target: ImprovementTarget;
     source: "lessons" | "criteria";
-    branch: string;
   }[];
   adopted: readonly {
     title: string;
     path: string;
-    branch: string;
     why: string;
     diff: string;
   }[];
@@ -967,17 +970,11 @@ export function failureReplyPrompt(context: FailureContext) {
     context.criteria,
     "失敗の一覧",
     JSON.stringify(context.failures),
-    "直す先とブランチ",
+    "直す先",
     JSON.stringify(context.repositories),
     "採用した変更",
     ...context.adopted.map((item) =>
-      [
-        `--- ${item.path}: ${item.title} (${item.branch})`,
-        "変更背景",
-        item.why,
-        "差分",
-        item.diff,
-      ].join("\n"),
+      [`--- ${item.path}: ${item.title}`, "変更背景", item.why, "差分", item.diff].join("\n"),
     ),
     "git の出力",
     context.gitOutput,
@@ -995,10 +992,10 @@ export function failureReplyResumePrompt(context: FailureContext, notes: ResumeC
     `{"reply":"<返信。1〜2,000 文字>","edits":null,"title":null,"body":null,"loosensVerification":false,"justification":null}`,
     failureReplyEditsRule,
     ...(notes.criteriaChanged ? ["改善案を作る基準が変わりました。", context.criteria] : []),
-    ...(notes.headChanged ? ["前のやりとりから改善案の先頭のコミットが変わりました。"] : []),
+    ...(notes.diffChanged ? ["前のやりとりから改善案の差分が変わりました。"] : []),
     "失敗の一覧",
     JSON.stringify(context.failures),
-    "直す先とブランチ",
+    "直す先",
     JSON.stringify(context.repositories),
     "開発者の文",
     context.comment,
@@ -1077,6 +1074,7 @@ export function criteriaPrompt(
     `{"change":true,"title":"<72 文字まで>","body":"<なぜ基準を直すか。1,000 文字まで>","commitType":"docs","changeType":"behavioral","edits":[{"path":"docs/improvement-criteria.md","op":"replace","old":"<元の文字列>","new":"<新しい文字列>"}]}`,
     "`commitType` と `changeType` は、改善案を作る AI と同じ決め方 (`feat`・`fix`・`docs`・`style`・`refactor`・`test`・`chore`・`perf` のどれかと、動作を変えるなら `behavioral`、変えないなら `structural`)",
     "edits の path は docs/improvement-criteria.md だけにする。",
+    "作業場所には、同じリポジトリの未反映の案の変更が入っている。それらを消したり書き換えたりせず、基準の変更を上に足す。",
     "いまの基準の文",
     criteria,
     "新しい判断の記録",
@@ -1120,10 +1118,18 @@ export type ImprovementRow = {
   updatedAt: number;
 };
 
+export function newImprovementRow(
+  row: Omit<ImprovementRow, "branch" | "baseCommit" | "headCommit">,
+): ImprovementRow {
+  return { ...row, branch: null, baseCommit: null, headCommit: null };
+}
+
 export type ImprovementItemRow = {
   id: string;
   improvementId: string;
   path: string;
+  before: string | null;
+  after: string | null;
   replyingSince: number | null;
   conflictResolved: boolean;
   error: string | null;
@@ -1214,9 +1220,9 @@ export interface ImprovementRepository {
   insertItems(rows: readonly ImprovementItemRow[]): void;
   updateItem(id: string, fields: Partial<ImprovementItemRow>): void;
   deleteItem(id: string): void;
-  syncItemPaths(
+  syncItems(
     improvementId: string,
-    paths: readonly string[],
+    items: readonly { path: string; before: string | null; after: string | null }[],
     now: number,
     id: () => string,
   ): void;

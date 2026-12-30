@@ -25,22 +25,15 @@ import {
   type LastApply,
   type LineRange,
 } from "../api/improvements";
-import type { DiffFileLines } from "../workspace/git-cli";
 import { changeBackground, itemCautions } from "./background";
-import { diffHashFromDiffFiles } from "./diff-hash";
+import { diffFilesFromItems, fileViewFromItem, maxFileLines } from "./diff-content";
+import { diffHashFromItems } from "./item-diff";
 import { improvementKindForLesson } from "../lessons/kind";
 import { readLessons } from "../lessons/lesson-read-repository";
 
 type Row = typeof improvements.$inferSelect;
-type Diff = (cwd: string, base: string, head: string) => Promise<DiffFile[] | null>;
-type FileLines = (
-  cwd: string,
-  base: string,
-  head: string,
-  path: string,
-) => Promise<DiffFileLines | null>;
 const defaultStates: ImprovementState[] = ["open", "adopted", "applying"];
-export const maxFileLines = 5000;
+export { maxFileLines };
 export type ImprovementFileResult =
   | { kind: "ok"; file: ImprovementFile }
   | { kind: "not_found" }
@@ -64,13 +57,6 @@ function rangeOf(file: DiffFile | undefined): LineRange {
     }
   return min === Infinity ? { start: 0, end: 0 } : { start: min, end: max };
 }
-
-const emptyDiff = (path: string): DiffFile => ({
-  path,
-  status: "modified",
-  binary: false,
-  hunks: [],
-});
 
 const commentView = (row: {
   id: string;
@@ -109,12 +95,8 @@ const messageView = (row: {
   createdAt: row.createdAt,
 });
 
-export function createImprovementReader(
-  database: () => OpenedDatabase,
-  diff: Diff,
-  fileLines: FileLines,
-) {
-  async function readImprovement(opened: OpenedDatabase, row: Row): Promise<Improvement> {
+export function createImprovementReader(database: () => OpenedDatabase) {
+  function readImprovement(opened: OpenedDatabase, row: Row): Improvement {
     const { db } = opened;
     const allLessons = new Map(readLessons(opened).map((lesson) => [lesson.id, lesson]));
     const setting = (key: string) => {
@@ -162,7 +144,8 @@ export function createImprovementReader(
       .from(improvementItems)
       .where(eq(improvementItems.improvementId, row.id))
       .all()
-      .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+      .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+      .filter((item) => !(item.before === null && item.after === null));
     const itemIds = itemRows.map((item) => item.id);
     const commentsByItem = new Map<string, ImprovementComment[]>();
     if (itemIds.length > 0) {
@@ -177,19 +160,13 @@ export function createImprovementReader(
         commentsByItem.set(comment.itemId, list);
       }
     }
-    const path = row.repositoryPath;
-    let files: DiffFile[] | null = null;
-    if (path) {
-      if (row.state === "applied" && row.appliedCommit)
-        files = await diff(path, `${row.appliedCommit}^`, row.appliedCommit);
-      else if (row.baseCommit && row.headCommit)
-        files = await diff(path, row.baseCommit, row.headCommit);
-    }
-    const fileByPath = new Map((files ?? []).map((file) => [file.path, file]));
-    const shownItems =
-      files === null ? itemRows : itemRows.filter((item) => fileByPath.has(item.path));
-    const itemList: ImprovementItemView[] = shownItems.map((item) => {
-      const file = fileByPath.get(item.path) ?? emptyDiff(item.path);
+    const diffs = new Map(
+      diffFilesFromItems(
+        itemRows.map((item) => ({ path: item.path, before: item.before, after: item.after })),
+      ).map((file) => [file.path, file]),
+    );
+    const itemList: ImprovementItemView[] = itemRows.map((item) => {
+      const file = diffs.get(item.path)!;
       return {
         id: item.id,
         path: item.path,
@@ -236,10 +213,9 @@ export function createImprovementReader(
       repository,
       repositoryPath: row.repositoryPath ?? "",
       defaultBranch: row.defaultBranch ?? "",
-      branch: row.branch ?? "",
-      baseCommit: row.baseCommit ?? "",
-      headCommit: row.headCommit ?? "",
-      diffHash: diffHashFromDiffFiles(files ?? []),
+      diffHash: diffHashFromItems(
+        itemRows.map((item) => ({ path: item.path, before: item.before, after: item.after })),
+      ),
       state: row.state,
       rejectReason: row.rejectReason,
       loosensVerification: row.loosensVerification,
@@ -249,7 +225,7 @@ export function createImprovementReader(
       appliedCommit: applied ? row.appliedCommit : null,
       lessons: improvementLessonsList,
       judgments,
-      items: row.state === "applied" && files === null ? [] : itemList,
+      items: itemList,
     };
   }
 
@@ -299,7 +275,7 @@ export function createImprovementReader(
         .orderBy(asc(improvements.createdAt))
         .all()
         .sort((a, b) => b.createdAt - a.createdAt);
-      return Promise.all(rows.map((row) => readImprovement(opened, row)));
+      return rows.map((row) => readImprovement(opened, row));
     },
     lastApply(): LastApply | null {
       return readLastApply(database());
@@ -318,31 +294,10 @@ export function createImprovementReader(
         .where(eq(improvementItems.id, itemId))
         .get();
       if (!item) return { kind: "not_found" };
-      const row = opened.db
-        .select()
-        .from(improvements)
-        .where(eq(improvements.id, item.improvementId))
-        .get();
-      if (!row || !row.repositoryPath) return { kind: "failed" };
-      const applied = row.state === "applied" && row.appliedCommit;
-      const base = applied ? `${row.appliedCommit}^` : row.baseCommit;
-      const head = applied ? row.appliedCommit : row.headCommit;
-      if (!base || !head) return { kind: "failed" };
-      const result = await fileLines(row.repositoryPath, base, head, item.path);
-      if (!result) return { kind: "failed" };
-      const changedLineCount =
-        result.status === "deleted"
-          ? result.lines.filter((line) => line.kind === "del").length
-          : result.lines.filter((line) => line.kind !== "del").length;
-      const tooLarge = !result.binary && changedLineCount > maxFileLines;
+      if (item.before === null && item.after === null) return { kind: "failed" };
       return {
         kind: "ok",
-        file: {
-          path: item.path,
-          binary: result.binary,
-          tooLarge,
-          lines: result.binary || tooLarge ? [] : result.lines,
-        },
+        file: fileViewFromItem({ path: item.path, before: item.before, after: item.after }),
       };
     },
   };

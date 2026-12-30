@@ -24,6 +24,12 @@ export function improvementRepositorySource(repository: string, home: string): s
   return repository;
 }
 
+export function improvementClonePath(state: string, home: string, repository: string): string {
+  if (repository.startsWith("/")) return repository;
+  if (repository.startsWith("~/")) return `${home}/${repository.slice(2)}`;
+  return `${state}/improvements/repos/personal`;
+}
+
 export const improvementSettingsSchema = z.object({
   improvement_enabled: z.boolean().default(true),
   personal_repository: z.string().default(""),

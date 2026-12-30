@@ -75,7 +75,7 @@
 | AI が新しい会話を作るときの worktree | 上と同じ自動の名前で、既存のブランチは使わない | 名前と同じ | `features/conversation-creation.md`「作成と配達の順」 |
 
 - 名前を指定して作るとき、名前は 1〜60 字で、英数字と `.`、`_`、`-` だけを使う。先頭は英数字とし、`.lock` で終わる名前と `main` は使えない
-- `mantra` と `sukuna` も使えない。アプリが改善案に作るブランチ (`mantra/improve-<改善案の id>`。`features/improvements.md`「対象のリポジトリの手元の clone」) と、既存のブランチ (`sukuna/issue-*` など) があると、同じ名前のブランチを git が作れないためである
+- `mantra` と `sukuna` も使えない。アプリが改善案の反映のときに作る PR 用のブランチ (`mantra/improve-<改善案の id>`。`features/improvements.md`「基準を直す案の反映」) と、既存のブランチ (`sukuna/issue-*` など) があると、同じ名前のブランチを git が作れないためである
 - 設計から実装に移るときは、設計の会話が worktree で作業していればその worktree とブランチを引き継ぎ、新しく作らない。そうでないときは手元の既定ブランチの `base_commit` から作る。AI が新しい会話を作るときは、手元の既定ブランチ (`refs/heads/<既定ブランチ>`) の先端から作る。どちらも `git fetch` と `origin/<既定ブランチ>` は使わず、取得の失敗のメッセージ (`notice`) も出さない
 - 会話を始めるときに worktree を作る (`new_worktree`) 場合は、`git fetch origin <既定ブランチ>` のあと `origin/<既定ブランチ>` から作り、取得に失敗したら手元の既定ブランチから作る
 - 取得に失敗したときの注意の文「GitHub から取得できなかったので、手元の既定ブランチから作りました」は、作成が終わったあとに会話へ出す (`features/worktree-preparation.md`「進み具合と注意」)

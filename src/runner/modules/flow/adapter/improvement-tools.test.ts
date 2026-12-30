@@ -45,6 +45,7 @@ function fixture(
     enabled?: () => boolean;
     manual?: (pickLimit?: number) => boolean;
     retry?: () => "started" | "running" | "empty";
+    hasPending?: () => boolean;
     gate?: () => boolean;
   } = {},
 ) {
@@ -80,6 +81,7 @@ function fixture(
       state.retry += 1;
       return (overrides.retry ?? (() => "started"))();
     },
+    hasPending: overrides.hasPending ?? (() => false),
     updateGateConflict: () =>
       (overrides.gate?.() ?? false) ? { code: "conflict", message: updateGateMessage } : null,
     enterPendingWork: () => {

@@ -103,9 +103,6 @@ const improvement = (extra: Partial<Improvement> = {}): Improvement => ({
   repository: "owner/harness",
   repositoryPath: "/repo",
   defaultBranch: "main",
-  branch: "mantra/improve-1",
-  baseCommit: "b1",
-  headCommit: "h1",
   diffHash: "hash-1",
   state: "open",
   rejectReason: null,
@@ -366,7 +363,7 @@ it("題名の行に未処理の会話 c 件を出し、0 件でも出し、一�
   expect(screen.queryByText(/未処理の会話/)).toBeNull();
 });
 
-it("改善案のカードは題・状態・直す先・リポジトリとブランチ・説明を出し、注意と返信中の印を出す", async () => {
+it("改善案のカードは題・状態・直す先・リポジトリ・説明を出し、ブランチを出さず、注意と返信中の印を出す", async () => {
   await mount({
     data: {
       improvements: [
@@ -389,7 +386,8 @@ it("改善案のカードは題・状態・直す先・リポジトリとブラ�
   expect(screen.getByText("変更 1 件")).toBeTruthy();
   const meta = screen.getByText("レビュー待ち").parentElement!.textContent!;
   expect(meta).toContain("AI の開発手順");
-  expect(meta).toContain("このアプリの harness/ の mantra/improve-1 ブランチ");
+  expect(meta).toContain("このアプリの harness/");
+  expect(meta).not.toContain("ブランチ");
   expect(screen.getByText("本文の説明")).toBeTruthy();
   expect(screen.getByText("検証を緩める変更を含む")).toBeTruthy();
   expect(

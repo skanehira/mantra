@@ -346,7 +346,7 @@ agent.rules.push(
       {
         tool: "Read",
         input: { file_path: "rule.md" },
-        result: "# 規約\n- 既存\n- 索引を確かめる\n",
+        result: "# 規約\n- 既存\n",
       },
       {
         text: JSON.stringify({
@@ -355,7 +355,7 @@ agent.rules.push(
             {
               path: "rule.md",
               op: "replace",
-              old: "# 規約\n- 既存\n- 索引を確かめる\n",
+              old: "# 規約\n- 既存\n",
               new: "# 規約\n- 既存\n- 索引を確かめる\n- 設計でも確認する\n",
             },
           ],
@@ -463,7 +463,7 @@ agent.rules.push(
             {
               path: "rule.md",
               op: "replace",
-              old: "# 規約\n- 既存\n- 索引を確かめる\n",
+              old: "# 規約\n- 既存\n",
               new: "# 規約\n- 既存\n- 索引を確かめる\n- 失敗を直した\n",
             },
           ],

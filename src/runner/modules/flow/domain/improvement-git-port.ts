@@ -2,7 +2,13 @@ import type { Result } from "neverthrow";
 
 export type ImprovementGitError = { message: string };
 
-export type ImprovementRebaseConflict = { path: string; content: string };
+export type ImprovementDiffFile = {
+  path: string;
+  before: string | null;
+  after: string | null;
+};
+
+export type ImprovementDiffConflict = { path: string; content: string };
 
 export interface ImprovementGit {
   clone(input: {
@@ -26,26 +32,17 @@ export interface ImprovementGit {
   ): Promise<Result<void, ImprovementGitError>>;
   readFile(workspace: string, path: string): Promise<string | null>;
   readFileAt(workspace: string, commit: string, path: string): Promise<string | null>;
-  commitMessage(workspace: string, commit: string): Promise<string | null>;
-  commit(
+  writeFiles(
     workspace: string,
     changes: ReadonlyMap<string, string | null>,
-    message: string,
-  ): Promise<Result<string, ImprovementGitError>>;
-  amend(
+  ): Promise<Result<void, ImprovementGitError>>;
+  applyDiff(
     workspace: string,
-  ): Promise<Result<{ commit: string; changed: boolean }, ImprovementGitError>>;
-  rebase(input: {
-    repositoryPath: string;
-    workspace: string;
-    baseCommit: string;
-    headCommit: string;
-    message: string;
-  }): Promise<
-    Result<{ commit: string | null; conflicts: ImprovementRebaseConflict[] }, ImprovementGitError>
-  >;
+    files: readonly ImprovementDiffFile[],
+  ): Promise<Result<{ conflicts: ImprovementDiffConflict[] }, ImprovementGitError>>;
+  commitAll(workspace: string, message: string): Promise<Result<string, ImprovementGitError>>;
   removeWorkspace(repositoryPath: string, path: string): Promise<void>;
-  removeBranch(repositoryPath: string, branch: string): Promise<void>;
+  removeBranch(repositoryPath: string, branch: string): Promise<Result<void, ImprovementGitError>>;
   fetchTip(
     repositoryPath: string,
     defaultBranch: string,

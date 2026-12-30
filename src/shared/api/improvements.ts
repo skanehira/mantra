@@ -274,7 +274,7 @@ export const improvementSessionRecordSchema = z.object({
   apiProvider: apiProviderSchema.nullable(),
   model: z.string(),
   criteriaTip: z.string(),
-  headCommit: z.string(),
+  diffHash: z.string(),
 });
 export type ImprovementSessionRecord = z.infer<typeof improvementSessionRecordSchema>;
 
@@ -284,7 +284,7 @@ export const improvementFailureSessionRecordSchema = z.object({
   apiProvider: apiProviderSchema.nullable(),
   model: z.string(),
   criteriaTip: z.string(),
-  headCommits: z.array(z.object({ improvementId: z.string(), headCommit: z.string() })),
+  diffHashes: z.array(z.object({ improvementId: z.string(), diffHash: z.string() })),
 });
 export type ImprovementFailureSessionRecord = z.infer<typeof improvementFailureSessionRecordSchema>;
 
@@ -316,9 +316,6 @@ export const improvementSchema = z.object({
   repository: z.string(),
   repositoryPath: z.string(),
   defaultBranch: z.string(),
-  branch: z.string(),
-  baseCommit: z.string(),
-  headCommit: z.string(),
   diffHash: z.string(),
   state: improvementStates,
   rejectReason: z.string().nullable(),
@@ -630,6 +627,14 @@ export const improvementErrors = {
   rebasing: {
     code: "conflict",
     message: "改善案を最新の内容に合わせています。終わるまで待ってください",
+  },
+  migrating: {
+    code: "conflict",
+    message: "改善案を新しい形に移行しています。終わるまで待ってください",
+  },
+  pending: {
+    code: "conflict",
+    message: "反映していない改善案があります。すべて反映するか却下してから、もう一度始めてください",
   },
   applyRunning: {
     code: "conflict",

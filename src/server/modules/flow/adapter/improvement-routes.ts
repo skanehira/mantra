@@ -15,7 +15,6 @@ import {
 } from "../../../../shared/api/improvements";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import type { RunnerLink } from "../../../runner-link";
-import { createDiffGit, createGitCli } from "../../../../shared/workspace/git-cli";
 import { readImprovementProgress } from "./improvement-progress-repository";
 import { readUnconsumedConversationCount } from "./improvement-unconsumed-repository";
 import { createImprovementReader } from "../../../../shared/improvements/read-repository";
@@ -31,13 +30,8 @@ export function createImprovementDependencies(
   database: () => OpenedDatabase,
   runner: () => Pick<RunnerLink, "forward">,
 ): ImprovementServerDependencies {
-  const git = createDiffGit(createGitCli());
   return {
-    read: createImprovementReader(
-      database,
-      (cwd, base, head) => git.diff(cwd, base, head),
-      (cwd, base, head, path) => git.file(cwd, base, head, path),
-    ),
+    read: createImprovementReader(database),
     progress: () => readImprovementProgress(database()),
     unconsumed: () => readUnconsumedConversationCount(database().sqlite),
     runner,

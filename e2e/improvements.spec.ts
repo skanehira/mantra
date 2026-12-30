@@ -109,7 +109,9 @@ test("（US-089）変更の単位にコメントすると、AI がリポジト�
   await expect(input).toBeVisible();
   await input.fill("設計の確認も手順に足して");
   await first.getByRole("button", { name: "送る", exact: true }).click();
-  await expect(first.getByText("設計でも確かめる手順を足しました", { exact: true })).toBeVisible();
+  await expect(
+    first.getByText("設計でも確かめる手順を足しました", { exact: true }).last(),
+  ).toBeVisible();
   await expect(
     first.getByRole("heading", { level: 2, name: "設計の確認も足した規約" }),
   ).toBeVisible();

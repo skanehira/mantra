@@ -18,6 +18,9 @@ import { createImprovementFailureChat } from "./modules/flow/usecase/improvement
 import { createImprovementQueue } from "./modules/flow/usecase/improvement-queue";
 import { createImprovementRebase } from "./modules/flow/usecase/improvement-rebase";
 import { createImprovementSession } from "./modules/flow/usecase/improvement-session";
+import { createImprovementWorkspace } from "./modules/flow/usecase/improvement-workspace";
+import { createImprovementMigration } from "./modules/flow/usecase/improvement-migration";
+import { createImprovementSerializer } from "./modules/flow/usecase/improvement-serializer";
 import { createImprovementGitHub } from "./modules/flow/adapter/improvement-github";
 import { inspectHarnessDiff } from "./modules/flow/usecase/inspect-harness-diff";
 import { createHarnessBuild } from "./modules/flow/adapter/harness-build";
@@ -64,7 +67,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { createDiffGit, createGitCli, createWorktreeGit } from "../shared/workspace/git-cli";
+import { createGitCli, createWorktreeGit } from "../shared/workspace/git-cli";
 import { scriptedCliHistories } from "./modules/conversation/adapter/scripted-cli-history";
 import { CliSessionImports } from "./modules/conversation/usecase/import-cli-session";
 import type { CliHistoryPort } from "./modules/conversation/usecase/cli-history-port";
@@ -438,6 +441,8 @@ export async function startRunnerApp(options: {
         proposals?.propose(targets, round, step) ?? Promise.resolve(null),
       groupSize: options.lessonGroupSize,
       gate: updateGate,
+      hasPendingImprovements: () =>
+        improvementRepo.list(["open", "adopted", "applying"]).length > 0,
     });
     const taskCategories = createTaskCategoryClassifier({
       repo: createTaskCategoryRepository(() => database),
@@ -595,13 +600,39 @@ export async function startRunnerApp(options: {
       recordUsage: (entry) => recordSessionCompletionUsage(usageRecorder, entry),
     });
     const improvementRebasing = new Set<string>();
+    const improvementSerializer = createImprovementSerializer();
+    const improvementWorkspace = createImprovementWorkspace({
+      repo: improvementRepo,
+      git: improvementGit,
+      session: improvementSession,
+      id: ulid,
+      now: () => clock.now(),
+      changed: improvementChanged,
+      log: (message, error) =>
+        log({ level: "error", component: "runner.improvements", message, error }),
+      state: env.directories.state,
+      appRepository,
+    });
+    const improvementMigration = createImprovementMigration({
+      repo: improvementRepo,
+      git: improvementGit,
+      serializer: improvementSerializer,
+      id: ulid,
+      now: () => clock.now(),
+      changed: improvementChanged,
+      log: (message, error) =>
+        log({ level: "error", component: "runner.improvements", message, error }),
+    });
     proposals = createImprovementProposals({
       lessons: improvementAsk,
       session: improvementSession,
       improvements: improvementRepo,
       git: improvementGit,
+      workspace: improvementWorkspace,
+      serializer: improvementSerializer,
       id: ulid,
       state: env.directories.state,
+      home: homedir(),
       appRepository,
       harnessAvailable: () => harnessSource.hasSkills(),
       changed: improvementChanged,
@@ -614,20 +645,17 @@ export async function startRunnerApp(options: {
       repo: improvementRepo,
       github: improvementGithub,
       rebasing: improvementRebasing,
+      migrating: (repositoryPath) => improvementMigration.isMigrating(repositoryPath),
       now: () => clock.now(),
       changed: improvementChanged,
     });
-    const diffGit = createDiffGit(createGitCli());
-    const improvementReader = createImprovementReader(
-      () => database,
-      git.diff ?? ((cwd, base, head) => diffGit.diff(cwd, base, head)),
-      git.fileLines ?? ((cwd, base, head, path) => diffGit.file(cwd, base, head, path)),
-    );
+    const improvementReader = createImprovementReader(() => database);
     const improvementActions = createImprovementActions({
       items: improvementItems,
       enabled: () => lessonRepo.enabled(),
       manual: (pickLimit) => lessons.manual(pickLimit),
       retry: () => lessons.retryRound(),
+      hasPending: () => improvementRepo.list(["open", "adopted", "applying"]).length > 0,
       updateGateConflict: () => {
         const conflict = runtime.updateGateConflict();
         return conflict ? { code: "conflict", message: conflict.message } : null;
@@ -639,13 +667,14 @@ export async function startRunnerApp(options: {
       git: improvementGit,
       github: improvementGithub,
       session: improvementSession,
-      harnessBuild: improvementHarnessBuild,
+      workspace: improvementWorkspace,
+      migration: improvementMigration,
       queue: improvementQueue,
+      serializer: improvementSerializer,
       clock,
       id: ulid,
       now: () => clock.now(),
       changed: improvementChanged,
-      state: env.directories.state,
       appRepository,
       log: (message, error) =>
         log({ level: "error", component: "runner.improvements", message, error }),
@@ -653,26 +682,27 @@ export async function startRunnerApp(options: {
     });
     const improvementComments = createImprovementComments({
       repo: improvementRepo,
-      git: improvementGit,
       session: improvementSession,
       queue: improvementQueue,
+      workspace: improvementWorkspace,
+      serializer: improvementSerializer,
+      appRepository,
       rebasing: improvementRebasing,
+      migrating: (repositoryPath) => improvementMigration.isMigrating(repositoryPath),
       id: ulid,
       now: () => clock.now(),
       changed: improvementChanged,
-      state: env.directories.state,
-      appRepository,
     });
     const improvementFailureChat = createImprovementFailureChat({
       repo: improvementRepo,
-      git: improvementGit,
       session: improvementSession,
       queue: improvementQueue,
+      workspace: improvementWorkspace,
+      serializer: improvementSerializer,
+      appRepository,
       id: ulid,
       now: () => clock.now(),
       changed: improvementChanged,
-      state: env.directories.state,
-      appRepository,
     });
     const sleep = (milliseconds: number) =>
       new Promise<void>((resolve) => {
@@ -683,6 +713,10 @@ export async function startRunnerApp(options: {
       git: improvementGit,
       github: improvementGithub,
       rebase: improvementRebase,
+      workspace: improvementWorkspace,
+      serializer: improvementSerializer,
+      migration: improvementMigration,
+      harnessBuild: improvementHarnessBuild,
       rebasing: improvementRebasing,
       queue: improvementQueue,
       id: ulid,
@@ -692,7 +726,6 @@ export async function startRunnerApp(options: {
       inspect: (diff) => inspectHarnessDiff({ repo: lessonRepo, agent, clock }, diff),
       log: (message, error) =>
         log({ level: "error", component: "runner.improvements", message, error }),
-      state: env.directories.state,
       appRepository,
       sleep,
     });

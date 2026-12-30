@@ -6,52 +6,45 @@ import {
   type ImprovementFailureSessionRecord,
 } from "../../../../shared/api/improvements";
 import { redactLessonText } from "../../../../shared/api/lessons";
-import type { ImprovementGit } from "../domain/improvement-git-port";
+import { diffTextFromItems, type ItemDiff } from "../../../../shared/improvements/diff-content";
+import { changedItemPaths, diffHashFromItems } from "../../../../shared/improvements/item-diff";
 import {
   checkFailureReply,
   failureReplyPrompt,
   failureReplyResumePrompt,
   latestDeveloperMessage,
-  loosensByFullChanges,
-  overlappingPaths,
+  loosensByItems,
   parsePaths,
   readableRange,
-  verificationFile,
   type FileChanges,
   type ImprovementItemRow,
   type ImprovementRepository,
   type ImprovementRow,
   type WorkspacePrompt,
 } from "../domain/improvements";
-import { diffPaths } from "../../../../shared/improvements/diff-hash";
-import {
-  diffItemPaths,
-  improvementCommitMessage,
-  improvementLessons,
-  itemBackground,
-  otherPendingFiles,
-} from "./improvement-context";
-import {
-  failureWorkspaceId,
-  improvementWorkspace,
-  workspacePrompt,
-  workspaceRoots,
-  type WorkspaceScope,
-} from "./improvement-workspace";
+import { improvementLessons, itemBackground } from "./improvement-context";
 import type { ImprovementOperationError } from "./improvement-items";
 import type { ImprovementQueue } from "./improvement-queue";
 import type { ImprovementSessionRunner } from "./improvement-session";
+import {
+  failureWorkspaceId,
+  workspacePrompt,
+  workspaceRoots,
+  type ImprovementWorkspaceService,
+  type WorkspaceScope,
+} from "./improvement-workspace";
+import type { ImprovementSerializer } from "./improvement-serializer";
 
 export type FailureChatDependencies = {
   repo: ImprovementRepository;
-  git: ImprovementGit;
   session: ImprovementSessionRunner;
   queue: ImprovementQueue;
+  workspace: ImprovementWorkspaceService;
+  serializer: ImprovementSerializer;
+  appRepository: string;
   id: () => string;
   now: () => number;
   changed: (id: string) => void;
-  state: string;
-  appRepository: string;
 };
 
 function formatRange(range: { start: number; end: number } | null): string | null {
@@ -69,19 +62,28 @@ type CheckedFailureReply = {
   justification: string | null;
 };
 
+function diffsOf(items: readonly ImprovementItemRow[]): ItemDiff[] {
+  return items
+    .filter((item) => !(item.before === null && item.after === null))
+    .filter((item) => item.before !== item.after)
+    .map((item) => ({ path: item.path, before: item.before, after: item.after }));
+}
+
+function itemDiff(item: ImprovementItemRow): ItemDiff {
+  return { path: item.path, before: item.before, after: item.after };
+}
+
 type FailureTarget = {
   improvement: ImprovementRow;
   selected: ImprovementItemRow[];
   repositoryPath: string;
-  headCommit: string;
-  branch: string;
+  defaultBranch: string;
   editPaths: string[];
   contents: Map<string, string | null>;
   workspacePath: string;
   adopted: {
     title: string;
     path: string;
-    branch: string;
     why: string;
     diff: string;
   }[];
@@ -90,20 +92,13 @@ type FailureTarget = {
 type WorkspaceEntry = {
   improvement: ImprovementRow;
   repositoryPath: string;
-  headCommit: string;
-  branch: string;
+  defaultBranch: string;
   scope: WorkspaceScope;
   workspacePath: string;
 };
 
 export function createImprovementFailureChat(deps: FailureChatDependencies) {
-  const { repo, git, session, queue, id } = deps;
-  const workspace = improvementWorkspace({
-    git,
-    state: deps.state,
-    id,
-    appRepository: deps.appRepository,
-  });
+  const { repo, session, queue, workspace, id } = deps;
 
   async function failureMessage(runId: string | null, threadId: string, reason: string) {
     const at = deps.now();
@@ -145,7 +140,9 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
       .map((itemId) => repo.getItem(itemId))
       .filter((item): item is ImprovementItemRow => item !== null);
     try {
-      const criteria = await workspace.loadCriteria();
+      const criteria = await deps.serializer.run(deps.appRepository, () =>
+        workspace.loadCriteria(),
+      );
       if (criteria.isErr()) {
         await failureMessage(runId, threadId, criteria.error);
         return;
@@ -160,37 +157,24 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
         const improvement = repo.get(improvementId);
         if (!improvement) continue;
         const repositoryPath = improvement.repositoryPath;
-        const headCommit = improvement.headCommit ?? improvement.baseCommit;
-        const branch = improvement.branch;
-        if (!repositoryPath || !headCommit || !branch) continue;
+        const defaultBranch = improvement.defaultBranch;
+        if (!repositoryPath || !defaultBranch) continue;
         const lessons = improvementLessons(repo, improvement.id);
         const editPaths =
           improvement.source === "criteria"
             ? ["docs/improvement-criteria.md"]
             : [...new Set(selected.map((item) => item.path))];
-        const adopted = await Promise.all(
-          selected.map(async (item) => {
-            const diff = await git.diff(
-              repositoryPath,
-              improvement.baseCommit ?? headCommit,
-              headCommit,
-              item.path,
-            );
-            return {
-              title: improvement.title,
-              path: item.path,
-              branch,
-              why: itemBackground(repo, improvement, lessons),
-              diff: diff.isOk() ? diff.value : "",
-            };
-          }),
-        );
+        const adopted = selected.map((item) => ({
+          title: improvement.title,
+          path: item.path,
+          why: itemBackground(repo, improvement, lessons),
+          diff: diffTextFromItems([itemDiff(item)]),
+        }));
         targets.push({
           improvement,
           selected,
           repositoryPath,
-          headCommit,
-          branch,
+          defaultBranch,
           editPaths,
           contents: new Map(),
           workspacePath: "",
@@ -198,7 +182,7 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
         });
       }
       if (targets.length === 0) {
-        await failureMessage(runId, threadId, "ブランチがありません。");
+        await failureMessage(runId, threadId, "リポジトリがありません。");
         return;
       }
       const firstRun = repo.getRun(threadId);
@@ -212,15 +196,13 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
       const addEntry = (improvement: ImprovementRow) => {
         if (seen.has(improvement.id)) return;
         const repositoryPath = improvement.repositoryPath;
-        const headCommit = improvement.headCommit ?? improvement.baseCommit;
-        const branch = improvement.branch;
-        if (!repositoryPath || !headCommit || !branch) return;
+        const defaultBranch = improvement.defaultBranch;
+        if (!repositoryPath || !defaultBranch) return;
         seen.add(improvement.id);
         entries.push({
           improvement,
           repositoryPath,
-          headCommit,
-          branch,
+          defaultBranch,
           scope: { target: improvement.target, personalPaths },
           workspacePath: "",
         });
@@ -228,25 +210,25 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
       addEntry(cwdImprovement);
       for (const target of targets) addEntry(target.improvement);
       if (entries.length === 0) {
-        await failureMessage(runId, threadId, "ブランチがありません。");
+        await failureMessage(runId, threadId, "リポジトリがありません。");
         return;
       }
       const entryByImprovement = new Map(entries.map((entry) => [entry.improvement.id, entry]));
       for (const target of targets) target.workspacePath = "";
       const threadRun = repo.getRun(threadId);
       const saved = threadRun?.session ?? null;
-      const currentHeads = entries.map((entry) => ({
+      const currentDiffHashes = entries.map((entry) => ({
         improvementId: entry.improvement.id,
-        headCommit: entry.headCommit,
+        diffHash: diffHashFromItems(diffsOf(repo.items(entry.improvement.id))),
       }));
-      const currentHeadMap = new Map(
-        currentHeads.map((item) => [item.improvementId, item.headCommit]),
+      const currentHashMap = new Map(
+        currentDiffHashes.map((item) => [item.improvementId, item.diffHash]),
       );
-      const headChanged =
+      const diffChanged =
         saved !== null &&
-        (saved.headCommits.length !== currentHeadMap.size ||
-          saved.headCommits.some(
-            (item) => currentHeadMap.get(item.improvementId) !== item.headCommit,
+        (saved.diffHashes.length !== currentHashMap.size ||
+          saved.diffHashes.some(
+            (item) => currentHashMap.get(item.improvementId) !== item.diffHash,
           ));
       const criteriaChanged = saved !== null && saved.criteriaTip !== criteria.value.tip;
       let sessionRecord: ImprovementFailureSessionRecord | null = null;
@@ -262,9 +244,9 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
           apiProvider: opened.apiProvider,
           model: opened.model,
           criteriaTip: criteria.value.tip,
-          headCommits: entries.map((entry) => ({
+          diffHashes: entries.map((entry) => ({
             improvementId: entry.improvement.id,
-            headCommit: entry.headCommit,
+            diffHash: diffHashFromItems(diffsOf(repo.items(entry.improvement.id))),
           })),
         };
         repo.updateRun(threadId, { session: sessionRecord });
@@ -283,28 +265,7 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
           const entry = entryByImprovement.get(target.improvement.id)!;
           target.workspacePath = entry.workspacePath;
           for (const path of target.editPaths)
-            target.contents.set(path, await git.readFile(target.workspacePath, path));
-        }
-        const fullBase = new Map<string, Map<string, string | null>>();
-        const fullCurrent = new Map<string, Map<string, string | null>>();
-        for (const target of targets) {
-          const baseContents = new Map<string, string | null>();
-          const currentContents = new Map<string, string | null>();
-          if (target.improvement.target === "harness") {
-            const baseCommit = target.improvement.baseCommit ?? target.headCommit;
-            const fullDiff = await git.diff(target.repositoryPath, baseCommit, target.headCommit);
-            const paths = new Set(
-              [...(fullDiff.isOk() ? diffPaths(fullDiff.value) : []), ...target.editPaths].filter(
-                verificationFile,
-              ),
-            );
-            for (const path of paths) {
-              baseContents.set(path, await git.readFileAt(target.workspacePath, baseCommit, path));
-              currentContents.set(path, await git.readFile(target.workspacePath, path));
-            }
-          }
-          fullBase.set(target.improvement.id, baseContents);
-          fullCurrent.set(target.improvement.id, currentContents);
+            target.contents.set(path, await workspace.readFile(target.workspacePath, path));
         }
         const cwd = entries[0]!.workspacePath;
         const additionalPaths = entries.slice(1).map((entry) => entry.workspacePath);
@@ -331,7 +292,6 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
           repositories: targets.map((target) => ({
             target: target.improvement.target,
             source: target.improvement.source,
-            branch: target.branch,
           })),
           adopted: targets.flatMap((target) => target.adopted),
           gitOutput,
@@ -358,7 +318,7 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
               }
             : null,
           freshPrompt: failureReplyPrompt(context),
-          resumePrompt: failureReplyResumePrompt(context, { headChanged, criteriaChanged }),
+          resumePrompt: failureReplyResumePrompt(context, { diffChanged, criteriaChanged }),
           requireEnabled: false,
           onSession: saveSession,
           validate: async (text, attempt) => {
@@ -372,20 +332,29 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
               return err("JSON で返してください。");
             }
             const rawEdits = record.edits;
-            if (rawEdits !== null && !Array.isArray(rawEdits)) {
-              const checked = checkFailureReply(text, attempt, {
-                target: first.improvement.target,
-                source: first.improvement.source,
-                paths: first.editPaths,
-                read: (path) => first.contents.get(path) ?? null,
-                appLoosens: (changes) =>
-                  loosensByFullChanges(
-                    first.improvement.target,
-                    fullBase.get(first.improvement.id)!,
-                    fullCurrent.get(first.improvement.id)!,
-                    changes,
-                  ),
+            const checkOne = (target: FailureTarget, sourceText: string) =>
+              checkFailureReply(sourceText, attempt, {
+                target: target.improvement.target,
+                source: target.improvement.source,
+                paths: target.editPaths,
+                read: (path) => target.contents.get(path) ?? null,
+                appLoosens: (changes) => {
+                  const merged = new Map(
+                    diffsOf(repo.items(target.improvement.id)).map((entry) => [
+                      entry.path,
+                      { before: entry.before, after: entry.after },
+                    ]),
+                  );
+                  for (const [path, change] of changes ?? [])
+                    merged.set(path, { before: change.before, after: change.after });
+                  return loosensByItems(
+                    target.improvement.target,
+                    [...merged].map(([path, change]) => ({ path, ...change })),
+                  );
+                },
               });
+            if (rawEdits !== null && !Array.isArray(rawEdits)) {
+              const checked = checkOne(first, text);
               return checked.map((value) => [{ target: first, value }]);
             }
             const edits = Array.isArray(rawEdits) ? rawEdits : null;
@@ -410,32 +379,8 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
                 edits === null
                   ? text
                   : JSON.stringify({ ...record, edits: assigned.get(target) ?? [] });
-              const checked = checkFailureReply(subset, attempt, {
-                target: target.improvement.target,
-                source: target.improvement.source,
-                paths: target.editPaths,
-                read: (path) => target.contents.get(path) ?? null,
-                appLoosens: (changes) =>
-                  loosensByFullChanges(
-                    target.improvement.target,
-                    fullBase.get(target.improvement.id)!,
-                    fullCurrent.get(target.improvement.id)!,
-                    changes,
-                  ),
-              });
+              const checked = checkOne(target, subset);
               if (checked.isErr()) return err(checked.error);
-              if (checked.value.changes) {
-                const otherFiles = otherPendingFiles(
-                  repo,
-                  target.repositoryPath,
-                  target.improvement.id,
-                );
-                const overlap = overlappingPaths([...checked.value.changes.keys()], otherFiles);
-                if (overlap.length > 0)
-                  return err(
-                    `変えるファイルが同じリポジトリのほかの未反映の案と重なります: ${overlap.join(", ")}`,
-                  );
-              }
               checkedList.push({ target, value: checked.value });
             }
             return ok(checkedList);
@@ -444,9 +389,29 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
         if (outcome.isErr()) return err(outcome.error.message);
         const checkedList = outcome.value;
         const at = deps.now();
-        const changed = checkedList.filter(
-          ({ value }) => value.changes !== null && value.changes.size > 0,
-        );
+        const nextByTarget = new Map<
+          FailureTarget,
+          { items: ItemDiff[]; changedPaths: string[]; error: string }
+        >();
+        const changed: { target: FailureTarget; value: CheckedFailureReply }[] = [];
+        for (const entry of checkedList) {
+          const { target, value } = entry;
+          if (value.changes === null || value.changes.size === 0) continue;
+          const oldDiffs = diffsOf(repo.items(target.improvement.id));
+          const next = new Map<string, ItemDiff>(oldDiffs.map((item) => [item.path, item]));
+          for (const [path, change] of value.changes) {
+            if (change.before === change.after) next.delete(path);
+            else next.set(path, { path, before: change.before, after: change.after });
+          }
+          const changedPaths = changedItemPaths(oldDiffs, [...next.values()]);
+          if (changedPaths.length === 0) continue;
+          changed.push(entry);
+          nextByTarget.set(target, {
+            items: [...next.values()],
+            changedPaths,
+            error: value.reply,
+          });
+        }
         const replyText = checkedList[0]!.value.reply;
         if (changed.length === 0) {
           repo.transaction(() => {
@@ -467,99 +432,52 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
           for (const improvementId of improvementIds) deps.changed(improvementId);
           return ok(undefined);
         }
-        const title = checkedList.find(({ value }) => value.title !== null)?.value.title ?? null;
-        const body = checkedList.find(({ value }) => value.body !== null)?.value.body ?? null;
-        const loosensVerification = checkedList.some(({ value }) => value.loosensVerification);
-        const justification =
-          checkedList.find(({ value }) => value.justification !== null)?.value.justification ??
-          null;
-        const committed: {
-          target: FailureTarget;
-          newHead: string;
-          changedPaths: Set<string>;
-          error: string;
-        }[] = [];
-        for (const { target, value } of changed) {
-          const result = await git.commit(
-            target.workspacePath,
-            new Map([...value.changes!].map(([path, change]) => [path, change.after])),
-            improvementCommitMessage(repo, target.improvement, [value.reply], {
-              ...(title !== null ? { title } : {}),
-              ...(body !== null ? { body } : {}),
-            }),
-          );
-          if (result.isErr()) {
-            await failureMessage(runId, threadId, result.error.message);
-            return ok(undefined);
-          }
-          committed.push({
-            target,
-            newHead: result.value,
-            changedPaths: new Set(value.changes!.keys()),
-            error: value.reply,
-          });
-        }
-        for (const entry of committed) {
-          const updated = await git.updateBranch(
-            entry.target.repositoryPath,
-            entry.target.branch,
-            entry.newHead,
-          );
-          if (updated.isErr()) {
-            await failureMessage(runId, threadId, updated.error.message);
-            return ok(undefined);
-          }
-        }
-        for (const entry of committed) {
-          const workspaceEntry = entryByImprovement.get(entry.target.improvement.id);
-          if (workspaceEntry) workspaceEntry.headCommit = entry.newHead;
-        }
-        const itemPathsByImprovement = new Map<string, string[]>();
-        for (const entry of committed) {
-          const row = repo.get(entry.target.improvement.id) ?? entry.target.improvement;
-          if (!row.repositoryPath || !row.baseCommit) continue;
-          const itemPaths = await diffItemPaths(git, row, row.baseCommit, entry.newHead);
-          if (itemPaths !== null) itemPathsByImprovement.set(row.id, itemPaths);
-        }
-        if (sessionRecord !== null)
+        if (sessionRecord !== null) {
+          const record: ImprovementFailureSessionRecord = sessionRecord;
           sessionRecord = {
-            ...sessionRecord,
-            headCommits: entries.map((entry) => ({
-              improvementId: entry.improvement.id,
-              headCommit: entry.headCommit,
-            })),
+            ...record,
+            diffHashes: entries.map((entry) => {
+              const target = targets.find((t) => t.improvement.id === entry.improvement.id);
+              const next = target ? nextByTarget.get(target) : undefined;
+              return {
+                improvementId: entry.improvement.id,
+                diffHash: diffHashFromItems(
+                  next ? next.items : diffsOf(repo.items(entry.improvement.id)),
+                ),
+              };
+            }),
           };
+        }
         repo.transaction(() => {
-          for (const entry of committed) {
-            const { target } = entry;
+          for (const { target, value } of changed) {
             const latest = repo.get(target.improvement.id) ?? target.improvement;
             const wasOpen = latest.state === "open";
+            const next = nextByTarget.get(target)!;
             repo.update(target.improvement.id, {
-              headCommit: entry.newHead,
-              title: title ?? target.improvement.title,
-              body: body ?? target.improvement.body,
+              title: value.title ?? latest.title,
+              body: value.body ?? latest.body,
               appliedCommit: null,
-              loosensVerification,
-              justification,
+              loosensVerification: value.loosensVerification,
+              justification: value.justification,
               state: "open",
               updatedAt: at,
             });
-            const itemPaths = itemPathsByImprovement.get(target.improvement.id);
-            if (itemPaths) repo.syncItemPaths(target.improvement.id, itemPaths, at, id);
-            for (const item of repo.items(target.improvement.id))
-              if (entry.changedPaths.has(item.path))
+            repo.syncItems(target.improvement.id, next.items, at, id);
+            for (const path of next.changedPaths) {
+              const item = repo.items(target.improvement.id).find((entry) => entry.path === path);
+              if (item)
                 repo.updateItem(item.id, {
                   conflictResolved: false,
-                  error: entry.error,
+                  error: next.error,
                   updatedAt: at,
                 });
-            for (const path of entry.changedPaths)
               repo.addEvent({
                 improvementId: target.improvement.id,
                 at,
                 kind: "diff_fixed",
                 path,
               });
+            }
             if (!wasOpen)
               repo.addEvent({
                 improvementId: target.improvement.id,
@@ -584,21 +502,41 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
         for (const improvementId of improvementIds) deps.changed(improvementId);
         return ok(undefined);
       };
+      const tipCache = new Map<string, string | null>();
+      const tipOf = async (repositoryPath: string, defaultBranch: string) => {
+        const key = `${repositoryPath}\0${defaultBranch}`;
+        if (tipCache.has(key)) return tipCache.get(key)!;
+        const fetched = await workspace.fetchTip(repositoryPath, defaultBranch);
+        if (fetched.isErr()) return null;
+        workspace.noteTip(repositoryPath, defaultBranch, fetched.value.tip);
+        tipCache.set(key, fetched.value.tip);
+        return fetched.value.tip;
+      };
       const nested = async (index: number): Promise<Result<void, string>> => {
         if (index >= entries.length) return runWork();
         const entry = entries[index]!;
-        return workspace.withWorkspace(
-          entry.repositoryPath,
-          failureWorkspaceId(entry.improvement.id),
-          entry.headCommit,
+        const tip = await tipOf(entry.repositoryPath, entry.defaultBranch);
+        if (tip === null) return err("既定ブランチの先端を取得できませんでした。");
+        return workspace.withPreparedWorkspace(
+          {
+            repositoryPath: entry.repositoryPath,
+            defaultBranch: entry.defaultBranch,
+            workspaceId: failureWorkspaceId(entry.improvement.id),
+            tip,
+            scope: entry.scope,
+            upTo: { createdAt: entry.improvement.createdAt, id: entry.improvement.id },
+            criteria: criteria.value.text,
+          },
           async (workspacePath) => {
             entry.workspacePath = workspacePath;
             return nested(index + 1);
           },
-          entry.scope,
         );
       };
-      const result = await nested(0);
+      const result = await deps.serializer.runMany(
+        entries.map((entry) => entry.repositoryPath),
+        () => nested(0),
+      );
       if (result.isErr()) await failureMessage(runId, threadId, result.error);
     } catch {
       await failureMessage(runId, threadId, "処理に失敗しました。");

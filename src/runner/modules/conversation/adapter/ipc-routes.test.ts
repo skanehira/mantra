@@ -936,6 +936,7 @@ it("改善案の採用と却下はゲート中も通り、回・反映・コメ�
     enabled: () => true,
     manual: () => true,
     retry: () => "started",
+    hasPending: () => false,
     updateGateConflict: () => conflict,
     enterPendingWork: () => () => {},
   });

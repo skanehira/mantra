@@ -57,7 +57,6 @@ const replyPromptContext = {
   criteria: "基準",
   target: "personal" as const,
   repositoryPath: "/repos/personal",
-  branch: "mantra/improve-1",
   source: "lessons" as const,
   title: "題",
   body: "本文",
@@ -608,6 +607,9 @@ it("差分を作る問いは、rule_exists を許すときも duplicate の skip
   expect(criteriaPrompt("基準", [], workspace)).toContain(
     "`commitType` と `changeType` は、改善案を作る AI と同じ決め方",
   );
+  expect(criteriaPrompt("基準", [], workspace)).toContain(
+    "作業場所には、同じリポジトリの未反映の案の変更が入っている。それらを消したり書き換えたりせず、基準の変更を上に足す。",
+  );
 });
 
 it("すべての問いは作業場所と読める範囲を伝え、ファイルはツールで調べ、作業場所の中だけを読むよう伝える", () => {
@@ -630,7 +632,6 @@ it("すべての問いは作業場所と読める範囲を伝え、ファイル�
     criteria: "基準",
     target: "personal" as const,
     repositoryPath: "/repo",
-    branch: "mantra/improve-1",
     source: "lessons" as const,
     title: "題",
     body: "本文",
@@ -657,9 +658,9 @@ it("すべての問いは作業場所と読める範囲を伝え、ファイル�
     groupingPrompt("基準", [lesson("a")], [], workspace),
     editsPrompt(proposalContext, workspace, false),
     commentReplyPrompt(replyContext),
-    commentReplyResumePrompt(replyContext, { headChanged: true, criteriaChanged: true }),
+    commentReplyResumePrompt(replyContext, { diffChanged: true, criteriaChanged: true }),
     failureReplyPrompt(failureContext),
-    failureReplyResumePrompt(failureContext, { headChanged: true, criteriaChanged: true }),
+    failureReplyResumePrompt(failureContext, { diffChanged: true, criteriaChanged: true }),
     reapplyPrompt({ ...proposalContext, background: "変更背景" }, workspace),
     criteriaPrompt("基準", [], workspace),
   ];
@@ -676,13 +677,12 @@ it("すべての問いは作業場所と読める範囲を伝え、ファイル�
   );
 });
 
-it("コメントの返信の問いは直す先のリポジトリとブランチを伝え、当て直しの問いは変更背景を伝える", () => {
+it("コメントの返信の問いは直す先のリポジトリを伝え、当て直しの問いは変更背景を伝える", () => {
   const workspace = { path: "/work", editable: "リポジトリ全体", readable: "リポジトリ全体" };
   const reply = commentReplyPrompt({
     criteria: "基準",
     target: "personal",
     repositoryPath: "/repos/personal",
-    branch: "mantra/improve-1",
     source: "lessons",
     title: "題",
     body: "本文",
@@ -696,14 +696,13 @@ it("コメントの返信の問いは直す先のリポジトリとブランチ�
     workspace,
   });
   expect(reply).toContain(
-    '直す先のリポジトリとブランチ\n{"target":"personal","repositoryPath":"/repos/personal","branch":"mantra/improve-1"}\n変更の単位の現在の差分\n',
+    '直す先のリポジトリ\n{"target":"personal","repositoryPath":"/repos/personal"}\n変更の単位の現在の差分\n',
   );
   expect(reply).not.toContain("開発者のコメントの引用");
   const quoted = commentReplyPrompt({
     criteria: "基準",
     target: "personal",
     repositoryPath: "/repos/personal",
-    branch: "mantra/improve-1",
     source: "lessons",
     title: "題",
     body: "本文",
@@ -724,7 +723,6 @@ it("コメントの返信の問いは直す先のリポジトリとブランチ�
       criteria: "基準",
       target: "personal",
       repositoryPath: "/repos/personal",
-      branch: "mantra/improve-1",
       source: "lessons",
       title: "題",
       body: "本文",
@@ -737,7 +735,7 @@ it("コメントの返信の問いは直す先のリポジトリとブランチ�
       quote: { source: "background", lines: ["背景の行"] },
       workspace,
     },
-    { headChanged: false, criteriaChanged: false },
+    { diffChanged: false, criteriaChanged: false },
   );
   expect(background).toContain("開発者のコメントの引用\n変更の背景\n背景の行");
   const reapply = reapplyPrompt(
@@ -762,11 +760,11 @@ it("コメントの返信の問いは直す先のリポジトリとブランチ�
 it("（US-089）改善案のコメントへの返信と反映に失敗したときの会話の問いは、開発者が差分を直す指示を書いたときだけ edits を入れ、差分を直す指示がないときは edits を null にして返信だけを返すよう伝える", () => {
   const commentPrompts = [
     commentReplyPrompt(replyPromptContext),
-    commentReplyResumePrompt(replyPromptContext, { headChanged: false, criteriaChanged: false }),
+    commentReplyResumePrompt(replyPromptContext, { diffChanged: false, criteriaChanged: false }),
   ];
   const failurePrompts = [
     failureReplyPrompt(failurePromptContext),
-    failureReplyResumePrompt(failurePromptContext, { headChanged: false, criteriaChanged: false }),
+    failureReplyResumePrompt(failurePromptContext, { diffChanged: false, criteriaChanged: false }),
   ];
   for (const prompt of commentPrompts)
     expect(prompt).toContain(
@@ -781,9 +779,9 @@ it("（US-089）改善案のコメントへの返信と反映に失敗したと�
 it("（US-089）改善案のコメントへの返信と反映に失敗したときの会話の問いは、edits の要素の形 (path・op・old・new。作るときは content) を伝える", () => {
   const prompts = [
     commentReplyPrompt(replyPromptContext),
-    commentReplyResumePrompt(replyPromptContext, { headChanged: false, criteriaChanged: false }),
+    commentReplyResumePrompt(replyPromptContext, { diffChanged: false, criteriaChanged: false }),
     failureReplyPrompt(failurePromptContext),
-    failureReplyResumePrompt(failurePromptContext, { headChanged: false, criteriaChanged: false }),
+    failureReplyResumePrompt(failurePromptContext, { diffChanged: false, criteriaChanged: false }),
   ];
   for (const prompt of prompts)
     expect(prompt).toContain(
@@ -794,11 +792,11 @@ it("（US-089）改善案のコメントへの返信と反映に失敗したと�
 it("返信の問いは「開発者のコメントに返信し」「反映に失敗した理由を調べ」を残し、「必要なら差分を直す」を含まない", () => {
   const commentPrompts = [
     commentReplyPrompt(replyPromptContext),
-    commentReplyResumePrompt(replyPromptContext, { headChanged: false, criteriaChanged: false }),
+    commentReplyResumePrompt(replyPromptContext, { diffChanged: false, criteriaChanged: false }),
   ];
   const failurePrompts = [
     failureReplyPrompt(failurePromptContext),
-    failureReplyResumePrompt(failurePromptContext, { headChanged: false, criteriaChanged: false }),
+    failureReplyResumePrompt(failurePromptContext, { diffChanged: false, criteriaChanged: false }),
   ];
   for (const prompt of commentPrompts) {
     expect(prompt).toContain("開発者のコメントに返信し");

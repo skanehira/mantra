@@ -24,26 +24,17 @@ import {
   settings,
 } from "../../../../shared/db/schema";
 import type { DiffFile } from "../../../../shared/api/improvements";
-import type { DiffFileLines } from "../../../../shared/workspace/git-cli";
 import { readImprovementProgress } from "./improvement-progress-repository";
 import { readUnconsumedConversationCount } from "./improvement-unconsumed-repository";
 import { createImprovementReader } from "../../../../shared/improvements/read-repository";
 
 let home: string;
 let database: OpenedDatabase;
-let diffCalls: { cwd: string; base: string; head: string }[];
-let diffResult: DiffFile[] | null;
-let fileCalls: { cwd: string; base: string; head: string; path: string }[];
-let fileResult: DiffFileLines | null;
 const forward = vi.fn(async () => Response.json({ state: "applying" }, { status: 202 }));
 
 beforeEach(() => {
   home = createTempHome();
   database = openMigratedDatabase(home);
-  diffCalls = [];
-  diffResult = [];
-  fileCalls = [];
-  fileResult = null;
   forward.mockClear();
 });
 afterEach(() => {
@@ -55,17 +46,7 @@ function app() {
   return createApp({
     build: "test",
     improvements: {
-      read: createImprovementReader(
-        () => database,
-        async (cwd, base, head) => {
-          diffCalls.push({ cwd, base, head });
-          return diffResult;
-        },
-        async (cwd, base, head, path) => {
-          fileCalls.push({ cwd, base, head, path });
-          return fileResult;
-        },
-      ),
+      read: createImprovementReader(() => database),
       progress: () => readImprovementProgress(database),
       unconsumed: () => readUnconsumedConversationCount(database.sqlite),
       runner: () => ({ forward }),
@@ -88,9 +69,6 @@ const row = () => ({
   projectId: "p",
   repositoryPath: home,
   defaultBranch: "main",
-  branch: "mantra/improve-x",
-  baseCommit: "base",
-  headCommit: "head",
   title: "題",
   body: "本文",
   loosensVerification: false,
@@ -102,24 +80,6 @@ const row = () => ({
   appliedAt: null,
   createdAt: 1,
   updatedAt: 1,
-});
-const diffFile = (path: string): DiffFile => ({
-  path,
-  status: "modified",
-  binary: false,
-  hunks: [
-    {
-      oldStart: 58,
-      oldLines: 1,
-      newStart: 58,
-      newLines: 2,
-      lines: [
-        { kind: "del", oldNo: 58, newNo: null, text: "古い" },
-        { kind: "add", oldNo: null, newNo: 58, text: "新 1" },
-        { kind: "add", oldNo: null, newNo: 59, text: "新 2" },
-      ],
-    },
-  ],
 });
 
 function seed() {
@@ -266,7 +226,6 @@ it("既定の一覧は、状態が open と adopted と applying の改善案を
 
 it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変更背景・コメントを返す", async () => {
   seed();
-  diffResult = [diffFile("a.md")];
   database.db
     .insert(improvements)
     .values({ ...row(), id: "i", createdAt: 1 })
@@ -278,6 +237,8 @@ it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変�
       id: "item1",
       improvementId: "i",
       path: "a.md",
+      before: "見出し\n古い\n",
+      after: "見出し\n新しい\n",
       replyingSince: null,
       conflictResolved: false,
       error: null,
@@ -298,7 +259,6 @@ it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変�
     })
     .run();
   const detail = (await request("/improvements/i")).body;
-  expect(diffCalls).toEqual([{ cwd: home, base: "base", head: "head" }]);
   expect({
     id: detail.id,
     repository: detail.repository,
@@ -334,7 +294,7 @@ it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変�
       {
         id: "item1",
         path: "a.md",
-        range: { start: 58, end: 59 },
+        range: { start: 2, end: 2 },
         conflictResolved: false,
         replying: false,
         error: null,
@@ -349,7 +309,24 @@ it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変�
             createdAt: 2,
           },
         ],
-        diff: diffFile("a.md"),
+        diff: {
+          path: "a.md",
+          status: "modified",
+          binary: false,
+          hunks: [
+            {
+              oldStart: 1,
+              oldLines: 2,
+              newStart: 1,
+              newLines: 2,
+              lines: [
+                { kind: "ctx", oldNo: 1, newNo: 1, text: "見出し" },
+                { kind: "del", oldNo: 2, newNo: null, text: "古い" },
+                { kind: "add", oldNo: null, newNo: 2, text: "新しい" },
+              ],
+            },
+          ],
+        },
       },
     ],
   });
@@ -361,7 +338,6 @@ it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変�
 
 it("検証を緩める変更の説明は cautions にだけ入れ、変更の背景 (why) には入れない", async () => {
   seed();
-  diffResult = [diffFile("a.md")];
   database.db
     .insert(improvements)
     .values({
@@ -408,9 +384,8 @@ it("個人の指示の改善案は、設定のリポジトリの書き方をリ�
   expect((await request("/improvements/h")).body.repository).toBe("~/dotfiles");
 });
 
-it("反映済みの改善案は、反映したコミットの親との差分を変更の単位に入れる", async () => {
+it("反映済みの改善案も、保存した差分から変更の単位を返す", async () => {
   seed();
-  diffResult = [diffFile("b.md")];
   database.db
     .insert(improvements)
     .values({ ...row(), id: "done", state: "applied", appliedCommit: "applied", createdAt: 1 })
@@ -421,6 +396,8 @@ it("反映済みの改善案は、反映したコミットの親との差分を�
       id: "item1",
       improvementId: "done",
       path: "b.md",
+      before: null,
+      after: "新規\n",
       replyingSince: null,
       conflictResolved: false,
       error: null,
@@ -429,14 +406,13 @@ it("反映済みの改善案は、反映したコミットの親との差分を�
     })
     .run();
   const detail = (await request("/improvements/done")).body;
-  expect(diffCalls).toEqual([{ cwd: home, base: "applied^", head: "applied" }]);
   expect(detail.appliedCommit).toBe("applied");
   expect(detail.items[0].diff.path).toBe("b.md");
+  expect(detail.items[0].diff.status).toBe("added");
 });
 
-it("差分に無いファイルの変更の単位は一覧に返さない", async () => {
+it("差分の内容を持たない変更の単位は一覧に返さず、ファイル全体も読み込めないものとして返す", async () => {
   seed();
-  diffResult = [diffFile("a.md")];
   database.db
     .insert(improvements)
     .values({ ...row(), id: "i", createdAt: 1 })
@@ -448,6 +424,8 @@ it("差分に無いファイルの変更の単位は一覧に返さない", asyn
         id: "item1",
         improvementId: "i",
         path: "a.md",
+        before: "古い\n",
+        after: "新しい\n",
         replyingSince: null,
         conflictResolved: false,
         error: null,
@@ -458,6 +436,8 @@ it("差分に無いファイルの変更の単位は一覧に返さない", asyn
         id: "item2",
         improvementId: "i",
         path: "b.md",
+        before: null,
+        after: null,
         replyingSince: null,
         conflictResolved: false,
         error: null,
@@ -473,9 +453,13 @@ it("差分に無いファイルの変更の単位は一覧に返さない", asyn
   expect(
     list.map(({ id, items }) => ({
       id,
-      items: items.map((item) => ({ id: item.id, path: item.path, diff: item.diff })),
+      items: items.map((item) => ({ id: item.id, path: item.path })),
     })),
-  ).toEqual([{ id: "i", items: [{ id: "item1", path: "a.md", diff: diffFile("a.md") }] }]);
+  ).toEqual([{ id: "i", items: [{ id: "item1", path: "a.md" }] }]);
+  expect(await request("/improvement-items/item2/file")).toEqual({
+    status: 500,
+    body: { error: { code: "internal", message: "ファイル全体を読み込めませんでした" } },
+  });
 });
 
 it("ランナーの口へ渡す操作は、入力を確かめてからランナーへ渡し、応答をそのまま返す", async () => {
@@ -688,7 +672,6 @@ it("失敗を AI と直す会話のスレッドが返信中なら、最新の反
 
 function seedItem() {
   seed();
-  diffResult = [diffFile("a.md")];
   database.db
     .insert(improvements)
     .values({ ...row(), id: "i", createdAt: 1 })
@@ -699,6 +682,8 @@ function seedItem() {
       id: "item1",
       improvementId: "i",
       path: "a.md",
+      before: "見出し\n古い\n",
+      after: "見出し\n新しい\n",
       replyingSince: null,
       conflictResolved: false,
       error: null,
@@ -710,16 +695,6 @@ function seedItem() {
 
 it("変更の単位のファイル全体は、行の印と行番号付きで返し、削除したファイルは削除の行で返す", async () => {
   seedItem();
-  fileResult = {
-    path: "a.md",
-    status: "modified",
-    binary: false,
-    lines: [
-      { kind: "ctx", lineNo: 1, text: "見出し" },
-      { kind: "del", lineNo: 2, text: "古い" },
-      { kind: "add", lineNo: 2, text: "新しい" },
-    ],
-  };
   const response = await request("/improvement-items/item1/file");
   expect(response).toEqual({
     status: 200,
@@ -734,13 +709,7 @@ it("変更の単位のファイル全体は、行の印と行番号付きで返�
       ],
     },
   });
-  expect(fileCalls).toEqual([{ cwd: home, base: "base", head: "head", path: "a.md" }]);
-  fileResult = {
-    path: "a.md",
-    status: "deleted",
-    binary: false,
-    lines: [{ kind: "del", lineNo: 1, text: "消した" }],
-  };
+  database.db.update(improvementItems).set({ before: "消した\n", after: null }).run();
   expect((await request("/improvement-items/item1/file")).body).toEqual({
     path: "a.md",
     binary: false,
@@ -751,32 +720,34 @@ it("変更の単位のファイル全体は、行の印と行番号付きで返�
 
 it("ファイル全体は 5,000 行ちょうどなら行を返し、5,001 行とバイナリは行を空にして印を立て、404 と 500 を返す", async () => {
   seedItem();
-  const lines = (count: number) =>
-    Array.from({ length: count }, (_, index) => ({
-      kind: "ctx" as const,
-      lineNo: index + 1,
-      text: `行 ${index + 1}`,
-    }));
-  fileResult = { path: "a.md", status: "modified", binary: false, lines: lines(5000) };
+  const text = (count: number) =>
+    Array.from({ length: count }, (_, index) => `行 ${index + 1}`).join("\n") + "\n";
+  database.db
+    .update(improvementItems)
+    .set({ before: null, after: text(5000) })
+    .run();
   const exact = await request("/improvement-items/item1/file");
   expect(exact.status).toBe(200);
   expect(exact.body.lines).toHaveLength(5000);
   expect(exact.body.tooLarge).toBe(false);
-  fileResult = { path: "a.md", status: "modified", binary: false, lines: lines(5001) };
+  database.db
+    .update(improvementItems)
+    .set({ before: null, after: text(5001) })
+    .run();
   expect((await request("/improvement-items/item1/file")).body).toEqual({
     path: "a.md",
     binary: false,
     tooLarge: true,
     lines: [],
   });
-  fileResult = { path: "a.md", status: "modified", binary: true, lines: [] };
+  database.db.update(improvementItems).set({ before: null, after: "a\0b" }).run();
   expect((await request("/improvement-items/item1/file")).body).toEqual({
     path: "a.md",
     binary: true,
     tooLarge: false,
     lines: [],
   });
-  fileResult = null;
+  database.db.update(improvementItems).set({ before: null, after: null }).run();
   expect(await request("/improvement-items/item1/file")).toEqual({
     status: 500,
     body: { error: { code: "internal", message: "ファイル全体を読み込めませんでした" } },

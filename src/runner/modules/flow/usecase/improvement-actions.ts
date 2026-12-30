@@ -10,6 +10,7 @@ export function createImprovementActions(deps: {
   enabled: () => boolean;
   manual: (pickLimit?: number) => boolean;
   retry: () => "started" | "running" | "empty";
+  hasPending: () => boolean;
   updateGateConflict: () => UpdateGateConflict | null;
   enterPendingWork: () => () => void;
 }) {
@@ -38,6 +39,7 @@ export function createImprovementActions(deps: {
       return withWork(() => {
         const gated = deps.updateGateConflict();
         if (gated) return err(gated);
+        if (deps.hasPending()) return err(improvementErrors.pending);
         if (!deps.enabled() && pickLimit === undefined) return err(improvementErrors.disabled);
         if (!deps.manual(pickLimit)) return err(improvementErrors.roundRunning);
         return ok({ started: true as const });
@@ -47,6 +49,7 @@ export function createImprovementActions(deps: {
       return withWork(() => {
         const gated = deps.updateGateConflict();
         if (gated) return err(gated);
+        if (deps.hasPending()) return err(improvementErrors.pending);
         const outcome = deps.retry();
         if (outcome === "started") return ok({ started: true as const });
         return err(

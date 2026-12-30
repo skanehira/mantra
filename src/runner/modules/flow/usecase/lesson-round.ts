@@ -33,6 +33,7 @@ type Dependencies = Omit<LessonDependencies, "shutdown" | "round"> & {
   ): Promise<string | null>;
   groupSize?: number;
   gate?: UpdateGate;
+  hasPendingImprovements?: () => boolean;
 };
 
 const tooManyLessons = "教訓が多すぎて、まとめる AI に渡せません";
@@ -478,6 +479,7 @@ export function createLessonRound(options: Dependencies) {
       } else if (
         !stop.signal.aborted &&
         repo.enabled() &&
+        options.hasPendingImprovements?.() !== true &&
         (retry.size > 0 ||
           (deferred.size === 0
             ? repo.hasHigh()
@@ -496,6 +498,7 @@ export function createLessonRound(options: Dependencies) {
   }
   function begin(kind: RoundKind, pickLimit?: number) {
     if (stop.signal.aborted) return false;
+    if (options.hasPendingImprovements?.() === true) return false;
     const stopped = !repo.enabled();
     if (stopped && !(kind === "manual" && pickLimit !== undefined) && kind !== "retry")
       return false;
@@ -565,7 +568,7 @@ export function createLessonRound(options: Dependencies) {
       scheduleDaily();
       if (state.lastFullStartedAt === null || clock.now() - state.lastFullStartedAt >= 86400000)
         begin("daily");
-      else if (repo.hasHigh()) scheduleUrgent();
+      else if (repo.hasHigh() && options.hasPendingImprovements?.() !== true) scheduleUrgent();
     },
     conversationCompleted(id: string) {
       queue.add(repo.conversationIds(id));

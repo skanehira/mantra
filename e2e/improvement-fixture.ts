@@ -1,7 +1,15 @@
 import { ulid } from "ulid";
 import { test as base, type TestInfo } from "@playwright/test";
 import Database from "better-sqlite3";
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { databasePath } from "./database-path";
@@ -75,7 +83,7 @@ type Change = {
   extraFiles?: { file: string; content: string }[];
   lessons?: LessonSeed[];
 };
-export type SeededImprovement = { id: string; itemId: string; lessonId: string; head: string };
+export type SeededImprovement = { id: string; itemId: string; lessonId: string };
 
 async function seedImprovements<T>(
   browserName: string,
@@ -84,7 +92,6 @@ async function seedImprovements<T>(
   use: (seeded: {
     improvements: SeededImprovement[];
     ids: string[];
-    heads: string[];
     origin: string;
     repository: string;
     project: string;
@@ -124,17 +131,8 @@ async function seedImprovements<T>(
     git(repository, "remote", "add", "origin", origin);
     git(repository, "push", "-q", "origin", "main");
     git(repository, "fetch", "-q", "origin");
-    const baseCommit = git(repository, "rev-parse", "HEAD");
-    const heads = changes.map((change, index) => {
-      git(repository, "checkout", "-qb", `mantra/improve-${ids[index]}`, baseCommit);
-      writeFileSync(join(repository, change.file), change.content);
-      for (const extra of change.extraFiles ?? [])
-        writeFileSync(join(repository, extra.file), extra.content);
-      git(repository, "add", ".");
-      git(repository, "commit", "-qm", change.title);
-      return git(repository, "rev-parse", "HEAD");
-    });
-    git(repository, "checkout", "-q", "main");
+    const beforeOf = (file: string): string | null =>
+      existsSync(join(repository, file)) ? readFileSync(join(repository, file), "utf8") : null;
     const now = Date.now();
     db.transaction(() => {
       db.prepare(
@@ -169,8 +167,8 @@ async function seedImprovements<T>(
           });
         });
         db.prepare(
-          `INSERT INTO improvements (id,source,target,project_id,repository_path,default_branch,branch,base_commit,head_commit,title,body,loosens_verification,state,created_at,updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          `INSERT INTO improvements (id,source,target,project_id,repository_path,default_branch,title,body,loosens_verification,state,created_at,updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
         ).run(
           ids[index]!,
           "lessons",
@@ -178,9 +176,6 @@ async function seedImprovements<T>(
           project,
           repository,
           "main",
-          `mantra/improve-${ids[index]}`,
-          baseCommit,
-          heads[index]!,
           change.title,
           "検索を足す設計で索引を確かめる手順を足す。",
           0,
@@ -194,14 +189,22 @@ async function seedImprovements<T>(
             lessonId,
           );
         db.prepare(
-          `INSERT INTO improvement_items (id,improvement_id,path,conflict_resolved,created_at,updated_at)
-           VALUES (?,?,?,0,?,?)`,
-        ).run(itemIds[index]!, ids[index]!, change.file, now, now);
+          `INSERT INTO improvement_items (id,improvement_id,path,before,after,conflict_resolved,created_at,updated_at)
+           VALUES (?,?,?,?,?,0,?,?)`,
+        ).run(
+          itemIds[index]!,
+          ids[index]!,
+          change.file,
+          beforeOf(change.file),
+          change.content,
+          now,
+          now,
+        );
         for (const extra of change.extraFiles ?? [])
           db.prepare(
-            `INSERT INTO improvement_items (id,improvement_id,path,conflict_resolved,created_at,updated_at)
-             VALUES (?,?,?,0,?,?)`,
-          ).run(ulid(), ids[index]!, extra.file, now, now);
+            `INSERT INTO improvement_items (id,improvement_id,path,before,after,conflict_resolved,created_at,updated_at)
+             VALUES (?,?,?,?,?,0,?,?)`,
+          ).run(ulid(), ids[index]!, extra.file, beforeOf(extra.file), extra.content, now, now);
         db.prepare(
           `INSERT INTO improvement_comments (id,item_id,author,body,changed_diff,failed,created_at)
            VALUES (?,?,'developer','設計でも確かめますか?',0,0,?)`,
@@ -213,10 +216,8 @@ async function seedImprovements<T>(
         id: ids[index]!,
         itemId: itemIds[index]!,
         lessonId: lessonIdsByChange[index]![0]!,
-        head: heads[index]!,
       })),
       ids,
-      heads,
       origin,
       repository,
       project,
@@ -249,7 +250,6 @@ type ImprovementFixture = {
   id: string;
   itemId: string;
   lessonId: string;
-  headCommit: string;
   originHead: () => string;
   originFile: (path: string) => string;
   advanceOrigin: () => void;
@@ -269,7 +269,6 @@ type ImprovementsFixture = {
 
 const singleImprovementFixture = (seeded: {
   ids: string[];
-  heads: string[];
   improvements: SeededImprovement[];
   origin: string;
   repository: string;
@@ -277,7 +276,6 @@ const singleImprovementFixture = (seeded: {
   id: seeded.ids[0]!,
   itemId: seeded.improvements[0]!.itemId,
   lessonId: seeded.improvements[0]!.lessonId,
-  headCommit: seeded.heads[0]!,
   originHead: () =>
     execFileSync("git", ["-C", seeded.origin, "rev-parse", "main"], {
       encoding: "utf8",

@@ -31,6 +31,7 @@ import { limitRemainingItems } from "../server/modules/conversation/domain/remai
 import { acquireRecordedGitLock, type LockObserver } from "../shared/workspace/recorded-lock";
 import { physicalDirectory } from "../shared/workspace/git-registration";
 import { diffLines, mergeLines } from "./line-merge";
+import { merge3 } from "../shared/improvements/diff-content";
 
 const GITLINK = "\0gitlink ";
 
@@ -841,68 +842,44 @@ export class FakeGit {
           const sha = this.resolve(tree.repository, commit);
           return sha ? (this.commits.get(sha)?.files[path] ?? null) : null;
         },
-        commitMessage: async (workspace, commit) => {
-          const repository = this.repositoryAt(workspace);
-          if (!repository) return null;
-          const sha = this.resolve(repository, commit);
-          return sha ? (this.commits.get(sha)?.message ?? null) : null;
-        },
-        commit: async (workspace, changes, message) =>
-          ok(this.commit(workspace, message, Object.fromEntries(changes))),
-        amend: async (workspace) => {
+        writeFiles: async (workspace, changes) => {
           const tree = this.liveTree(workspace);
           if (!tree) return err({ message: `fatal: not a git repository: ${workspace}` });
-          const head = this.headOf(tree);
-          if (tree.uncommitted.length === 0) return ok({ commit: head, changed: false });
-          const message = this.commits.get(head)!.message;
-          const commit = this.commit(workspace, message, {}, { amend: true });
-          return ok({ commit, changed: true });
-        },
-        rebase: async ({ workspace, baseCommit, headCommit, message }) => {
-          const tree = this.liveTree(workspace);
-          if (!tree) return err({ message: `fatal: not a git repository: ${workspace}` });
-          const head = this.headOf(tree);
-          const base = this.resolve(tree.repository, baseCommit);
-          const target = this.resolve(tree.repository, headCommit);
-          if (!base || !target) return err({ message: "fatal: invalid reference" });
-          const merged = this.mergeFiles(
-            this.commits.get(base)!.files,
-            this.commits.get(head)!.files,
-            this.commits.get(target)!.files,
-            { ours: "ours", theirs: "theirs" },
-          );
-          if (merged.conflicts.length === 0) {
-            const changed = this.changedFiles(this.commits.get(head)!.files, merged.files);
-            if (changed.length === 0) return ok({ commit: head, conflicts: [] });
-            const sha = this.createCommit([head], message, merged.files);
-            this.moveHead(tree, sha);
-            this.checkoutFiles(tree, head, sha);
-            return ok({ commit: sha, conflicts: [] });
-          }
-          const current = this.commits.get(head)!.files;
-          const names = new Set([...Object.keys(current), ...Object.keys(merged.files)]);
-          for (const name of names) {
-            const contents = merged.files[name];
-            if (current[name] === contents) continue;
-            this.writeFiles(tree.path, { [name]: contents ?? null });
+          for (const [name, contents] of changes) {
+            this.writeFiles(tree.path, { [name]: contents });
             if (!tree.uncommitted.includes(name)) tree.uncommitted.push(name);
           }
-          return ok({
-            commit: null,
-            conflicts: merged.conflicts.map((path) => ({
-              path,
-              content: merged.files[path] ?? "",
-            })),
-          });
+          return ok(undefined);
         },
+        applyDiff: async (workspace, files) => {
+          const tree = this.liveTree(workspace);
+          if (!tree) return err({ message: `fatal: not a git repository: ${workspace}` });
+          const current = filesOf(workspace) ?? {};
+          const changes = new Map<string, string | null>();
+          const conflicts: { path: string; content: string }[] = [];
+          for (const file of files) {
+            const ours = current[file.path] ?? null;
+            const merged = merge3(file.before, ours, file.after);
+            changes.set(file.path, merged.content);
+            if (merged.conflicted)
+              conflicts.push({ path: file.path, content: merged.content ?? "" });
+          }
+          for (const [name, contents] of changes) {
+            this.writeFiles(tree.path, { [name]: contents });
+            if (!tree.uncommitted.includes(name)) tree.uncommitted.push(name);
+          }
+          return ok({ conflicts });
+        },
+        commitAll: async (workspace, message) => ok(this.commit(workspace, message, {})),
         removeWorkspace: async (_repositoryPath, path) => {
           if (this.liveTree(path)) this.removeWorktree(path);
         },
         removeBranch: async (repositoryPath, branch) => {
           const repository = this.repository(repositoryPath);
           if (this.liveTrees().some((t) => t.repository === repository && t.branch === branch))
-            return;
+            return err({ message: `error: Cannot delete branch '${branch}' checked out` });
           repository.branches.delete(branch);
+          return ok(undefined);
         },
         fetchTip: async (repositoryPath, defaultBranch) => {
           const repository = this.repository(repositoryPath);

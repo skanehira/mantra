@@ -1,10 +1,8 @@
 import { changeBackground, commitBackground } from "../../../../shared/improvements/background";
-import type { ImprovementGit } from "../domain/improvement-git-port";
 import {
   commitMessage,
   commitParts,
   commitReasons,
-  editablePath,
   type CommitMessageInput,
   type ImprovementRepository,
   type ImprovementRow,
@@ -103,17 +101,6 @@ export function improvementCommitParts(
   return commitParts(improvementCommitInput(repo, improvement, extraReasons, overrides));
 }
 
-export function otherPendingFiles(
-  repo: ImprovementRepository,
-  repositoryPath: string,
-  excludeImprovementId: string,
-): string[] {
-  return repo
-    .existing()
-    .filter((row) => row.repositoryPath === repositoryPath && row.id !== excludeImprovementId)
-    .flatMap((row) => row.files);
-}
-
 export function itemEditPaths(
   improvement: ImprovementRow,
   settings: ReturnType<ImprovementRepository["settings"]>,
@@ -123,21 +110,4 @@ export function itemEditPaths(
   if (improvement.target === "personal") return parsePaths(settings.personalPaths);
   if (improvement.target === "harness") return ["harness"];
   return [];
-}
-
-export function filterItemPaths(improvement: ImprovementRow, paths: readonly string[]): string[] {
-  if (improvement.source === "criteria")
-    return paths.filter((path) => path === "docs/improvement-criteria.md").sort();
-  return paths.filter((path) => editablePath(improvement.target, path, [])).sort();
-}
-
-export async function diffItemPaths(
-  git: Pick<ImprovementGit, "changedPaths">,
-  improvement: ImprovementRow,
-  base: string,
-  head: string,
-): Promise<string[] | null> {
-  if (!improvement.repositoryPath) return null;
-  const changed = await git.changedPaths(improvement.repositoryPath, base, head);
-  return changed.isOk() ? filterItemPaths(improvement, changed.value) : null;
 }

@@ -336,7 +336,7 @@ type RunnerNotice =
 - `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程、会話に結びついた PR の状態、マージ待ちの位置とマージの進み具合と失敗とマージ済み、PR の自動マージの状態、worktree の準備の状態)
 - `conversation_parts` の `parts` の `workspace` は、画面のサーバーが配るためだけに使い、ランナーは送らない
 - 操作の受け付けを始めたランナーは、`features/status-line.md`「値の持ち方」の利用枠のどれかを書き替えたときに `usage_windows` を知らせる
-- `improvement` は、改善案か変更の単位を足したときと、改善案の状態・`reject_reason`・`error`・`head_commit`・題・本文・変更の単位の `replying_since`・`conflict_resolved` を書き替えたときに出す。コメントか失敗の会話のメッセージを足したときと、反映の回の状態・`applied_count`・`failures`・`finished_at` を書き替えたときにも出す (閉じる操作は `improvement_apply` を出す)。画面のサーバーは、配信の `improvements` に `changed` を送る
+- `improvement` は、改善案か変更の単位を足したときと、改善案の状態・`reject_reason`・`error`・`diffHash`・題・本文・変更の単位の `replying_since`・`conflict_resolved` を書き替えたときに出す。コメントか失敗の会話のメッセージを足したときと、反映の回の状態・`applied_count`・`failures`・`finished_at` を書き替えたときにも出す (閉じる操作は `improvement_apply` を出す)。画面のサーバーは、配信の `improvements` に `changed` を送る
 - `improvement_apply` は、反映の回を新しく閉じたときに出す。画面のサーバーは、配信の `improvements` に `changed` を送る
 - `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。回の進み具合 (`progress`) だけを書き替えたときと、回の外で教訓の抽出が成功して候補を保存したとき (候補が 0 件のときも含む) にも出す。回の外は、会話が完了したときと、完了したときに番が動いていて番の終わりを待った会話である。このとき `settings` の `improvement_state` は書き替えない。画面のサーバーは、配信の `app` の `settings_changed` を送る
 - `schedule` は、定期タスクの作成・変更・一時停止・再開・今すぐ実行・削除・終了したタスクの削除・配達・会話の削除による紐付けの解除のあとに出す。画面のサーバーは、配信の `app` の `schedule_changed` を送る

@@ -1,16 +1,16 @@
-import { join } from "node:path";
 import { err, ok, type Result } from "neverthrow";
-import { commitBackground } from "../../../../shared/improvements/background";
 import type { ImprovementGit } from "../domain/improvement-git-port";
 import type {
   ImprovementGroupAction,
   ImprovementSkip,
   ImprovementTarget,
 } from "../../../../shared/api/improvements";
+import { improvementClonePath } from "../../../../shared/settings/improvement";
+import type { ItemDiff } from "../../../../shared/improvements/diff-content";
+import { diffHashFromItems } from "../../../../shared/improvements/item-diff";
 import {
   checkCriteriaOutcome,
   checkProposal,
-  commitMessage,
   criteriaPath,
   criteriaPrompt,
   editablePath,
@@ -19,7 +19,7 @@ import {
   groupingPrompt,
   hasFlaggedEvidence,
   insidePaths,
-  overlappingPaths,
+  newImprovementRow,
   parsePaths,
   readableRange,
   skipEffect,
@@ -28,6 +28,7 @@ import {
   validateGrouping,
   type GroupingExisting,
   type GroupingLesson,
+  type ImprovementItemRow,
   type ImprovementRepository,
   type ImprovementRow,
   type FileChanges,
@@ -35,23 +36,40 @@ import {
   type SkipContext,
 } from "../domain/improvements";
 import type { CriteriaOutcome } from "../../../../shared/api/improvements";
-
-type CriteriaChangeOutcome = Extract<CriteriaOutcome, { change: true }> & {
-  changes: FileChanges;
-};
 import type { RecordedLesson } from "../domain/lessons";
 import type { StepProgress } from "./lesson-round";
 import type { LessonDependencies } from "./lesson-queue";
 import type { ImprovementSessionRunner } from "./improvement-session";
-import { workspacePrompt, workspaceRoots, type WorkspaceScope } from "./improvement-workspace";
+import type { ImprovementSerializer } from "./improvement-serializer";
+import {
+  workspacePrompt,
+  workspaceRoots,
+  type ImprovementWorkspaceService,
+  type WorkspaceScope,
+} from "./improvement-workspace";
+
+type CriteriaChangeOutcome = Extract<CriteriaOutcome, { change: true }> & {
+  changes: FileChanges;
+};
+
+type CriteriaReview =
+  | { change: false }
+  | {
+      change: true;
+      outcome: CriteriaChangeOutcome;
+      items: ItemDiff[];
+    };
 
 export type ProposalDependencies = {
   lessons: Omit<LessonDependencies, "round">;
   session: ImprovementSessionRunner;
   improvements: ImprovementRepository;
   git: ImprovementGit;
+  workspace: ImprovementWorkspaceService;
+  serializer: ImprovementSerializer;
   id: () => string;
   state: string;
+  home: string;
   appRepository: string;
   harnessAvailable: () => boolean;
   changed: (id: string) => void;
@@ -82,21 +100,16 @@ function createLimiter(max: number) {
   };
 }
 
-export function createImprovementProposals(deps: ProposalDependencies) {
-  const { improvements: repo, git, lessons, session } = deps;
-  const now = () => lessons.clock.now();
-  const gitQueues = new Map<string, Promise<unknown>>();
-  const reservations = new Map<string, Set<string>>();
+function diffsOf(items: readonly ImprovementItemRow[]): ItemDiff[] {
+  return items
+    .filter((item) => !(item.before === null && item.after === null))
+    .filter((item) => item.before !== item.after)
+    .map((item) => ({ path: item.path, before: item.before, after: item.after }));
+}
 
-  function serializedGit<T>(key: string, task: () => Promise<T>): Promise<T> {
-    const previous = gitQueues.get(key) ?? Promise.resolve();
-    const next = previous.then(task, task);
-    gitQueues.set(
-      key,
-      next.catch(() => undefined),
-    );
-    return next;
-  }
+export function createImprovementProposals(deps: ProposalDependencies) {
+  const { improvements: repo, git, lessons, session, workspace, serializer } = deps;
+  const now = () => lessons.clock.now();
 
   function existingPool(target: ImprovementTarget, projectId: string | null) {
     return repo
@@ -117,23 +130,6 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       .flatMap((row) => row.files);
   }
 
-  function reservedPaths(repositoryPath: string) {
-    return reservations.get(repositoryPath) ?? new Set<string>();
-  }
-
-  function reserve(repositoryPath: string, paths: readonly string[]) {
-    const set = reservations.get(repositoryPath) ?? new Set<string>();
-    for (const path of paths) set.add(path);
-    reservations.set(repositoryPath, set);
-  }
-
-  function releaseReservation(repositoryPath: string, paths: readonly string[]) {
-    const set = reservations.get(repositoryPath);
-    if (!set) return;
-    for (const path of paths) set.delete(path);
-    if (set.size === 0) reservations.delete(repositoryPath);
-  }
-
   async function repository(
     target: ImprovementTarget,
     projectId: string | null,
@@ -145,102 +141,24 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     }
     if (target === "harness" || target === "app") {
       if (!deps.harnessAvailable()) return ok(null);
-      const branch = await serializedGit(deps.appRepository, () =>
+      const defaultBranch = await serializer.run(deps.appRepository, () =>
         git.defaultBranch(deps.appRepository),
       );
-      if (branch.isErr()) return err(branch.error.message);
-      return ok({ path: deps.appRepository, defaultBranch: branch.value });
+      if (defaultBranch.isErr()) return err(defaultBranch.error.message);
+      return ok({ path: deps.appRepository, defaultBranch: defaultBranch.value });
     }
     if (target !== "personal") return ok(null);
     const settings = repo.settings();
     const configured = settings.personalRepository;
     if (!configured) return ok(null);
-    const cloned = await serializedGit(`${target}:${configured}`, () =>
-      git.clone({ target, repository: configured }),
-    );
-    if (cloned.isErr()) return err(cloned.error.message);
-    const branch = await serializedGit(cloned.value, () => git.defaultBranch(cloned.value));
-    if (branch.isErr()) return err(branch.error.message);
-    return ok({ path: cloned.value, defaultBranch: branch.value });
-  }
-
-  async function readAtTip(
-    repositoryPath: string,
-    defaultBranch: string,
-    path: string,
-  ): Promise<Result<{ tip: string; content: string }, string>> {
-    const fetched = await serializedGit(repositoryPath, () =>
-      git.fetchTip(repositoryPath, defaultBranch),
-    );
-    if (fetched.isErr()) return err(fetched.error.message);
-    const workspace = join(deps.state, "improvements", "worktrees", `read-${deps.id()}`);
-    const added = await serializedGit(repositoryPath, () =>
-      git.addWorkspace({
-        repositoryPath,
-        path: workspace,
-        commit: fetched.value.tip,
-      }),
-    );
-    if (added.isErr()) return err(added.error.message);
-    try {
-      const content = await serializedGit(repositoryPath, () => git.readFile(workspace, path));
-      if (content === null) return err("改善案を作る基準のファイルを読めませんでした。");
-      return ok({ tip: fetched.value.tip, content });
-    } finally {
-      await serializedGit(repositoryPath, () => git.removeWorkspace(repositoryPath, workspace));
-    }
-  }
-
-  async function loadCriteria(): Promise<
-    Result<{ repository: Repository; tip: string; text: string }, string>
-  > {
-    const branch = await serializedGit(deps.appRepository, () =>
-      git.defaultBranch(deps.appRepository),
-    );
-    if (branch.isErr()) return err("改善案を作る基準のファイルを読めませんでした。");
-    const repository = { path: deps.appRepository, defaultBranch: branch.value };
-    const read = await readAtTip(repository.path, repository.defaultBranch, criteriaPath);
-    if (read.isErr()) return err(read.error);
-    return ok({
-      repository,
-      tip: read.value.tip,
-      text: truncateCriteria(read.value.content),
+    const destination = improvementClonePath(deps.state, deps.home, configured);
+    return serializer.run(destination, async () => {
+      const cloned = await git.clone({ target, repository: configured });
+      if (cloned.isErr()) return err(cloned.error.message);
+      const defaultBranch = await git.defaultBranch(cloned.value);
+      if (defaultBranch.isErr()) return err(defaultBranch.error.message);
+      return ok({ path: cloned.value, defaultBranch: defaultBranch.value });
     });
-  }
-
-  async function withWorkspace<T>(
-    repository: Repository,
-    workspaceId: string,
-    commit: string,
-    work: (workspace: string) => Promise<Result<T, string>>,
-    scope?: WorkspaceScope,
-  ): Promise<Result<T, string>> {
-    const workspace = join(deps.state, "improvements", "worktrees", workspaceId);
-    let added = await serializedGit(repository.path, () =>
-      git.addWorkspace({
-        repositoryPath: repository.path,
-        path: workspace,
-        commit,
-      }),
-    );
-    if (added.isErr()) {
-      await serializedGit(repository.path, () => git.removeWorkspace(repository.path, workspace));
-      added = await serializedGit(repository.path, () =>
-        git.addWorkspace({ repositoryPath: repository.path, path: workspace, commit }),
-      );
-    }
-    if (added.isErr()) return err(`作業場所を作れませんでした: ${added.error.message}`);
-    try {
-      if (scope?.target === "personal" && scope.personalPaths.length > 0) {
-        const sparse = await serializedGit(repository.path, () =>
-          git.sparseCheckout(workspace, scope.personalPaths),
-        );
-        if (sparse.isErr()) return err(`作業場所を作れませんでした: ${sparse.error.message}`);
-      }
-      return await work(workspace);
-    } finally {
-      await serializedGit(repository.path, () => git.removeWorkspace(repository.path, workspace));
-    }
   }
 
   async function draft(options: {
@@ -265,7 +183,6 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       criteria,
     } = options;
     const attachMode = attach !== undefined;
-    const branch = attach?.branch ?? `mantra/improve-${id}`;
     const scope: WorkspaceScope = {
       target: options.target,
       personalPaths: options.personalPaths,
@@ -276,9 +193,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
         : options.target === "harness"
           ? ["harness"]
           : [];
-    const fetched = await serializedGit(repoDir.path, () =>
-      git.fetchTip(repoDir.path, repoDir.defaultBranch),
-    );
+    const fetched = await workspace.fetchTip(repoDir.path, repoDir.defaultBranch);
     if (fetched.isErr()) return err(fetched.error.message);
     const tip = fetched.value.tip;
     const context: ProposalContext = {
@@ -294,16 +209,22 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     const ruleExistsAllowed = !attachMode && !flagged;
     const editable = editableRange(options.target, "lessons", options.personalPaths, paths);
     const readable = readableRange(options.target, options.personalPaths);
-    return withWorkspace(
-      repoDir,
-      id,
-      tip,
-      async (workspace): Promise<Result<DraftOutcome, string>> => {
-        const existingFiles = existingFilesNow(repoDir.path, attach?.id);
+    const attachDiffHash = attach ? diffHashFromItems(diffsOf(repo.items(attach.id))) : null;
+    const result = await workspace.withPreparedWorkspace(
+      {
+        repositoryPath: repoDir.path,
+        defaultBranch: repoDir.defaultBranch,
+        workspaceId: id,
+        tip,
+        scope,
+        ...(attach ? { upTo: { createdAt: attach.createdAt, id: attach.id } } : {}),
+        criteria,
+      },
+      async (workspacePath): Promise<Result<DraftOutcome, string>> => {
         const checked = await session.run({
           purpose: "improvement_edits",
-          cwd: workspace,
-          roots: workspaceRoots(workspace, scope),
+          cwd: workspacePath,
+          roots: workspaceRoots(workspacePath, scope),
           context: {
             improvementId: attach?.id ?? id,
             projectId: options.target === "project" ? (options.projectId ?? "") : "",
@@ -312,9 +233,10 @@ export function createImprovementProposals(deps: ProposalDependencies) {
           requireEnabled: !options.round.allowStopped,
           saved: null,
           freshPrompt: editsPrompt(
-            { ...context, existingFiles },
-            workspacePrompt(workspace, scope, { editable, readable }),
+            { ...context, existingFiles: existingFilesNow(repoDir.path, attach?.id) },
+            workspacePrompt(workspacePath, scope, { editable, readable }),
             ruleExistsAllowed,
+            attachMode ? "attach" : "create",
           ),
           resumePrompt: "",
           validate: async (text, attempt) => {
@@ -324,10 +246,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
               for (const edit of Array.isArray(value.edits) ? value.edits : [])
                 if (typeof edit?.path === "string") {
                   const path = edit.path;
-                  read.set(
-                    path,
-                    await serializedGit(repoDir.path, () => git.readFile(workspace, path)),
-                  );
+                  read.set(path, await workspace.readFile(workspacePath, path));
                 }
             } catch {
               read.clear();
@@ -355,9 +274,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
                   if (
                     safe &&
                     readablePath &&
-                    (await serializedGit(repoDir.path, () =>
-                      git.readFile(workspace, candidate),
-                    )) !== null
+                    (await workspace.readFile(workspacePath, candidate)) !== null
                   )
                     readPaths = new Set([candidate]);
                 }
@@ -377,11 +294,6 @@ export function createImprovementProposals(deps: ProposalDependencies) {
             if (result.isErr()) return result;
             if ("skip" in result.value) return ok(result.value);
             const changed = [...result.value.changes.keys()];
-            const overlap = overlappingPaths(changed, existingFilesNow(repoDir.path, attach?.id));
-            if (overlap.length > 0)
-              return err(
-                `変えるファイルが、ほかのレビュー待ちの案と同じです: ${overlap.join(", ")}`,
-              );
             if (options.target === "personal" || options.target === "harness") {
               const outside = changed.filter((path) => !editablePath(options.target, path, paths));
               if (outside.length > 0)
@@ -397,164 +309,119 @@ export function createImprovementProposals(deps: ProposalDependencies) {
         if (checked.isErr()) return err(checked.error.message);
         if ("skip" in checked.value) return ok({ kind: "skip", skip: checked.value.skip });
         const { proposal, changes } = checked.value;
-        const draftPaths = [...changes.keys()];
-        const preOverlap = overlappingPaths(draftPaths, [...reservedPaths(repoDir.path)]);
-        if (preOverlap.length > 0) {
-          deps.lessons.log(
-            `変えるファイルが他の操作の予約と重なったため、案を保存せずに次の回に回します: ${preOverlap.join(", ")}`,
-          );
-          return ok({ kind: "defer" });
-        }
-        reserve(repoDir.path, draftPaths);
-        try {
-          const background = commitBackground({
-            source: "lessons",
-            lessons: allLessons.map((lesson) => ({
-              id: lesson.id,
-              statement: lesson.statement,
-              appliesWhen: lesson.appliesWhen,
-              createdAt: lesson.createdAt,
-            })),
-            judgments: [],
-          });
-          const committed = await serializedGit(repoDir.path, () =>
-            git.commit(
-              workspace,
-              new Map([...changes].map(([path, { after }]) => [path, after])),
-              commitMessage({
-                title: proposal.title,
-                body: proposal.body,
-                commitType: proposal.commitType,
-                changeType: proposal.changeType,
-                background: background === "" ? null : background,
-                reasons: [],
-              }),
-            ),
-          );
-          if (committed.isErr()) return err(committed.error.message);
-          const headCommit = committed.value;
-          const changedPathsResult = await serializedGit(repoDir.path, () =>
-            git.changedPaths(repoDir.path, tip, headCommit),
-          );
-          if (changedPathsResult.isErr()) return err(changedPathsResult.error.message);
-          const changedPaths = changedPathsResult.value;
-          if (changedPaths.length === 0) return err("差分が空です。");
-          const saveOverlap = overlappingPaths(
-            draftPaths,
-            existingFilesNow(repoDir.path, attach?.id),
-          );
-          if (saveOverlap.length > 0) {
-            deps.lessons.log(
-              `変えるファイルがほかのレビュー待ちの案と重なったため、案を保存せずに次の回に回します: ${saveOverlap.join(", ")}`,
-            );
+        const items: ItemDiff[] = [...changes]
+          .filter(([, change]) => change.before !== change.after)
+          .map(([path, change]) => ({ path, before: change.before, after: change.after }))
+          .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+        if (items.length === 0) return err("差分が空です。");
+        const newDiffHash = diffHashFromItems(items);
+        if (attach) {
+          const current = repo.get(attach.id);
+          const busy = repo.items(attach.id).some((item) => item.replyingSince !== null);
+          if (
+            !current ||
+            current.state !== "open" ||
+            busy ||
+            deps.rebasing?.has(attach.id) ||
+            diffHashFromItems(diffsOf(repo.items(attach.id))) !== attachDiffHash
+          )
             return ok({ kind: "defer" });
-          }
-          if (attach) {
-            const current = repo.get(attach.id);
-            const busy = repo.items(attach.id).some((item) => item.replyingSince !== null);
-            if (!current || current.state !== "open" || busy || deps.rebasing?.has(attach.id))
-              return ok({ kind: "defer" });
-          }
-          const updatedBranch = await serializedGit(repoDir.path, () =>
-            git.updateBranch(repoDir.path, branch, headCommit),
-          );
-          if (updatedBranch.isErr()) return err(updatedBranch.error.message);
           const at = now();
-          let saved: ImprovementRow;
-          if (attach) {
-            saved = {
-              ...attach,
+          const appliedCommit = newDiffHash !== attachDiffHash ? null : current.appliedCommit;
+          const saved: ImprovementRow = {
+            ...current,
+            title: proposal.title,
+            body: proposal.body,
+            commitType: proposal.commitType,
+            changeType: proposal.changeType,
+            loosensVerification: proposal.loosensVerification,
+            justification: proposal.justification,
+            appliedCommit,
+            state: "open",
+            updatedAt: at,
+          };
+          repo.transaction(() => {
+            repo.update(attach.id, {
               title: proposal.title,
               body: proposal.body,
               commitType: proposal.commitType,
               changeType: proposal.changeType,
               loosensVerification: proposal.loosensVerification,
               justification: proposal.justification,
-              baseCommit: tip,
-              headCommit,
-              appliedCommit: null,
+              appliedCommit,
               state: "open",
               updatedAt: at,
-            };
-            repo.transaction(() => {
-              repo.update(attach.id, {
-                title: saved.title,
-                body: saved.body,
-                commitType: saved.commitType,
-                changeType: saved.changeType,
-                loosensVerification: saved.loosensVerification,
-                justification: saved.justification,
-                baseCommit: tip,
-                headCommit,
-                appliedCommit: null,
-                state: "open",
-                updatedAt: at,
-              });
-              repo.addLessons(
-                attach.id,
-                targetLessons.map((lesson) => lesson.id),
-              );
-              repo.syncItemPaths(attach.id, changedPaths, at, deps.id);
-              for (const item of repo.items(attach.id))
-                repo.updateItem(item.id, { error: null, updatedAt: at });
-              repo.addEvent({
-                improvementId: attach.id,
-                at,
-                kind: "lessons_added",
-                count: targetLessons.length,
-              });
             });
-          } else {
-            saved = {
-              id,
-              source: "lessons",
-              target: options.target,
-              projectId: options.projectId,
-              repositoryPath: repoDir.path,
-              defaultBranch: repoDir.defaultBranch,
-              branch,
-              baseCommit: tip,
-              headCommit,
-              title: proposal.title,
-              body: proposal.body,
-              commitType: proposal.commitType,
-              changeType: proposal.changeType,
-              loosensVerification: proposal.loosensVerification,
-              justification: proposal.justification,
-              judgments: null,
-              state: "open",
-              rejectReason: null,
-              appliedCommit: null,
-              appliedAt: null,
-              createdAt: at,
-              updatedAt: at,
-            };
-            repo.transaction(() => {
-              repo.insert(saved);
-              repo.addLessons(
-                id,
-                targetLessons.map((lesson) => lesson.id),
-              );
-              repo.syncItemPaths(id, changedPaths, at, deps.id);
-              repo.addEvent({
-                improvementId: id,
-                at,
-                kind: "created",
-                count: targetLessons.length,
-              });
+            repo.addLessons(
+              attach.id,
+              targetLessons.map((lesson) => lesson.id),
+            );
+            repo.syncItems(attach.id, items, at, deps.id);
+            for (const item of repo.items(attach.id))
+              repo.updateItem(item.id, { error: null, updatedAt: at });
+            repo.addEvent({
+              improvementId: attach.id,
+              at,
+              kind: "lessons_added",
+              count: targetLessons.length,
             });
-          }
+          });
+          workspace.noteTip(repoDir.path, repoDir.defaultBranch, tip);
           return ok({
             kind: "proposal" as const,
             improvement: saved,
             lessonIds: targetLessons.map((lesson) => lesson.id),
           });
-        } finally {
-          releaseReservation(repoDir.path, draftPaths);
         }
+        const at = now();
+        const saved: ImprovementRow = newImprovementRow({
+          id,
+          source: "lessons",
+          target: options.target,
+          projectId: options.projectId,
+          repositoryPath: repoDir.path,
+          defaultBranch: repoDir.defaultBranch,
+          title: proposal.title,
+          body: proposal.body,
+          commitType: proposal.commitType,
+          changeType: proposal.changeType,
+          loosensVerification: proposal.loosensVerification,
+          justification: proposal.justification,
+          judgments: null,
+          state: "open",
+          rejectReason: null,
+          appliedCommit: null,
+          appliedAt: null,
+          createdAt: at,
+          updatedAt: at,
+        });
+        repo.transaction(() => {
+          repo.insert(saved);
+          repo.addLessons(
+            id,
+            targetLessons.map((lesson) => lesson.id),
+          );
+          repo.syncItems(id, items, at, deps.id);
+          repo.addEvent({
+            improvementId: id,
+            at,
+            kind: "created",
+            count: targetLessons.length,
+          });
+        });
+        workspace.noteTip(repoDir.path, repoDir.defaultBranch, tip);
+        return ok({
+          kind: "proposal" as const,
+          improvement: saved,
+          lessonIds: targetLessons.map((lesson) => lesson.id),
+        });
       },
-      scope,
     );
+    if (result.isErr()) {
+      const error = result.error;
+      return err(typeof error === "string" ? error : "改善案を作れませんでした。");
+    }
+    return ok(result.value);
   }
 
   function groupingLesson(lesson: RecordedLesson): GroupingLesson {
@@ -580,7 +447,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
   }
 
   async function reviewCriteria(
-    criteria: { repository: Repository; tip: string; text: string },
+    criteria: { path: string; defaultBranch: string; tip: string; text: string },
     round: Round,
   ): Promise<string | null> {
     const checkedAt = lessons.repo.state().criteriaCheckedAt;
@@ -588,116 +455,74 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     if (judgments.length === 0) return null;
     const newest = Math.max(...judgments.map((item) => item.rejectedAt));
     const id = deps.id();
-    const branch = `mantra/improve-${id}`;
-    const fetched = await serializedGit(criteria.repository.path, () =>
-      git.fetchTip(criteria.repository.path, criteria.repository.defaultBranch),
-    );
-    if (fetched.isErr()) return fetched.error.message;
-    const tip = fetched.value.tip;
-    const scope: WorkspaceScope = { target: "app", personalPaths: [] };
-    const result = await withWorkspace(
-      criteria.repository,
-      id,
-      tip,
-      async (
-        workspace,
-      ): Promise<
-        Result<
-          | { change: false }
-          | {
-              change: true;
-              outcome: CriteriaChangeOutcome;
-              headCommit: string;
-            },
-          string
-        >
-      > => {
-        const current = await serializedGit(criteria.repository.path, () =>
-          git.readFile(workspace, criteriaPath),
-        );
-        if (current === null) return err("改善案を作る基準のファイルを読めませんでした。");
-        const checked = await session.run({
-          purpose: "criteria_update",
-          cwd: workspace,
-          roots: [workspace],
-          context: { improvementId: "", projectId: "" },
-          round,
-          requireEnabled: !round.allowStopped,
-          saved: null,
-          freshPrompt: criteriaPrompt(
-            truncateCriteria(current),
-            judgments,
-            workspacePrompt(workspace, scope, {
-              editable: criteriaPath,
-              readable: "リポジトリ全体",
-            }),
-          ),
-          resumePrompt: "",
-          validate: (text) =>
-            checkCriteriaOutcome(text, (path) => (path === criteriaPath ? current : null)),
-        });
-        if (checked.isErr()) return err(checked.error.message);
-        const outcome = checked.value;
-        if (!outcome.change) return ok({ change: false as const });
-        const changes = new Map<string, string | null>();
-        for (const [path, change] of outcome.changes) changes.set(path, change.after);
-        if (changes.size === 0) return err("差分が空です。");
-        const background = commitBackground({
-          source: "criteria",
-          lessons: [],
-          judgments: judgments.map((judgment) => ({
-            title: judgment.title,
-            reason: judgment.reason,
-          })),
-        });
-        const committed = await serializedGit(criteria.repository.path, () =>
-          git.commit(
-            workspace,
-            changes,
-            commitMessage({
-              title: outcome.title,
-              body: outcome.body,
-              commitType: outcome.commitType,
-              changeType: outcome.changeType,
-              background: background === "" ? null : background,
-              reasons: [],
-            }),
-          ),
-        );
-        if (committed.isErr()) return err(committed.error.message);
-        return ok({ change: true as const, outcome, headCommit: committed.value });
-      },
-    );
-    if (result.isErr()) return result.error;
-    if (!result.value.change) {
+    const prepared = await serializer.run(criteria.path, async () => {
+      const fetched = await workspace.fetchTip(criteria.path, criteria.defaultBranch);
+      if (fetched.isErr()) return err(fetched.error.message);
+      const tip = fetched.value.tip;
+      const scope: WorkspaceScope = { target: "app", personalPaths: [] };
+      const result = await workspace.withPreparedWorkspace(
+        {
+          repositoryPath: criteria.path,
+          defaultBranch: criteria.defaultBranch,
+          workspaceId: id,
+          tip,
+          scope,
+          criteria: criteria.text,
+        },
+        async (workspacePath): Promise<Result<CriteriaReview, string>> => {
+          const current = await workspace.readFile(workspacePath, criteriaPath);
+          if (current === null) return err("改善案を作る基準のファイルを読めませんでした。");
+          const checked = await session.run({
+            purpose: "criteria_update",
+            cwd: workspacePath,
+            roots: [workspacePath],
+            context: { improvementId: "", projectId: "" },
+            round,
+            requireEnabled: !round.allowStopped,
+            saved: null,
+            freshPrompt: criteriaPrompt(
+              truncateCriteria(current),
+              judgments,
+              workspacePrompt(workspacePath, scope, {
+                editable: criteriaPath,
+                readable: "リポジトリ全体",
+              }),
+            ),
+            resumePrompt: "",
+            validate: (text) =>
+              checkCriteriaOutcome(text, (path) => (path === criteriaPath ? current : null)),
+          });
+          if (checked.isErr()) return err(checked.error.message);
+          const outcome = checked.value;
+          if (!outcome.change) return ok({ change: false as const });
+          const items = [...outcome.changes]
+            .filter(([, change]) => change.before !== change.after)
+            .map(([path, change]) => ({ path, before: change.before, after: change.after }));
+          if (items.length === 0) return err("差分が空です。");
+          return ok({ change: true as const, outcome, items });
+        },
+      );
+      if (result.isErr()) return err(result.error);
+      return ok({ tip, value: result.value });
+    });
+    if (prepared.isErr()) return prepared.error;
+    const { tip, value } = prepared.value;
+    if (!value.change) {
       const state = lessons.repo.state();
       lessons.repo.writeState({ ...state, criteriaCheckedAt: newest });
       round.events?.({ step: "propose", kind: "criteria_unchanged" });
       deps.stateChanged();
       return null;
     }
-    const { outcome, headCommit } = result.value;
-    const changedPathsResult = await serializedGit(criteria.repository.path, () =>
-      git.changedPaths(criteria.repository.path, tip, headCommit),
-    );
-    if (changedPathsResult.isErr()) return changedPathsResult.error.message;
-    const changedPaths = changedPathsResult.value;
-    if (changedPaths.length === 0) return "差分が空です。";
-    const updatedBranch = await serializedGit(criteria.repository.path, () =>
-      git.updateBranch(criteria.repository.path, branch, headCommit),
-    );
-    if (updatedBranch.isErr()) return updatedBranch.error.message;
+    const { outcome, items } = value;
     const at = now();
-    const row: ImprovementRow = {
+    const row: ImprovementRow = newImprovementRow({
       id,
       source: "criteria",
       target: "app",
       projectId: null,
-      repositoryPath: criteria.repository.path,
-      defaultBranch: criteria.repository.defaultBranch,
-      branch,
-      baseCommit: tip,
-      headCommit,
+      repositoryPath: criteria.path,
+      defaultBranch: criteria.defaultBranch,
       title: outcome.title,
       body: outcome.body,
       commitType: outcome.commitType,
@@ -711,12 +536,13 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       appliedAt: null,
       createdAt: at,
       updatedAt: at,
-    };
+    });
     repo.transaction(() => {
       repo.insert(row);
-      repo.syncItemPaths(id, changedPaths, at, deps.id);
+      repo.syncItems(id, items, at, deps.id);
       repo.addEvent({ improvementId: id, at, kind: "created", count: null });
     });
+    workspace.noteTip(criteria.path, criteria.defaultBranch, tip);
     const state = lessons.repo.state();
     lessons.repo.writeState({ ...state, criteriaCheckedAt: newest });
     round.events?.({
@@ -735,12 +561,18 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     round: Round,
     step: StepProgress,
   ): Promise<string | null> {
-    const criteriaResult = await loadCriteria();
+    const criteriaResult = await serializer.run(deps.appRepository, () => workspace.loadCriteria());
     if (criteriaResult.isErr()) {
       round.events?.({ step: "propose", kind: "proposal_failed", detail: criteriaResult.error });
       return criteriaResult.error;
     }
     const criteria = criteriaResult.value;
+    const criteriaRepository = {
+      path: criteria.path,
+      defaultBranch: criteria.defaultBranch,
+      tip: criteria.tip,
+      text: criteria.text,
+    };
     const newJudgments = repo.newRejections(lessons.repo.state().criteriaCheckedAt);
     step.start(targets.length + (newJudgments.length > 0 ? 1 : 0));
     let failure: string | null = null;
@@ -914,7 +746,10 @@ export function createImprovementProposals(deps: ProposalDependencies) {
         }
       };
       const run = () =>
-        limit(() => work()).catch(() => {
+        (action.op === "skip"
+          ? limit(() => work())
+          : serializer.run(repositoryValue.path, () => limit(() => work()))
+        ).catch(() => {
           failure ??= "改善案を作れませんでした。";
           if (action.op !== "skip") {
             const subject =
@@ -991,67 +826,66 @@ export function createImprovementProposals(deps: ProposalDependencies) {
           const scope: WorkspaceScope = { target, personalPaths };
           const editable = editableRange(target, "lessons", personalPaths);
           const readable = readableRange(target, personalPaths);
-          const fetched = await serializedGit(targetRepository.path, () =>
-            git.fetchTip(targetRepository.path, targetRepository.defaultBranch),
+          const grouped = await limit(() =>
+            serializer.run(targetRepository.path, async () => {
+              const fetched = await workspace.fetchTip(
+                targetRepository.path,
+                targetRepository.defaultBranch,
+              );
+              if (fetched.isErr()) return err(fetched.error.message);
+              const result = await workspace.withWorkspace(
+                targetRepository.path,
+                `group-${deps.id()}`,
+                fetched.value.tip,
+                async (workspacePath) =>
+                  (
+                    await session.run({
+                      purpose: "improvement_group",
+                      cwd: workspacePath,
+                      roots: workspaceRoots(workspacePath, scope),
+                      context: {
+                        improvementId: "",
+                        projectId: target === "project" ? (projectId ?? "") : "",
+                      },
+                      round,
+                      requireEnabled: !round.allowStopped,
+                      saved: null,
+                      freshPrompt: groupingPrompt(
+                        criteria.text,
+                        groupLessons,
+                        existingForPrompt,
+                        workspacePrompt(workspacePath, scope, { editable, readable }),
+                        existingFilesNow(targetRepository.path),
+                      ),
+                      resumePrompt: "",
+                      validate: (text) => validateGrouping(text, groupLessons, existingForPrompt),
+                    })
+                  ).mapErr((error) => error.message),
+                scope,
+              );
+              if (result.isErr()) return err(result.error);
+              return ok({ tip: fetched.value.tip, actions: result.value });
+            }),
           );
-          if (fetched.isErr()) {
-            failure ??= fetched.error.message;
+          if (grouped.isErr()) {
+            failure ??= grouped.error;
             round.events?.({
               step: "propose",
               kind: "proposal_failed",
               subject: group[0]?.statement ?? "",
               count: group.length,
-              detail: fetched.error.message,
+              detail: grouped.error,
             });
             for (const _ of group) step.done();
             continue;
           }
-          const result = await limit(() =>
-            withWorkspace(
-              targetRepository,
-              `group-${deps.id()}`,
-              fetched.value.tip,
-              async (workspace) =>
-                (
-                  await session.run({
-                    purpose: "improvement_group",
-                    cwd: workspace,
-                    roots: workspaceRoots(workspace, scope),
-                    context: {
-                      improvementId: "",
-                      projectId: target === "project" ? (projectId ?? "") : "",
-                    },
-                    round,
-                    requireEnabled: !round.allowStopped,
-                    saved: null,
-                    freshPrompt: groupingPrompt(
-                      criteria.text,
-                      groupLessons,
-                      existingForPrompt,
-                      workspacePrompt(workspace, scope, { editable, readable }),
-                      existingFilesNow(targetRepository.path),
-                    ),
-                    resumePrompt: "",
-                    validate: (text) => validateGrouping(text, groupLessons, existingForPrompt),
-                  })
-                ).mapErr((error) => error.message),
-              scope,
-            ),
+          workspace.noteTip(
+            targetRepository.path,
+            targetRepository.defaultBranch,
+            grouped.value.tip,
           );
-          if (result.isErr()) {
-            failure ??= result.error;
-            round.events?.({
-              step: "propose",
-              kind: "proposal_failed",
-              subject: group[0]?.statement ?? "",
-              count: group.length,
-              detail: result.error,
-            });
-            for (const _ of group) step.done();
-            continue;
-          }
           const pending: Promise<void>[] = [];
-          for (const action of result.value) {
+          for (const action of grouped.value.actions) {
             if (stopped()) {
               const count = action.op === "skip" ? 1 : action.lessons.length;
               for (let i = 0; i < count; i++) step.done();
@@ -1089,7 +923,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     );
     if (!stopped() && newJudgments.length > 0) {
       try {
-        const criteriaFailure = await reviewCriteria(criteria, round);
+        const criteriaFailure = await reviewCriteria(criteriaRepository, round);
         if (criteriaFailure !== null) {
           round.events?.({ step: "propose", kind: "criteria_failed", detail: criteriaFailure });
           failure ??= criteriaFailure;

@@ -2,6 +2,7 @@ import { err, ok, type Result } from "neverthrow";
 import { improvementErrors } from "../../../../shared/api/improvements";
 import type { ImprovementGitHub } from "../domain/improvement-github-port";
 import type { ImprovementRepository, ImprovementRow } from "../domain/improvements";
+import { criteriaBranch } from "./improvement-landed";
 
 export type ImprovementOperationError = {
   code: "not_found" | "conflict";
@@ -12,10 +13,14 @@ export function operableImprovement(
   repo: ImprovementRepository,
   improvementId: string,
   rebasing: ReadonlySet<string>,
+  migrating: (repositoryPath: string | null) => boolean,
+  allowMigrating = false,
 ): Result<ImprovementRow, ImprovementOperationError> {
   const improvement = repo.get(improvementId);
   if (!improvement) return err(improvementErrors.notFound);
   if (rebasing.has(improvementId)) return err(improvementErrors.rebasing);
+  if (!allowMigrating && migrating(improvement.repositoryPath))
+    return err(improvementErrors.migrating);
   if (improvement.state === "applying") return err(improvementErrors.applying);
   if (improvement.state !== "open" && improvement.state !== "adopted")
     return err(improvementErrors.itemUnavailable);
@@ -28,6 +33,7 @@ export function createImprovementItems(deps: {
   repo: ImprovementRepository;
   github?: ImprovementGitHub;
   rebasing: ReadonlySet<string>;
+  migrating: (repositoryPath: string | null) => boolean;
   now: () => number;
   changed: (id: string) => void;
 }) {
@@ -37,7 +43,7 @@ export function createImprovementItems(deps: {
       improvementId: string,
       adopted: boolean,
     ): Result<{ state: "adopted" | "open" }, ImprovementOperationError> {
-      const checked = operableImprovement(repo, improvementId, deps.rebasing);
+      const checked = operableImprovement(repo, improvementId, deps.rebasing, deps.migrating);
       if (checked.isErr()) return err(checked.error);
       const improvement = checked.value;
       const state = adopted ? "adopted" : "open";
@@ -62,7 +68,7 @@ export function createImprovementItems(deps: {
       improvementId: string,
       reason: string,
     ): Promise<Result<{ state: "rejected" }, ImprovementOperationError>> {
-      const checked = operableImprovement(repo, improvementId, deps.rebasing);
+      const checked = operableImprovement(repo, improvementId, deps.rebasing, deps.migrating, true);
       if (checked.isErr()) return err(checked.error);
       const improvement = checked.value;
       const at = deps.now();
@@ -84,16 +90,9 @@ export function createImprovementItems(deps: {
         });
       });
       deps.changed(improvement.id);
-      if (
-        improvement.source === "criteria" &&
-        deps.github &&
-        improvement.repositoryPath &&
-        improvement.branch
-      ) {
-        const opened = await deps.github.openPullRequest(
-          improvement.repositoryPath,
-          improvement.branch,
-        );
+      if (improvement.source === "criteria" && deps.github && improvement.repositoryPath) {
+        const branch = criteriaBranch(improvement.id);
+        const opened = await deps.github.openPullRequest(improvement.repositoryPath, branch);
         if (opened.isOk() && opened.value)
           await deps.github.closePullRequest(improvement.repositoryPath, opened.value);
       }

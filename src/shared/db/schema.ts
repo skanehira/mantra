@@ -867,6 +867,8 @@ export const improvementItems = sqliteTable(
       .notNull()
       .references(() => improvements.id, { onDelete: "cascade" }),
     path: text("path").notNull(),
+    before: text("before"),
+    after: text("after"),
     replyingSince: integer("replying_since"),
     conflictResolved: integer("conflict_resolved", { mode: "boolean" }).notNull().default(false),
     error: text("error"),
