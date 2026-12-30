@@ -141,7 +141,7 @@ dev-feat-impl の 1 issue (または設計書と確定した要件) を実装す
 1. `findings_path` の JSON を Read し、`severity` が `high` と `medium` の指摘をすべて直す。`decision` (人が決める) と `preexisting` (issue にまとめる)、**`adjudication` か `handed_over_to` のキーを持つ finding は対象外** (`adjudication` は親が誤検出と裁定済みか親が直接直したもの、`handed_over_to` は後の issue に引き継いだもの)
    - `high` から先に直す。直すと green に戻せないときは、その修正だけを戻し、`findings_result` に `not_fixed` と理由を書いて次へ進む
    - 直した finding と直せなかった finding を、1 件ずつ `findings_result` に書く
-2. **各 finding の `fix_hint` に従って直す。** `fix_hint.sites` に並ぶ箇所をすべて直し、`fix_hint.risks` に書かれたものが壊れていないかをテストで確かめる。直した箇所は `findings_result` の `sites_fixed` に並べる。`fix_hint.approach` が直し方の選択肢を並べているときは、推奨の案か設計の方針に合う案を 1 つ選び、選んだ案と理由を `design_decisions` に書く。「要らないテスト」の指摘で既存のテストや行を消すときは、`<HARNESS_ROOT>/agents/review-impl.md`「テストの弱体化」が弱体化に数えない削除に当たる形で消し、重なるテストの `<file>:<line>` を `note` に書く。見つける不具合が無いことを理由に消すときは、その理由を書く。`approach` と違う直し方をとるときは、`deviation` に、とった直し方と `approach` をとらなかった理由を書く。`sites` の一部を直さないときも、`deviation` に理由を書く
+2. **各 finding の `fix_hint` に従って直す。** `fix_hint.sites` に並ぶ箇所をすべて直し、`fix_hint.risks` に書かれたものが壊れていないかをテストで確かめる。直した箇所は `fix_hint.sites` の `<file>:<line>` をそのまま `findings_result` の `sites_fixed` に並べる (行の削除で行番号がずれても、直した後の行番号ではなく `fix_hint.sites` の値を使う)。`fix_hint.approach` が直し方の選択肢を並べているときは、推奨の案か設計の方針に合う案を 1 つ選び、選んだ案と理由を `design_decisions` に書く。「要らないテスト」の指摘で既存のテストや行を消すときは、`<HARNESS_ROOT>/agents/review-impl.md`「テストの弱体化」が弱体化に数えない削除に当たる形で消し、重なるテストの `<file>:<line>` を `note` に書く。見つける不具合が無いことを理由に消すときは、その理由を書く。`approach` と違う直し方をとるときは、`deviation` に、とった直し方と `approach` をとらなかった理由を書く。`sites` の一部を直さないときも、`deviation` に理由を書く
 3. 指摘に無いリファクタ・機能追加・「ついでの改善」をしない (親が修正の差分を再レビューするため、指摘外の差分はレビュー範囲を無駄に広げる)
 4. 修正のたびにテストを再実行し green を保つ
 5. `category: test-weakening` の finding は**自分で直さない**。実装を止めて `status: escalate`, `reason: test_weakening_suspected` で報告する (テストの弱体化を実装者自身に直させると骨抜きの温床になるため、裁定は親が行う)
@@ -205,7 +205,7 @@ dev-feat-impl の 1 issue (または設計書と確定した要件) を実装す
   "unrelated_failures": [{ "test": "<落ちたテスト名>", "tried": "<試した切り分けのコマンドと結果>", "reason": "<差分と無関係とした根拠>" }],
   "docs_updates": [{ "file": "...", "what": "...", "why": "..." }],
   "design_decisions": [{ "decision": "...", "rationale": "..." }],
-  "findings_result": [{ "at": "<file>:<line>", "summary": "<finding の summary>", "severity": "high|medium", "result": "fixed|not_fixed", "note": "<直した方法か、直せなかった理由>", "sites_fixed": ["<直した <file>:<line>>"], "deviation": "<fix_hint と違う直し方をとったときだけ。とった直し方・approach をとらなかった理由・直した sites>" }],
+  "findings_result": [{ "at": "<file>:<line>", "summary": "<finding の summary>", "severity": "high|medium", "result": "fixed|not_fixed", "note": "<直した方法か、直せなかった理由>", "sites_fixed": ["<fix_hint.sites のうち直した <file>:<line>>"], "deviation": "<fix_hint と違う直し方をとったときだけ。とった直し方・approach をとらなかった理由・直した sites>" }],
   "verification": {
     "status": "met|not_met|not_measurable|none",
     "target": "目標",
