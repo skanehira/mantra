@@ -138,7 +138,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `conversations` の `closed_at` | 画面のサーバー | スレッドを終える時刻としてだけ使う。チャットでは使わない (`features/stock-thread.md`「スレッドを終える」) |
 | `conversation_events` | ランナー | 記録の `seq` を 1 か所で振る |
 | `conversation_work` | ランナー | 会話の記録を保存するトランザクションで作業時間を書き、起動時に既存の会話の行を作る (`features/work-monitor.md`「作業の状況の求め方」) |
-| `conversation_done_work` | 画面のサーバー、ランナー、移行のコマンド | 会話が終了したときに求めて書く。画面のサーバーは完了・取り下げのトランザクションの中で、ランナーは完了の合図のあとで書く。既存の終了した会話の行は、main にマージしたあとに 1 回だけ実行する移行のコマンドが書く (`features/inbox.md`「完了のカードの作業にかかった時間」) |
+| `conversation_done_work` | 画面のサーバー、ランナー | 会話が終了したときに求めて書く。画面のサーバーは完了・取り下げのトランザクションの中で、ランナーは完了の合図のあとで書く (`features/inbox.md`「完了のカードの作業にかかった時間」) |
 | `conversation_pull_requests` | ランナー | AI の PR の知らせと、`gh` で読んだ PR の状態 (`mergeable` を含む) を書く (`features/conversation-stage.md`「AI が知らせる PR」「PR の確認」) |
 | `conversation_pr_merges` | ランナー、画面のサーバー | ランナーが PR を出して CI がパスしたらマージする操作の開始と再開、PR の確認ごとの状態の更新、完了、開発者の入力による更新と削除で行を書き・消す。画面のサーバーは、完了・取り下げのときと、手動のステータスを変えたときに消す。開発者の入力が届いたときは、ランナーが工程を戻すのと同じトランザクションで消す (`features/merge-approval.md`) |
 | `conversation_stage_events` | ランナー、画面のサーバー | 会話の工程が変わったときに足す。画面のサーバーは、完了・取り下げの操作で工程を変えたときと、`:status` で手動のステータスを変えて求めた工程が変わったときに足す (`features/conversation-stage.md`「工程の移り変わりの記録」) |

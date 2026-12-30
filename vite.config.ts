@@ -215,11 +215,6 @@ export default defineConfig({
       input: "src/server/update.ts",
       build: { outDir: buildOutDirs.server, emptyOutDir: false },
     },
-    backfill: {
-      consumer: "server",
-      input: "src/server/backfill-done-work.ts",
-      build: { outDir: buildOutDirs.server, emptyOutDir: false },
-    },
     runner: {
       consumer: "server",
       input: {

@@ -14,7 +14,7 @@ import {
   removeTempHome,
   type OpenedDatabase,
 } from "../db/test-helpers";
-import { backfillDoneWork, doneWorkDuration, recordDoneWork } from "./done-work";
+import { doneWorkDuration, recordDoneWork } from "./done-work";
 import { readTimelinePlans } from "./sqlite-timeline";
 import { replayTaskSpans, sumLeafTaskDurations } from "./timeline-replay";
 import { normalizedRecords } from "../activity/work-time";
@@ -220,45 +220,4 @@ it("記録の payload を読めないときは例外になり、値を保存し�
   expect(() => doneWorkDuration(database.sqlite, "broken", 10_000)).toThrow();
   expect(() => recordDoneWork(database.sqlite, "broken")).toThrow();
   expect(doneWorkRows()).toEqual([]);
-});
-
-it("移行は行が無いか完了の時刻が一致しない終了したチャットだけを保存し、何度実行しても同じ結果になる", () => {
-  addConversation("missing");
-  seedTimedConversation("stale", 10_000);
-  database.db
-    .insert(conversationDoneWork)
-    .values({ conversationId: "stale", completedAt: 5_000, workDurationMs: 1 })
-    .run();
-  addConversation("current", { stageChangedAt: 20_000 });
-  database.db
-    .insert(conversationDoneWork)
-    .values({ conversationId: "current", completedAt: 20_000, workDurationMs: 42 })
-    .run();
-  addConversation("withdrawn", {
-    stage: "withdrawn",
-    stageManual: true,
-    stageChangedAt: 30_000,
-  });
-  addConversation("removed-project", { projectId: "gone", stageChangedAt: 40_000 });
-  addConversation("open", { stage: "reply", stageManual: false, stageChangedAt: 50_000 });
-  addConversation("thread", {
-    kind: "thread",
-    stage: null,
-    stageManual: false,
-    stageChangedAt: 50_000,
-  });
-  addConversation("no-time", { stageChangedAt: null });
-
-  expect(backfillDoneWork(database.sqlite)).toEqual({ saved: 4 });
-  const first = doneWorkRows();
-  expect(first).toEqual([
-    { conversationId: "current", completedAt: 20_000, workDurationMs: 42 },
-    { conversationId: "missing", completedAt: 10_000, workDurationMs: null },
-    { conversationId: "removed-project", completedAt: 40_000, workDurationMs: null },
-    { conversationId: "stale", completedAt: 10_000, workDurationMs: 3_000 },
-    { conversationId: "withdrawn", completedAt: 30_000, workDurationMs: null },
-  ]);
-
-  expect(backfillDoneWork(database.sqlite)).toEqual({ saved: 0 });
-  expect(doneWorkRows()).toEqual(first);
 });

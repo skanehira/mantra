@@ -5,7 +5,6 @@ import {
   type ConversationStage,
   type StagePullRequest,
 } from "../activity/stage";
-import { conversationEndedSql } from "../activity/stage-sql";
 import { normalizedRecords } from "../activity/work-time";
 import { withReadSnapshot } from "../db/open";
 import type { ProgressEvent } from "./events";
@@ -26,10 +25,6 @@ type ConversationStageRow = {
   stageChangedAt: number | null;
   stageManual: number;
 };
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function readEvents(sqlite: Database.Database, conversationId: string): ProgressEvent[] {
   const rows = sqlite
@@ -141,40 +136,4 @@ export function recordDoneWork(sqlite: Database.Database, conversationId: string
     return saveDoneWork(sqlite, conversationId, row.stageChangedAt);
   };
   return sqlite.inTransaction ? run() : sqlite.transaction(run).immediate();
-}
-
-export function backfillDoneWork(sqlite: Database.Database): { saved: number } {
-  const candidates = sqlite
-    .prepare(
-      `SELECT c.id AS id, c.stage_changed_at AS completedAt
-       FROM conversations c
-       LEFT JOIN conversation_done_work d ON d.conversation_id = c.id
-       WHERE c.kind = 'chat'
-         AND ${conversationEndedSql("c")}
-         AND c.stage_changed_at IS NOT NULL
-         AND (d.conversation_id IS NULL OR d.completed_at <> c.stage_changed_at)
-       ORDER BY c.id`,
-    )
-    .all() as { id: string; completedAt: number }[];
-  let saved = 0;
-  for (const candidate of candidates) {
-    try {
-      const changed = sqlite
-        .transaction(() => {
-          const row = readConversationStage(sqlite, candidate.id);
-          if (row === null || !endedChat(sqlite, candidate.id, row)) return false;
-          if (row.stageChangedAt === null || row.stageChangedAt !== candidate.completedAt)
-            return false;
-          return saveDoneWork(sqlite, candidate.id, row.stageChangedAt);
-        })
-        .immediate();
-      if (changed) saved += 1;
-    } catch (error) {
-      throw new Error(
-        `会話 ${candidate.id} の完了のカードの作業にかかった時間を保存できませんでした: ${messageOf(error)}`,
-        { cause: error },
-      );
-    }
-  }
-  return { saved };
 }

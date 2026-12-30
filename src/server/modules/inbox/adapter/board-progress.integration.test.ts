@@ -18,7 +18,7 @@ import * as schema from "../../../../shared/db/schema";
 import { ManualClock } from "../../../../test/manual-clock";
 import { readRecordedTimelinePlans } from "../../../../shared/progress/sqlite-timeline";
 import { replayTimeline } from "../../../../shared/progress/timeline-replay";
-import { backfillDoneWork } from "../../../../shared/progress/done-work";
+import { recordDoneWork } from "../../../../shared/progress/done-work";
 import {
   createTempHome,
   openMigratedDatabase,
@@ -338,7 +338,9 @@ it("（US-002）完了のカードの作業にかかった時間は、タイム�
       ]),
     ])
     .run();
-  expect(backfillDoneWork(database.sqlite)).toEqual({ saved: 5 });
+  for (const id of [withTimeline, withoutTimeline, parentOnly, designWorking, noCreatedTime]) {
+    expect(recordDoneWork(database.sqlite, id)).toBe(true);
+  }
   expect(
     database.sqlite
       .prepare(

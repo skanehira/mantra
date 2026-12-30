@@ -8,7 +8,6 @@
     "prod": "MANTRA_BUILD_OUT_DIR=.mantra-prod/dist vp build && node scripts/prod.mjs",
     "dev:runner": "node src/runner/dev.mjs",
     "test:built-server": "node --test scripts/test-built-server.ts",
-    "backfill:done-work": "vp build && node dist/server/backfill-done-work.js",
     "e2e": "playwright test",
     "test:oracles": "vp test --run --config vitest.oracle.config.ts"
   },
