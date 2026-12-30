@@ -8,10 +8,21 @@ import { databasePath } from "./database-path";
 
 export const improvementTitle = "設計の規約に索引の確認を足す";
 export const secondImprovementTitle = "設計の手引きに索引の例を足す";
+export const longBackgroundImprovementTitle = "長い背景の改善案";
 export const ruleBase = "# 規約\n- 既存\n";
 export const ruleChanged = "# 規約\n- 既存\n- 索引を確かめる\n";
 export const longDiffMarker = "長い差分の行";
 export const longDiffRuleChanged = `# 規約\n- 置き換えた規則\n- ${longDiffMarker}は検索を足す設計で索引を確かめる手順を右端まで読み、追加した行と削除した行の色が画面の端まで続くことを確かめる。追加した行と削除した行の色が画面の端まで続くことを確かめる。\n`;
+
+const padTo = (text: string, length: number) => {
+  const count = Array.from(text).length;
+  return count >= length
+    ? Array.from(text).slice(0, length).join("")
+    : text + "あ".repeat(length - count);
+};
+export const longLessonStatement = padTo(`検索を足す設計では索引を確かめる ${"x".repeat(80)}`, 200);
+export const longLessonAppliesWhen = padTo(`検索を足すとき ${"y".repeat(80)}`, 200);
+export const longEvidenceNote = padTo(`索引が無かった ${"z".repeat(120)}`, 300);
 
 const git = (path: string, ...args: string[]) =>
   execFileSync(
@@ -32,11 +43,37 @@ const git = (path: string, ...args: string[]) =>
     { encoding: "utf8" },
   ).trim();
 
+type EvidenceSeed = { conversationTitle: string | null; note: string };
+type LessonSeed = { statement: string; appliesWhen: string; evidence: EvidenceSeed[] };
+const defaultLessons: LessonSeed[] = [
+  {
+    statement: "検索を足す設計では索引を確かめる",
+    appliesWhen: "検索を足すとき",
+    evidence: [
+      { conversationTitle: "在庫の検索 A", note: "索引が無かった" },
+      { conversationTitle: "在庫の検索 B", note: "索引が無かった" },
+    ],
+  },
+];
+const longBackgroundLessons: LessonSeed[] = [
+  {
+    statement: longLessonStatement,
+    appliesWhen: longLessonAppliesWhen,
+    evidence: [{ conversationTitle: null, note: longEvidenceNote }],
+  },
+  {
+    statement: "根拠のない教訓",
+    appliesWhen: "根拠が無いとき",
+    evidence: [],
+  },
+];
+
 type Change = {
   title: string;
   file: string;
   content: string;
   extraFiles?: { file: string; content: string }[];
+  lessons?: LessonSeed[];
 };
 export type SeededImprovement = { id: string; itemId: string; lessonId: string; head: string };
 
@@ -62,7 +99,10 @@ async function seedImprovements<T>(
   const origin = join(root, "origin.git");
   const repository = join(root, "repo");
   const project = `improvement-${basename(root)}`;
-  const lessons = changes.map(() => ulid());
+  const lessonIdsByChange = changes.map((change) =>
+    (change.lessons ?? defaultLessons).map(() => ulid()),
+  );
+  const lessons = lessonIdsByChange.flat();
   const ids = changes.map(() => ulid());
   const itemIds = changes.map(() => ulid());
   const db = new Database(databasePath(home), { fileMustExist: true });
@@ -101,25 +141,33 @@ async function seedImprovements<T>(
         "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES (?, '在庫', ?, 'main', '01J0000000000000000000000W')",
       ).run(project, repository);
       changes.forEach((change, index) => {
-        const lesson = lessons[index]!;
-        db.prepare(
-          `INSERT INTO lessons (id,project_id,kind,statement,applies_when,rule_status,direction,first_failed_stage,target,created_at,updated_at)
-           VALUES (?, ?, 'missing_viewpoint', '検索を足す設計では索引を確かめる', '検索を足すとき', 'absent', 'short', 'design', 'project', ?, ?)`,
-        ).run(lesson, project, now, now);
-        for (const conversation of ["A", "B"])
+        const seeds = change.lessons ?? defaultLessons;
+        const lessonIds = lessonIdsByChange[index]!;
+        seeds.forEach((seed, lessonIndex) => {
+          const lessonId = lessonIds[lessonIndex]!;
           db.prepare(
-            `INSERT INTO lesson_candidates (id,conversation_id,project_id,conversation_started_at,conversation_title,seq_from,seq_to,occurred_at,kind,statement,applies_when,rule_status,direction,first_failed_stage,target,flagged,urgency,note,lesson_id,created_at)
-             VALUES (?, ?, ?, ?, ?, 1, 2, ?, 'missing_viewpoint', '検索を足す設計では索引を確かめる', '検索を足すとき', 'absent', 'short', 'design', 'project', 0, 'normal', '索引が無かった', ?, ?)`,
-          ).run(
-            ulid(),
-            `${info.testId}-${index}-${conversation}`,
-            project,
-            now,
-            `在庫の検索 ${conversation}`,
-            now,
-            lesson,
-            now,
-          );
+            `INSERT INTO lessons (id,project_id,kind,statement,applies_when,rule_status,direction,first_failed_stage,target,created_at,updated_at)
+             VALUES (?, ?, 'missing_viewpoint', ?, ?, 'absent', 'short', 'design', 'project', ?, ?)`,
+          ).run(lessonId, project, seed.statement, seed.appliesWhen, now + lessonIndex, now);
+          seed.evidence.forEach((evidence, evidenceIndex) => {
+            db.prepare(
+              `INSERT INTO lesson_candidates (id,conversation_id,project_id,conversation_started_at,conversation_title,seq_from,seq_to,occurred_at,kind,statement,applies_when,rule_status,direction,first_failed_stage,target,flagged,urgency,note,lesson_id,created_at)
+               VALUES (?, ?, ?, ?, ?, 1, 2, ?, 'missing_viewpoint', ?, ?, 'absent', 'short', 'design', 'project', 0, 'normal', ?, ?, ?)`,
+            ).run(
+              ulid(),
+              `${info.testId}-${index}-${lessonIndex}-${evidenceIndex}`,
+              project,
+              now,
+              evidence.conversationTitle,
+              now + evidenceIndex,
+              seed.statement,
+              seed.appliesWhen,
+              evidence.note,
+              lessonId,
+              now,
+            );
+          });
+        });
         db.prepare(
           `INSERT INTO improvements (id,source,target,project_id,repository_path,default_branch,branch,base_commit,head_commit,title,body,loosens_verification,state,created_at,updated_at)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -140,10 +188,11 @@ async function seedImprovements<T>(
           now - index,
           now - index,
         );
-        db.prepare("INSERT INTO improvement_lessons (improvement_id,lesson_id) VALUES (?,?)").run(
-          ids[index]!,
-          lesson,
-        );
+        for (const lessonId of lessonIds)
+          db.prepare("INSERT INTO improvement_lessons (improvement_id,lesson_id) VALUES (?,?)").run(
+            ids[index]!,
+            lessonId,
+          );
         db.prepare(
           `INSERT INTO improvement_items (id,improvement_id,path,conflict_resolved,created_at,updated_at)
            VALUES (?,?,?,0,?,?)`,
@@ -163,7 +212,7 @@ async function seedImprovements<T>(
       improvements: changes.map((_, index) => ({
         id: ids[index]!,
         itemId: itemIds[index]!,
-        lessonId: lessons[index]!,
+        lessonId: lessonIdsByChange[index]![0]!,
         head: heads[index]!,
       })),
       ids,
@@ -246,6 +295,7 @@ const singleImprovementFixture = (seeded: {
 export const test = base.extend<{
   improvement: ImprovementFixture;
   longDiffImprovement: ImprovementFixture;
+  backgroundImprovement: ImprovementFixture;
   improvements: ImprovementsFixture;
 }>({
   improvement: async ({ browserName }, use, info) => {
@@ -271,6 +321,21 @@ export const test = base.extend<{
           title: improvementTitle,
           file: "rule.md",
           content: longDiffRuleChanged,
+        },
+      ],
+      async (seeded) => use(singleImprovementFixture(seeded)),
+    );
+  },
+  backgroundImprovement: async ({ browserName }, use, info) => {
+    await seedImprovements(
+      browserName,
+      info,
+      [
+        {
+          title: longBackgroundImprovementTitle,
+          file: "rule.md",
+          content: ruleChanged,
+          lessons: longBackgroundLessons,
         },
       ],
       async (seeded) => use(singleImprovementFixture(seeded)),

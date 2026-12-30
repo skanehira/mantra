@@ -1,0 +1,29 @@
+.imp-background {
+  container-type: inline-size;
+}
+
+.imp-lesson dt:not(:first-child) {
+  margin-top: 8px;
+}
+
+.imp-diff-note {
+  flex-basis: 100%;
+}
+
+@container (min-width: 640px) {
+  .imp-diff-note {
+    flex-basis: auto;
+    margin-left: auto;
+  }
+
+  .imp-lesson-pc {
+    display: grid;
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: 4px 12px;
+    align-items: baseline;
+  }
+
+  .imp-lesson-pc dt:not(:first-child) {
+    margin-top: 0;
+  }
+}

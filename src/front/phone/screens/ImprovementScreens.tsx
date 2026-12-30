@@ -1,5 +1,5 @@
 // oxlint-disable-next-line no-restricted-imports -- DOM API (入力欄へのフォーカス・端末のスクロール) と画面のライフサイクル (アンマウント時の送信の切り離し) のため
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import useSWR from "swr";
 import type { Improvement, ImprovementComment, LastApply } from "../../../shared/api/improvements";
 import type { ServerMessage } from "../../../shared/ws";
@@ -51,6 +51,7 @@ import {
   CommentCard,
   ConflictBlock,
   DiffRows,
+  evidenceKey,
   type ConflictEntry,
 } from "../../pages/improvements/improvement-parts";
 
@@ -520,6 +521,25 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
   const improvements = data?.improvements ?? [];
   const adopted = adoptedRefs(improvements);
   const lastApply = data?.lastApply ?? null;
+  const evidenceKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const improvement of improvements)
+      if (improvement.source !== "criteria")
+        for (const lesson of improvement.lessons)
+          if (lesson.evidence.length > 0) keys.add(evidenceKey(improvement.id, lesson.id));
+    return keys;
+  }, [improvements]);
+  const [openEvidence, setOpenEvidence] = useState<Set<string>>(() => new Set());
+  const keptEvidence = [...openEvidence].filter((key) => evidenceKeys.has(key));
+  if (keptEvidence.length !== openEvidence.size) setOpenEvidence(new Set(keptEvidence));
+  const toggleEvidence = (key: string) => {
+    setOpenEvidence((previous) => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
   const [openItems, setOpenItems] = useState<Set<string> | null>(null);
   const openItemsRef = useRef<Set<string>>(new Set());
   const initialOpenRef = useRef<string | null | undefined>(undefined);
@@ -748,7 +768,7 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
             <p className="mt-2 text-[13px] text-muted">{emptyMessage()}</p>
           </div>
         ) : null}
-        {improvements.map((improvement) => {
+        {improvements.map((improvement, index) => {
           const names = targetWords(improvement);
           const stateWords = improvementStateWords(improvement.state);
           const anyReplying = improvement.items.some((item) => item.replying);
@@ -802,7 +822,13 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
                   </button>
                 </div>
               ) : null}
-              <Background why={improvement.why} />
+              <Background
+                improvement={improvement}
+                proposalNumber={index + 1}
+                phone
+                openEvidence={openEvidence}
+                onToggleEvidence={toggleEvidence}
+              />
               {improvement.items.map((item) => {
                 const open = effectiveOpenItems.has(item.id);
                 const expanded = expandedDiff.has(item.id);

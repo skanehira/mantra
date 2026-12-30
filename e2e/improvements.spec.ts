@@ -2,7 +2,11 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { capture } from "./evidence";
 import {
   improvementTitle,
+  longBackgroundImprovementTitle,
   longDiffMarker,
+  longEvidenceNote,
+  longLessonAppliesWhen,
+  longLessonStatement,
   ruleChanged,
   secondImprovementTitle,
   test,
@@ -56,6 +60,12 @@ test("（US-089）改善案の画面で改善案ごとに採用・却下を選�
     page,
     "ツリーの改善案から開くと、改善案ごとのカードに見出しと変更の背景と差分が並ぶ",
   );
+  const evidenceButton = first.getByRole("button", { name: /根拠 2 件/ });
+  await evidenceButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(evidenceButton).toHaveAttribute("aria-expanded", "true");
+  await expect(first.getByText("索引が無かった").first()).toBeVisible();
+  await capture(page, "根拠 2 件を見るを押すと、教訓の根拠の会話の要点と題名が開く");
 
   await first.getByRole("button", { name: "採用する", exact: true }).click();
   await expect(first.getByRole("button", { name: "採用を取り消す", exact: true })).toBeVisible();
@@ -200,4 +210,120 @@ test("（US-089）反映に失敗したときは、画面上部の「前回の�
     "# 規約\n- 既存\n- 索引を確かめる\n- 失敗を直した",
   );
   await capture(page, "直した差分を採用して反映すると、直す先の既定ブランチに入る");
+});
+
+async function resizeBackgroundTo(page: Page, background: Locator, width: number) {
+  let viewport = page.viewportSize()!;
+  await page.setViewportSize({
+    width: Math.min(viewport.width, width + 320),
+    height: viewport.height,
+  });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const current = await background.evaluate((element) => element.clientWidth);
+    if (current === width) return;
+    viewport = page.viewportSize()!;
+    await page.setViewportSize({
+      width: viewport.width + (width - current),
+      height: viewport.height,
+    });
+  }
+  await expect.poll(() => background.evaluate((element) => element.clientWidth)).toBe(width);
+}
+
+async function backgroundLayout(background: Locator) {
+  return background.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const pairs = Array.from(element.querySelectorAll("dl")).flatMap((dl) =>
+      Array.from(dl.querySelectorAll("dt")).map((dt) => {
+        const dd = dt.nextElementSibling!;
+        const dtRect = dt.getBoundingClientRect();
+        const ddRect = dd.getBoundingClientRect();
+        return {
+          horizontal:
+            dtRect.right <= ddRect.left && dtRect.top < ddRect.bottom && ddRect.top < dtRect.bottom,
+          vertical: dtRect.bottom <= ddRect.top + 1,
+        };
+      }),
+    );
+    const heading = element.querySelector("h3")!;
+    const note = element.querySelector(".imp-diff-note")!;
+    const row = heading.parentElement!;
+    const headingRect = heading.getBoundingClientRect();
+    const noteRect = note.getBoundingClientRect();
+    const rowRect = row.getBoundingClientRect();
+    const statement = element.querySelector("dl dd")!;
+    const evidenceNote = element.querySelector("li p")!;
+    const statementRect = statement.getBoundingClientRect();
+    const evidenceRect = evidenceNote.getBoundingClientRect();
+    const appliesLabel = Array.from(element.querySelectorAll("dt")).find(
+      (node) => node.textContent === "当てはまる場面",
+    )!;
+    const appliesBody = appliesLabel.nextElementSibling!;
+    const labelStyle = getComputedStyle(appliesLabel);
+    const bodyStyle = getComputedStyle(appliesBody);
+    return {
+      pairs,
+      diffNoteSameLine: noteRect.top < headingRect.bottom,
+      diffNoteAtRight: Math.abs(noteRect.right - rowRect.right) <= 1,
+      diffNoteAtLeft: Math.abs(noteRect.left - rowRect.left) <= 1,
+      overflow: element.scrollWidth - element.clientWidth,
+      pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      boxRight: box.right,
+      statementHeight: statementRect.height,
+      statementLineHeight: parseFloat(getComputedStyle(statement).lineHeight),
+      statementRight: statementRect.right,
+      statementOverflow: statement.scrollWidth - statement.clientWidth,
+      evidenceHeight: evidenceRect.height,
+      evidenceLineHeight: parseFloat(getComputedStyle(evidenceNote).lineHeight),
+      evidenceRight: evidenceRect.right,
+      evidenceOverflow: evidenceNote.scrollWidth - evidenceNote.clientWidth,
+      labelColor: labelStyle.color,
+      bodyColor: bodyStyle.color,
+      labelSize: labelStyle.fontSize,
+      labelWeight: labelStyle.fontWeight,
+    };
+  });
+}
+
+test("（US-089）PC の変更の背景は長い方針と場面と根拠を折り返して全文で読み、幅に応じて項目名と本文を横と縦に並べ替えても根拠を開いたままにする", async ({
+  page,
+  backgroundImprovement: _improvement,
+}) => {
+  await openImprovements(page);
+  const target = card(page, longBackgroundImprovementTitle);
+  await expect(target).toBeVisible();
+  await expect(target.getByText(longLessonStatement)).toBeVisible();
+  await expect(target.getByText(longLessonAppliesWhen)).toBeVisible();
+  await expect(target.getByRole("button", { name: /教訓 2 件目/ })).toHaveCount(0);
+  const evidenceButton = target.getByRole("button", { name: /根拠 1 件/ });
+  await evidenceButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(evidenceButton).toHaveAttribute("aria-expanded", "true");
+  await expect(target.getByText(longEvidenceNote)).toBeVisible();
+  await expect(target.getByText("会話「題名なし」")).toBeVisible();
+  const background = page.locator(".imp-background");
+
+  for (const width of [640, 639, 640]) {
+    await resizeBackgroundTo(page, background, width);
+    const metrics = await backgroundLayout(background);
+    expect(metrics.pairs.every((pair) => (width >= 640 ? pair.horizontal : pair.vertical))).toBe(
+      true,
+    );
+    expect(metrics.diffNoteSameLine).toBe(width >= 640);
+    if (width >= 640) expect(metrics.diffNoteAtRight).toBe(true);
+    else expect(metrics.diffNoteAtLeft).toBe(true);
+    expect(metrics.overflow).toBeLessThanOrEqual(1);
+    expect(metrics.pageOverflow).toBeLessThanOrEqual(0);
+    expect(metrics.statementHeight).toBeGreaterThan(metrics.statementLineHeight * 1.5);
+    expect(metrics.statementRight).toBeLessThanOrEqual(metrics.boxRight + 1);
+    expect(metrics.statementOverflow).toBeLessThanOrEqual(1);
+    expect(metrics.evidenceHeight).toBeGreaterThan(metrics.evidenceLineHeight * 1.5);
+    expect(metrics.evidenceRight).toBeLessThanOrEqual(metrics.boxRight + 1);
+    expect(metrics.evidenceOverflow).toBeLessThanOrEqual(1);
+    expect(metrics.labelColor).toBe(metrics.bodyColor);
+    expect(metrics.labelSize).toBe("13px");
+    expect(metrics.labelWeight).toBe("500");
+    await expect(evidenceButton).toHaveAttribute("aria-expanded", "true");
+    await expect(target.getByText(longEvidenceNote)).toBeVisible();
+  }
 });

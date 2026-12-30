@@ -68,6 +68,44 @@ const item = (id: string, extra: Partial<ImprovementItemView> = {}): Improvement
   ...extra,
 });
 
+const evidence = (
+  id: string,
+  title: string | null,
+  note: string,
+): Improvement["lessons"][number]["evidence"][number] => ({
+  id,
+  conversationId: `conv-${id}`,
+  conversationTitle: title,
+  seqFrom: 1,
+  seqTo: 2,
+  occurredAt: 1,
+  flagged: false,
+  note,
+  agent: null,
+});
+
+const lesson = (
+  id: string,
+  extra: Partial<Improvement["lessons"][number]> = {},
+): Improvement["lessons"][number] => ({
+  id,
+  statement: `方針 ${id}`,
+  appliesWhen: `場面 ${id}`,
+  kind: "scope",
+  ruleStatus: "absent",
+  direction: "short",
+  firstFailedStage: "implementation",
+  target: "harness",
+  project: null,
+  status: "ready",
+  strength: "none",
+  appliedAt: null,
+  dismissedAt: null,
+  evidence: [],
+  improvementKind: "add",
+  ...extra,
+});
+
 const improvement = (id: string, extra: Partial<Improvement> = {}): Improvement => ({
   id,
   source: "lessons",
@@ -86,11 +124,11 @@ const improvement = (id: string, extra: Partial<Improvement> = {}): Improvement 
   state: "open",
   rejectReason: null,
   loosensVerification: false,
-  why: "- **索引を確かめる**\n  当てはまる場面: 検索を足すとき",
+  why: "",
   cautions: [],
   createdAt: 1000,
   appliedCommit: null,
-  lessons: [],
+  lessons: [lesson(`${id}-l`, { statement: "索引を確かめる", appliesWhen: "検索を足すとき" })],
   judgments: [],
   items: [item(`${id}-i`)],
   ...extra,
@@ -533,6 +571,87 @@ it("改善案ごとに却下・採用のボタンを出し、変更の単位ご�
   expect(screen.getByRole("button", { name: /b-i\.md/ }).getAttribute("aria-expanded")).toBe(
     "false",
   );
+});
+
+it("（US-089）スマホの変更の背景は根拠を開かずにすべての方針と場面を出し、教訓ごとに根拠を開閉でき、読み直しても同じ教訓の開閉を保つ", async () => {
+  const withLessons = (id: string, createdAt: number) =>
+    improvement(id, {
+      title: "同じ題",
+      createdAt,
+      lessons: [
+        lesson(`${id}-l1`, {
+          statement: "方針 1",
+          appliesWhen: "場面 1",
+          evidence: Array.from({ length: 5 }, (_, index) =>
+            evidence(`${id}-e1-${index}`, `会話 A${index}`, `要点 1-${index}`),
+          ),
+        }),
+        lesson(`${id}-l2`, {
+          statement: "方針 2",
+          appliesWhen: "場面 2",
+          evidence: Array.from({ length: 2 }, (_, index) =>
+            evidence(`${id}-e2-${index}`, `会話 B${index}`, `要点 2-${index}`),
+          ),
+        }),
+        lesson(`${id}-l3`, { statement: "根拠なし", appliesWhen: "根拠なしのとき" }),
+      ],
+    });
+  const view = await mount({
+    improvements: [withLessons("a", 2000), withLessons("b", 1000)],
+  });
+  expect(screen.getAllByText("方針 1")).toHaveLength(2);
+  expect(screen.getAllByText("場面 1")).toHaveLength(2);
+  expect(screen.getAllByText("方針 2")).toHaveLength(2);
+  expect(screen.getAllByText("場面 2")).toHaveLength(2);
+  expect(screen.queryAllByRole("button", { name: /教訓 3 件目/ })).toHaveLength(0);
+  expect(screen.queryAllByText(/^要点 /)).toHaveLength(0);
+  const names = [
+    "根拠 5 件を見る、改善案 1 件目、同じ題、教訓 1 件目",
+    "根拠 2 件を見る、改善案 1 件目、同じ題、教訓 2 件目",
+    "根拠 5 件を見る、改善案 2 件目、同じ題、教訓 1 件目",
+    "根拠 2 件を見る、改善案 2 件目、同じ題、教訓 2 件目",
+  ];
+  for (const name of names) expect(screen.getByRole("button", { name })).toBeTruthy();
+  const first = screen.getByRole("button", { name: names[0]! });
+  fireEvent.click(first);
+  expect(first.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getAllByText(/^要点 /)).toHaveLength(5);
+  fireEvent.click(screen.getByRole("button", { name: names[1]! }));
+  expect(screen.getAllByText(/^要点 /)).toHaveLength(7);
+  fireEvent.click(first);
+  expect(screen.getAllByText(/^要点 /)).toHaveLength(2);
+  expect(
+    screen
+      .getByRole("button", {
+        name: "根拠 2 件を閉じる、改善案 1 件目、同じ題、教訓 2 件目",
+      })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
+
+  await act(async () => {
+    await view.store.reloadList();
+  });
+  expect(
+    screen
+      .getByRole("button", {
+        name: "根拠 5 件を見る、改善案 1 件目、同じ題、教訓 1 件目",
+      })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
+  expect(
+    screen
+      .getByRole("button", {
+        name: "根拠 2 件を閉じる、改善案 1 件目、同じ題、教訓 2 件目",
+      })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
+  expect(screen.getAllByText(/^要点 /)).toHaveLength(2);
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "根拠 2 件を閉じる、改善案 1 件目、同じ題、教訓 2 件目",
+    }),
+  );
+  expect(screen.queryAllByText(/^要点 /)).toHaveLength(0);
 });
 
 it("（US-089）スマホの改善案の画面の差分で、行の中で変わった語や記号だけが濃い地の色になる", async () => {

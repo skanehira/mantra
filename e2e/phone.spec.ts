@@ -13,8 +13,12 @@ import {
 } from "./merge-approval-fixture";
 import {
   improvementTitle,
+  longBackgroundImprovementTitle,
   longDiffMarker,
   longDiffRuleChanged,
+  longEvidenceNote,
+  longLessonAppliesWhen,
+  longLessonStatement,
   test as improvementTest,
 } from "./improvement-fixture";
 
@@ -781,6 +785,17 @@ improvementTest(
     await row.click();
     await expect(page).toHaveURL("/improvements");
     await expect(page.getByText(improvementTitle)).toBeVisible();
+    const evidenceButton = page.getByRole("button", { name: /根拠 2 件/ });
+    await evidenceButton.scrollIntoViewIfNeeded();
+    await capture(
+      page,
+      "スマホの改善案の変更の背景に反映後の方針と当てはまる場面があり、根拠は閉じている",
+    );
+    await evidenceButton.tap();
+    await expect(evidenceButton).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByText("索引が無かった").first()).toBeVisible();
+    await expect(page.getByText(/会話「在庫の検索/).first()).toBeVisible();
+    await capture(page, "根拠をタップすると、教訓の根拠の会話の要点と題名が開く");
 
     const section = page.locator("section").filter({ hasText: longDiffMarker });
     const longRow = section.locator("div.bg-add", { hasText: longDiffMarker }).first();
@@ -831,6 +846,82 @@ improvementTest(
     expect(improvement.originFile("rule.md")).toBe(longDiffRuleChanged.trim());
     await expect(page.locator("[data-empty-improvements]")).toBeVisible();
     await capture(page, "未反映分をまとめて反映するを押すと、確認なしで反映が始まる");
+  },
+);
+
+improvementTest(
+  "（US-089）スマホの変更の背景は長い方針と場面と根拠を縦に並べて折り返し、44px 以上のボタンで根拠を開閉できる",
+  async ({ page, backgroundImprovement: _improvement }) => {
+    await page.goto("/");
+    const row = page.getByRole("button", { name: /改善案 \d+ 件/ });
+    await expect(row).toBeVisible();
+    await row.click();
+    await expect(page).toHaveURL("/improvements");
+    const card = page.locator("section").filter({ hasText: longBackgroundImprovementTitle });
+    await expect(card.getByText(longLessonStatement)).toBeVisible();
+    await expect(card.getByText(longLessonAppliesWhen)).toBeVisible();
+    await expect(card.getByRole("button", { name: /教訓 2 件目/ })).toHaveCount(0);
+    const button = card.getByRole("button", { name: /根拠 1 件/ });
+    const box = await button.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    expect(box!.width).toBeGreaterThanOrEqual(44);
+    const vertical = await page.locator(".imp-background").evaluate((element) => {
+      const pairs = Array.from(element.querySelectorAll("dl")).flatMap((dl) =>
+        Array.from(dl.querySelectorAll("dt")).map((dt) => {
+          const dd = dt.nextElementSibling!;
+          return dt.getBoundingClientRect().bottom <= dd.getBoundingClientRect().top + 1;
+        }),
+      );
+      const appliesLabel = Array.from(element.querySelectorAll("dt")).find(
+        (node) => node.textContent === "当てはまる場面",
+      )!;
+      const body = appliesLabel.nextElementSibling!;
+      return {
+        pairs,
+        labelColor: getComputedStyle(appliesLabel).color,
+        bodyColor: getComputedStyle(body).color,
+        labelSize: getComputedStyle(appliesLabel).fontSize,
+        labelWeight: getComputedStyle(appliesLabel).fontWeight,
+      };
+    });
+    expect(vertical.pairs.every(Boolean)).toBe(true);
+    expect(vertical.labelColor).toBe(vertical.bodyColor);
+    expect(vertical.labelSize).toBe("13px");
+    expect(vertical.labelWeight).toBe("500");
+    await button.tap();
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    await expect(card.getByText(longEvidenceNote)).toBeVisible();
+    await expect(card.getByText("会話「題名なし」")).toBeVisible();
+    const metrics = await page.locator(".imp-background").evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const statement = element.querySelector("dl dd")!;
+      const note = element.querySelector("li p")!;
+      const statementRect = statement.getBoundingClientRect();
+      const noteRect = note.getBoundingClientRect();
+      return {
+        overflow: element.scrollWidth - element.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        boxRight: box.right,
+        statementHeight: statementRect.height,
+        statementLineHeight: parseFloat(getComputedStyle(statement).lineHeight),
+        statementRight: statementRect.right,
+        statementOverflow: statement.scrollWidth - statement.clientWidth,
+        noteHeight: noteRect.height,
+        noteLineHeight: parseFloat(getComputedStyle(note).lineHeight),
+        noteRight: noteRect.right,
+        noteOverflow: note.scrollWidth - note.clientWidth,
+      };
+    });
+    expect(metrics.overflow).toBeLessThanOrEqual(1);
+    expect(metrics.pageOverflow).toBeLessThanOrEqual(0);
+    expect(metrics.statementHeight).toBeGreaterThan(metrics.statementLineHeight * 1.5);
+    expect(metrics.statementRight).toBeLessThanOrEqual(metrics.boxRight + 1);
+    expect(metrics.statementOverflow).toBeLessThanOrEqual(1);
+    expect(metrics.noteHeight).toBeGreaterThan(metrics.noteLineHeight * 1.5);
+    expect(metrics.noteRight).toBeLessThanOrEqual(metrics.boxRight + 1);
+    expect(metrics.noteOverflow).toBeLessThanOrEqual(1);
+    await button.tap();
+    await expect(button).toHaveAttribute("aria-expanded", "false");
   },
 );
 

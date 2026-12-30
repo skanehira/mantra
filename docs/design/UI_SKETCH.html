@@ -527,6 +527,14 @@ input, textarea, select { color:var(--ink); }
 .cm-line.app-shotrow-cm::-webkit-scrollbar-thumb, .app-mdimage::-webkit-scrollbar-thumb, .app-qimg::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
 /* 会話の発言の札: あなたと AI の札は出さず、mantra と定期タスクだけ小さな文字で出す */
 .cm-line.app-speaker-label { font-size: 12px; line-height: 18px; color: var(--muted); padding-top: 12px; padding-bottom: 2px; }
+.imp-background { container-type: inline-size; }
+.imp-lesson dt:not(:first-child) { margin-top: 8px; }
+.imp-diff-note { flex-basis: 100%; }
+@container (min-width: 640px) {
+  .imp-diff-note { flex-basis: auto; margin-left: auto; }
+  .imp-lesson-pc { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 4px 12px; align-items: baseline; }
+  .imp-lesson-pc dt:not(:first-child) { margin-top: 0; }
+}
 </style>
 <script>
 tailwind.config = { theme: { extend: {
@@ -1255,7 +1263,7 @@ const prOf = (v) => v.issue === 8 ? [
   { k: "action", t: "指摘を書いて実装に戻す", act: "reject" },
 ] : [{ k: "note", t: "PR はまだありません。実装が終わると、ここに差分と CI の結果が出ます。" }];
 /* 改善案 (features/improvements.md「画面 (PC)」「画面 (スマホ)」)。並びは、改善案を作った時刻の新しい順。
-   PC も通常の部品 (カード・見出し・ボタン) で描く。改善案のカードは、判断の材料 (見出し: 題・状態・直す先・説明、注意の枠) → 操作 (却下する / 採用する) → 変更の背景 (見出しの下に 1 回、14px、箇条書きの項目の下の行を項目の本文の字下げに揃える) → 変更の単位 (見出しのボタンで開閉し、ファイル全体のボタン・差分・コメント) の順。
+   PC も通常の部品 (カード・見出し・ボタン) で描く。改善案のカードは、判断の材料 (見出し: 題・状態・直す先・説明、注意の枠) → 操作 (却下する / 採用する) → 変更の背景 (反映後の方針と場面を示し、根拠を教訓ごとに開く) → 変更の単位 (見出しのボタンで開閉し、ファイル全体のボタン・差分・コメント) の順。
    内部の値 (harness・absent など) はそのまま出さず、何が起きるかの言葉にする */
 const IMP_TARGET = {
   ハーネス: (x) => ({ name: "AI の開発手順", note: "このアプリの harness/" }),
@@ -1279,13 +1287,15 @@ const IMPROVEMENTS = [
     loosens: "この観点は直近 60 日の 120 回のレビューで指摘を 1 件も出していない",
     body: "レビュー役の観点から「コメントと識別子の言語が揃っているか」を外し、DB のクエリに索引を実行計画で確かめる観点を足す。書式の指摘は開発者が 2 回とも取り下げさせ、索引の不足は 2 回直している。",
     lessons: [
-      { improvementKind: "add", statement: "レビューでは、プロジェクトの規約に無い書式の指摘をしない", appliesWhen: "実装の差分をレビューするとき", rule: "wrong", dir: "excess" },
-      { improvementKind: "add", statement: "DB のクエリを足す設計とレビューでは、支える索引を実行計画で確かめる", appliesWhen: "新しい検索・並び替え・絞り込みを入れる機能追加", rule: "absent", dir: "short" },
-    ],
-    evidence: [
-      { title: "注文 CSV の文字化けを直す (#43 の実装)", from: 812, to: 845, agent: "Claude Code / claude-opus-5-5 / high", note: "英語のコメントを日本語に直す指摘を、開発者が取り下げさせた" },
-      { title: "DBアクセスに合わせたインデックス追加と性能改善", from: 1, to: 283, agent: "Codex / GPT-6.2-Sol / xhigh", note: "開発の流れの外で、索引の不足と画面の遅さを直した" },
-      { title: "商品検索を速くする", from: 40, to: 112, agent: null, note: "開発者が「索引を見て」と指摘した" },
+      { id: "i1-lesson-1", improvementKind: "add", statement: "プロジェクトの規約にない書式を指摘しない。", appliesWhen: "実装の差分をレビューするとき", rule: "wrong", dir: "excess",
+        evidence: [
+          { id: "i1-1-1", conversationTitle: "注文 CSV の文字化けを直す (#43 の実装)", from: 812, to: 845, agent: "Claude Code / claude-opus-5-5 / high", note: "英語のコメントを日本語に直す指摘を、開発者が取り下げさせた" },
+        ] },
+      { id: "i1-lesson-2", improvementKind: "add", statement: "クエリが使う索引を実行計画で確かめる。", appliesWhen: "検索や並び替え、絞り込みを追加する設計とレビューのとき", rule: "absent", dir: "short",
+        evidence: [
+          { id: "i1-2-1", conversationTitle: "DBアクセスに合わせたインデックス追加と性能改善", from: 1, to: 283, agent: "Codex / GPT-6.2-Sol / xhigh", note: "開発の流れの外で、索引の不足と画面の遅さを直した" },
+          { id: "i1-2-2", conversationTitle: "商品検索を速くする", from: 40, to: 112, agent: null, note: "開発者が「索引を見て」と指摘した" },
+        ] },
     ],
     files: [
       { path: "harness/agents/review-impl.md", st: "変更", add: 1, del: 1, rows: [["del", "  58 - - コメントと識別子の言語が、リポジトリの主な言語と揃っているか"], ["add", "  58 + - コメントと識別子の言語が、リポジトリの主な言語と、コメントの書き方の決まりに揃っているか"]] },
@@ -1297,30 +1307,42 @@ const IMPROVEMENTS = [
     ] },
   { id: "i2", source: "lessons", title: "共通の指示の「造語を作らない」を、hook の検査に移す", target: "個人の指示", repo: "skanehira/dotfiles", branch: "main", state: "open", ago: "今日 04:09", replying: true,
     body: "共通の指示に書いてある「造語を作らない」が 3 回守られなかった。文のまま残さず、返答の後に走る hook で、辞書に無い複合語を見つけて知らせる。",
-    lessons: [{ improvementKind: "enforce", statement: "返答と文書で、言い回しから造語を作らない", appliesWhen: "設計書と返答を書くとき", rule: "not_followed", dir: "short" }],
-    evidence: [{ title: "予約 API の壁打ち", from: 3, to: 18, agent: "Claude Code / claude-opus-5-5 / high", flagged: true, note: "開発者が「その呼び名は何?」と聞き返し、「次から言われないようにメモして」と頼んだ" }],
+    lessons: [
+      { id: "i2-lesson-1", improvementKind: "enforce", statement: "言い回しから造語を作らない。", appliesWhen: "設計書と返答を書くとき", rule: "not_followed", dir: "short",
+        evidence: [
+          { id: "i2-1-1", conversationTitle: "予約 API の壁打ち", from: 3, to: 18, agent: "Claude Code / claude-opus-5-5 / high", flagged: true, note: "開発者が「その呼び名は何?」と聞き返し、「次から言われないようにメモして」と頼んだ" },
+        ] },
+    ],
     files: [{ path: "agents/hooks/coined-words.ts", st: "新しいファイル", add: 33, del: 0, rows: [["add", "   1 + // 返答の中の、辞書に無い複合語を知らせる"], ["add", "   2 + export function check(text: string) {"], ["add", "   3 +   const words = compounds(text);"], ["add", "   4 +   const unknown = words.filter((w) => !dictionary.has(w));"], ["add", "   5 +   if (unknown.length === 0) return null;"]], rest: 28 }],
     comments: [{ author: "developer", time: "今日 04:20", body: "hook で知らせるだけにすると、直す手間が増えますか?" }] },
   { id: "i4", source: "lessons", title: "設計書の冒頭に、在庫の不変条件への索引を足す", target: "プロジェクト", project: "shop-api", repo: "shop-api", branch: "main", state: "open", ago: "昨日 04:11",
     error: "反映できませんでした: 最新の内容に変更を当て直せませんでした。コメントに差分を直す指示を書くと、AI が差分を直します",
     body: "在庫を変える処理を足す設計で、DESIGN.md の在庫の不変条件が 2 回読まれなかった。設計書の冒頭に、不変条件の節への索引を足す。",
-    lessons: [{ improvementKind: "enforce", statement: "在庫を変える処理を足す設計では、DESIGN.md の在庫の不変条件を読んでから書く", appliesWhen: "在庫・引き当て・出荷の処理を足す設計", rule: "not_followed", dir: "short" }],
-    evidence: [{ title: "在庫の引き当てを追加する (#42 の設計)", from: 20, to: 96, agent: "Claude Code / claude-opus-5-5 / high", flagged: true, note: "差し戻しで「不変条件を読んで」と指摘され、開発者が「次から同じことを言われないようにメモして」と頼んだ" }],
+    lessons: [
+      { id: "i4-lesson-1", improvementKind: "enforce", statement: "DESIGN.md の在庫の不変条件を読んでから書く。", appliesWhen: "在庫・引き当て・出荷の処理を足す設計", rule: "not_followed", dir: "short",
+        evidence: [
+          { id: "i4-1-1", conversationTitle: "在庫の引き当てを追加する (#42 の設計)", from: 20, to: 96, agent: "Claude Code / claude-opus-5-5 / high", flagged: true, note: "差し戻しで「不変条件を読んで」と指摘され、開発者が「次から同じことを言われないようにメモして」と頼んだ" },
+        ] },
+    ],
     files: [{ path: "docs/design/DESIGN.md", st: "変更", add: 1, del: 0, rows: [["add", "   5 + 在庫に触れる設計は、先に「在庫の不変条件」を読む。"]] }],
     comments: [] },
   { id: "i5", source: "lessons", title: "設計書の冒頭に、在庫の不変条件への索引を足す", target: "プロジェクト", project: "shop-api", repo: "shop-api", branch: "main", state: "open", ago: "昨日 04:11",
     error: "最新の内容に当て直したので、差分が変わりました。読んでから、もう一度反映してください",
     body: "在庫を変える処理を足す設計で、DESIGN.md の在庫の不変条件が 2 回読まれなかった。設計書の冒頭に、不変条件の節への索引を足す。",
-    lessons: [{ improvementKind: "enforce", statement: "在庫を変える処理を足す設計では、DESIGN.md の在庫の不変条件を読んでから書く", appliesWhen: "在庫・引き当て・出荷の処理を足す設計", rule: "not_followed", dir: "short" }],
-    evidence: [{ title: "在庫の引き当てを追加する (#42 の設計)", from: 20, to: 96, agent: "Claude Code / claude-opus-5-5 / high", flagged: true, note: "差し戻しで「不変条件を読んで」と指摘され、開発者が「次から同じことを言われないようにメモして」と頼んだ" }],
+    lessons: [
+      { id: "i5-lesson-1", improvementKind: "enforce", statement: "DESIGN.md の在庫の不変条件を読んでから書く。", appliesWhen: "在庫・引き当て・出荷の処理を足す設計", rule: "not_followed", dir: "short",
+        evidence: [
+          { id: "i5-1-1", conversationTitle: "在庫の引き当てを追加する (#42 の設計)", from: 20, to: 96, agent: "Claude Code / claude-opus-5-5 / high", flagged: true, note: "差し戻しで「不変条件を読んで」と指摘され、開発者が「次から同じことを言われないようにメモして」と頼んだ" },
+        ] },
+    ],
     files: [{ path: "docs/design/DESIGN.md", st: "変更", add: 1, del: 0, rows: [["add", "  12 + 在庫に触れる設計は、先に「在庫の不変条件」を読む。"]] }],
     comments: [{ author: "ai", time: "今日 05:02", changedDiff: true, body: "既定ブランチの変更と在庫の索引の行がぶつかったので、自動で直しました。ぶつかった箇所を含めて、もう一度提案しなおしています。" }] },
   { id: "i3", source: "criteria", title: "改善案を作る基準に、却下された案を細かくしすぎない規則を足す", target: "アプリ", repo: "mantra", branch: "main", state: "open", ago: "昨日 04:00",
     body: "直近の 2 件の却下は、既存の規則に似た文を足す案だった。基準に「既存の規則と重なる案は、文を足さずに既存の規則を直す案にする」を 1 行足す。",
     lessons: [],
     judgments: [
-      { title: "レビューの観点に、テスト名の書き方を足す", time: "昨日 03:50", reason: "既存の指摘と同じ内容で、文を足す必要が無い" },
-      { title: "共通の指示に、索引を確かめる 3 行を足す", time: "一昨日 04:02", reason: "規約の文を 1 行にすれば済み、既存の DB の規則と重なる" },
+      { improvementId: "rejected-test", title: "レビューの観点に、テスト名の書き方を足す", time: "昨日 03:50", reason: "既存の指摘と同じ内容で、文を足す必要が無い" },
+      { improvementId: "rejected-index", title: "共通の指示に、索引を確かめる 3 行を足す", time: "一昨日 04:02", reason: "規約の文を 1 行にすれば済み、既存の DB の規則と重なる" },
     ],
     files: [{ path: "docs/improvement-criteria.md", st: "変更", add: 1, del: 0, rows: [["add", "  18 + - 既存の規則と重なる案は、文を足さずに既存の規則を直す案にする"]] }],
     comments: [] },
@@ -1414,15 +1436,6 @@ function impHunkRange(rows) {
   if (!nums.length) return "";
   const min = Math.min(...nums), max = Math.max(...nums);
   return min === max ? `行 ${min}` : `行 ${min}〜${max}`;
-}
-function impHunkWhy(sel, fi, hi) {
-  if (sel.lessons && sel.lessons.length > 0) {
-    const l = sel.lessons[Math.min(hi + fi, sel.lessons.length - 1)] || sel.lessons[0];
-    const ev = (sel.evidence || [])[Math.min(hi, Math.max(0, (sel.evidence || []).length - 1))];
-    return `${l.statement} (${l.appliesWhen})` + (ev ? ` — 根拠: ${ev.note}` : "") + (sel.conflictResolved ? " — 既定ブランチの変更とぶつかった箇所を自動で直して、提案しなおしました。" : "");
-  }
-  if (sel.judgments && sel.judgments.length > 0) return sel.judgments[hi % sel.judgments.length].reason;
-  return sel.body;
 }
 /* 改善案の進捗の画面 (PC) (features/improvements.md「改善案の進捗の画面 (PC)」)。
    題名の行・回の進捗・改善案の動きを上から並べる。選べる要素は「改善案の画面へ」と、回のできごとと改善案の動きの行。
@@ -1573,18 +1586,6 @@ function impQuoteHeading(q) {
   if (q.source === "background") return "変更の背景を引用";
   return q.start === q.end ? `行 ${q.start} を引用` : `行 ${q.start}〜${q.end} を引用`;
 }
-function impWhyText(x) {
-  const parts = [];
-  (x.lessons || []).forEach((l, n) => {
-    parts.push(`- **${l.statement}**`);
-    parts.push(`  当てはまる場面: ${l.appliesWhen}`);
-    const ev = (x.evidence || [])[n] || (x.evidence || [])[0];
-    if (ev) parts.push(`  根拠: ${ev.note}`);
-  });
-  (x.judgments || []).forEach((j) => parts.push(`- 却下の理由 (${j.title}): ${j.reason}`));
-  if (x.loosens) parts.push(`検証を緩める変更を含む。AI が示した根拠: ${x.loosens}`);
-  return parts.join("\n");
-}
 function impFileRows(f, key) {
   if (key === "i1:0") return IMP_CONV_FILE.map(([k, no, t]) => ({ kind: k, lineNo: no, sign: k === "add" ? "+" : k === "del" ? "-" : " ", text: t }));
   return (f.rows || []).map(([k, t]) => { const p = impParseRow(t); return { kind: k === "add" ? "add" : k === "del" ? "del" : "ctx", lineNo: p.lineNo, sign: p.sign, text: p.text }; });
@@ -1593,40 +1594,71 @@ function impStateWord(state) {
   return state === "adopted" ? "採用済み" : state === "applying" ? "反映しています" : "レビュー待ち";
 }
 
-function impBackgroundGroups(x) {
-  const lessons = x.lessons || [];
-  const groups = lessons.map((l) => ({ statement: l.statement, lines: [["当てはまる場面", l.appliesWhen]] }));
-  (x.evidence || []).forEach((ev, i) => {
-    if (!groups.length) return;
-    const g = groups[Math.min(i, groups.length - 1)];
-    g.lines.push([ev.title ? `根拠 (${ev.title})` : "根拠", ev.note]);
-  });
-  (x.judgments || []).forEach((j) => groups.push({ statement: `却下の理由 (${j.title})`, lines: [[null, j.reason]] }));
-  return groups;
-}
-function ImpBackground({ x, className = "" }) {
-  const groups = impBackgroundGroups(x);
+function ImpEvidence({ lesson, phone, initiallyOpen, title, proposalNumber, lessonNumber }) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const action = `根拠 ${lesson.evidence.length} 件を${open ? "閉じる" : "見る"}`;
   return (
-    <div className={"border-t border-line px-4 py-3 " + className}>
-      <p className="text-[13px] font-bold text-ink">変更の背景</p>
-      <ul className="mt-2 flex flex-col gap-3">
-        {groups.map((g, i) => (
-          <li key={i} className="flex gap-2">
-            <span aria-hidden="true" className="select-none text-[14px] leading-[23px] text-muted">•</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[14px] font-bold leading-[23px] text-ink">{g.statement}</p>
-              <div className="mt-0.5 flex flex-col gap-0.5 text-[13px] leading-5">
-                {g.lines.map(([label, value], n) => (
-                  <p key={n} className="[overflow-wrap:anywhere]">{label ? <span className="text-muted">{label}: </span> : null}<span className="text-ink">{value}</span></p>
-                ))}
-              </div>
+    <>
+      <button type="button" aria-label={`${action}、改善案 ${proposalNumber} 件目、${title}、教訓 ${lessonNumber} 件目`} aria-expanded={open} onClick={() => setOpen(!open)}
+        className={"flex w-full items-center gap-2 rounded text-left text-[13px] text-accent hover:underline focus-visible:outline-accent " + (phone ? "min-h-11" : "min-h-8")}>
+        <span aria-hidden="true">{open ? "▾" : "▸"}</span>{action}
+      </button>
+      {open && (
+        <ul className="mb-1 divide-y divide-line rounded bg-ground px-3">
+          {lesson.evidence.map((ev) => (
+            <li key={ev.id} className="py-2">
+              <p className="whitespace-pre-wrap leading-[22px]">{ev.note}</p>
+              <p className="whitespace-pre-wrap text-[13px] leading-5 text-muted">会話「{ev.conversationTitle || "題名なし"}」</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function ImpBackground({ x, proposalNumber, phone = false, expandedLesson }) {
+  const criteria = x.source === "criteria";
+  const records = criteria ? x.judgments : x.lessons;
+  const reasons = [...new Set(x.files.map((file) => file.error).filter((reason) => reason?.trim()))];
+  if (!records.length && !reasons.length) return null;
+  return (
+    <div className="imp-background border-t border-line text-[14px] leading-[23px] text-ink [overflow-wrap:anywhere]">
+      <div className="px-4 pt-3">
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h3 className="font-bold">変更の背景</h3>
+          {records.length > 0 && <span className="text-[13px] text-muted">{criteria ? "却下の理由" : "会話から得た教訓"} {records.length} 件</span>}
+          {!criteria && records.length > 0 && x.files.length > 0 && <span className="imp-diff-note text-[13px] text-muted">実際の変更は差分で確認できます。</span>}
+        </div>
+        <div className="divide-y divide-line">
+          {criteria ? records.map((judgment) => (
+            <div key={judgment.improvementId} className="whitespace-pre-wrap py-3">
+              <p className="font-bold">{judgment.title}</p>
+              <p className="mt-1">{judgment.reason}</p>
             </div>
-          </li>
-        ))}
-      </ul>
+          )) : records.map((lesson, index) => (
+            <div key={lesson.id} className="pb-2 pt-3">
+              <dl className={phone ? "imp-lesson" : "imp-lesson imp-lesson-pc"}>
+                <dt className="text-[13px] font-bold text-accent">反映後の方針</dt>
+                <dd className="whitespace-pre-wrap text-[15px] font-bold leading-6">{lesson.statement}</dd>
+                <dt className="text-[13px] font-medium text-ink">当てはまる場面</dt>
+                <dd className="whitespace-pre-wrap">{lesson.appliesWhen}</dd>
+              </dl>
+              {lesson.evidence.length > 0 && <ImpEvidence lesson={lesson} title={x.title} proposalNumber={proposalNumber} lessonNumber={index + 1} phone={phone} initiallyOpen={expandedLesson === lesson.id} />}
+            </div>
+          ))}
+          {reasons.length > 0 && (
+            <div className="py-3">
+              <p className="text-[13px] font-bold">直した理由</p>
+              {reasons.map((reason) => <p className="mt-1 whitespace-pre-wrap" key={reason}>{reason}</p>)}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
+
 function ImpCaution({ x, className = "" }) {
   if (!x.loosens) return null;
   return (
@@ -1951,7 +1983,7 @@ function ImpConvPage({ open, states = {}, none = false, round = null, demo = {},
           </div>
         ) : null}
 
-        {proposals.map((x) => {
+        {proposals.map((x, index) => {
           const anyReplying = x.files.some((f) => !!replying[f.key]);
           const operable = (x.state === "open" || x.state === "adopted") && !anyReplying;
           const stateWord = impStateWord(x.state);
@@ -1988,7 +2020,7 @@ function ImpConvPage({ open, states = {}, none = false, round = null, demo = {},
                   </div>
                 </div>
               ) : null}
-              <ImpBackground x={x} />
+              <ImpBackground x={x} proposalNumber={index + 1} />
               {x.files.map((f) => {
                 const key = f.key;
                 const isOpen = openUnits.has(key);
@@ -7587,18 +7619,6 @@ function Phone() {
         const adoptedCount = IMPROVEMENTS.filter((x) => impStateOf(x, impStates) === "adopted").length;
         const impUnconsumed = load("phone.impUnconsumed", 4);
         const focusId = s.focus || null;
-        const whyText = (x) => {
-          const parts = [];
-          (x.lessons || []).forEach((l) => {
-            parts.push(`- **${l.statement}**`);
-            parts.push(`  当てはまる場面: ${l.appliesWhen}`);
-            const ev = (x.evidence || [])[0];
-            if (ev) parts.push(`  根拠: ${ev.note}`);
-          });
-          (x.judgments || []).forEach((j) => parts.push(`- 却下の理由 (${j.title}): ${j.reason}`));
-          if (x.loosens) parts.push(`検証を緩める変更を含む。AI が示した根拠: ${x.loosens}`);
-          return parts.join("\n");
-        };
         const PhoneDiffRows = ({ f }) => {
           const rows = (f.rows || []).map(([k, t]) => {
             const m = /^\s*(\d+) (.*)$/.exec(t);
@@ -7660,7 +7680,7 @@ function Phone() {
             </div>
           ) : null}
           {visible.length === 0 ? <div data-sketch-change="improvements:0 件" className="px-4 py-6 text-center"><p className="text-[15px] font-bold">反映していない改善案はありません</p><p className="mt-2 text-[13px] text-muted leading-5">完了した会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。</p></div> : null}
-          {visible.map((x) => {
+          {visible.map((x, index) => {
             const st = impStateOf(x, impStates);
             const stateWord = st === "adopted" ? "採用済み" : st === "applying" ? "反映しています" : "レビュー待ち";
             const stateTone = st === "adopted" ? "text-done" : st === "applying" ? "text-doing font-bold" : "text-muted";
@@ -7682,7 +7702,7 @@ function Phone() {
                     <button type="button" className={`h-11 rounded px-3 text-[15px] ${st === "adopted" ? "border border-done text-done" : "bg-accent text-white"}`} onClick={() => setImpStates((m) => ({ ...m, [x.id]: st === "adopted" ? "open" : "adopted" }))}>{st === "adopted" ? "採用を取り消す" : "採用する"}</button>
                   </div>
                 ) : null}
-                <ImpBackground x={x} />
+                <ImpBackground x={x} proposalNumber={index + 1} phone />
                 {x.files.map((f, n) => {
                   const fileKey = `${x.id}:${n}`;
                   const comments = impComments[fileKey] ?? (n === 0 ? (x.comments || []) : []);
@@ -8047,7 +8067,7 @@ const SCREENS = [
   ["PC", "タイムライン", "先頭の概要、タスクの木、詳細、履歴、報告 (右のウィンドウ)", "US-069〜072, 093"],
   ["PC", "ファイル / 検索結果 / ターミナル", "ファイルツリー、rg の結果、コマンドの実行", "US-066〜068"],
   ["PC", "検索 / ヘルプ / 設定", "会話の検索 (検索欄の日本語入力は pc-search--ime)、:h、プロジェクトの設定", "US-026, 027"],
-  ["PC", "改善案", "スマホと同じカードの並びの通常の部品のページ。改善案ごとに見出し・操作 (却下する / 採用する)・変更の背景・ファイルごとに開閉する変更の単位を並べ、変更の単位は差分・ファイル全体の表示・コメントと AI の返信・コメントするの入力欄を出す。コメントはその場の入力欄に書き、AI が返信し、差分を直す指示を書くと差分を直す。反映は操作の欄の確認 (はい (y) / いいえ (n)) で行い、失敗したら前回の反映から AI と直す。改善を止めているときは件数を入れてまとめられる。左のツリーの「改善案」に件数。PC では Space をプレフィックスとして続けて押せるキーの候補を出し (pc-improvements--prefix。Space を押した状態を静的に描いた見本)、ボタンは Enter で押す", "US-089, UC-017"],
+  ["PC", "改善案", "スマホと同じカードの並びの通常の部品のページ。改善案ごとに見出し・操作 (却下する / 採用する)・変更の背景・ファイルごとに開閉する変更の単位を並べる。変更の背景で方針と場面を見て教訓ごとに根拠を開ける。変更の単位は差分・ファイル全体の表示・コメントと AI の返信・コメントするの入力欄を出す。コメントはその場の入力欄に書き、AI が返信し、差分を直す指示を書くと差分を直す。反映は操作の欄の確認 (はい (y) / いいえ (n)) で行い、失敗したら前回の反映から AI と直す。改善を止めているときは件数を入れてまとめられる。左のツリーの「改善案」に件数。PC では Space をプレフィックスとして続けて押せるキーの候補を出し (pc-improvements--prefix。Space を押した状態を静的に描いた見本)、ボタンは Enter で押す", "US-089, UC-017"],
   ["PC", "利用量", "設定の「利用量を見る」か :usage で開く。プロバイダーとモデルの組ごとに、直近 5 時間と 7 日のトークン数を比べる。#screen=pc-usage / pc-usage--empty"],
   ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図とトークンの合計、左の表、選んだ行の内訳・時間の長いタスク・時間の長い呼び出し。題名の行に最終集計の日時と「今すぐ集計」。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error / pc-stats--aggregating / pc-stats--never", "US-092, UC-018"],
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
@@ -8064,7 +8084,7 @@ const SCREENS = [
     "帯の状態は phone-chat--band-unknown / phone-chat--band-typing / " +
     "phone-chat--threads-error / phone-chat--band-empty。" +
     "終了したスレッドだけのときは帯が出ないのは phone-chat--band-all-closed", "US-029, 081"],
-  ["スマホ", "改善案", "下のタブの「改善案」から開く改善案の画面。一覧の上の「改善案 n 件」の帯からも開ける。改善案が 0 件でも開け、改善案ごとに題・状態・直す先・AI の説明を出し、改善案ごとに却下する・採用するを選び、変更の背景を改善案の見出しの下に出す。ファイルごとに開閉する変更の単位の差分とコメントを並べ、コメントはシートで書く。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
+  ["スマホ", "改善案", "下のタブの「改善案」から開く改善案の画面。一覧の上の「改善案 n 件」の帯からも開ける。改善案が 0 件でも開け、改善案ごとに題・状態・直す先・AI の説明を出し、改善案ごとに却下する・採用するを選び、変更の背景で反映後の方針と場面を縦に並べ、根拠をタップで開閉する。ファイルごとに開閉する変更の単位の差分とコメントを並べ、コメントはシートで書く。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
   ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。左のツリー・切り替えの窓・会話を検索の会話の行にも時計の印を示す (pc-home--tree-expanded、pc-conv--switch、pc-search)。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する。PC では Space をプレフィックスとして続けて押せるキーの候補を出す (pc-schedule--prefix、pc-schedule-task--prefix。Space を押した状態を静的に描いた見本)。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は pc-schedule-task--run-waiting、再開できないときの状態は pc-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は pc-schedule-task--no-conversation に示す (pc-schedule-new--explicit、pc-schedule-new--key-missing、pc-schedule-new--codex、pc-schedule-task--new-conversation、pc-schedule-task--new-conversation-explicit、pc-schedule-task--ai-changed)", "US-103, UC-019"],
   ["スマホ", "定期タスク", "下のタブの「定期タスク」から開く一覧と、詳細 (ルールと記録)・新規の画面、会話の上の帯の時計から開くシート。スマホの検索の結果の行にも時計の印を示す (phone-search--schedule)。削除は確認を挟まずにすぐ実行する。一覧の各行は題名と同じ行の右端にプロジェクト名を出す。詳細の操作のボタンは押せないとき灰色の塗りになり、今すぐ実行を押した直後の 60 秒のあいだの状態は phone-schedule-task--run-waiting、再開できないときの状態は phone-schedule-task--resume-disabled に示す。配達先は「最初の実行で会話を作り、使い回す」と「実行のたびに新しい会話を作る」の 2 つで、エージェントと API プロバイダーとモデルをプロジェクトの設定に従わせるか選べる。作った会話を削除したあとの状態は phone-schedule-task--no-conversation に示す (phone-schedule-new--explicit、phone-schedule-new--key-missing、phone-schedule-new--codex、phone-schedule-task--new-conversation、phone-schedule-task--new-conversation-explicit、phone-schedule-task--ai-changed)", "US-103, UC-019"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
@@ -8075,7 +8095,7 @@ const FLOWS = [
   { t: "壁打ちから実装まで", d: "会話で壁打ちし、/dev-spec で設計を固め、/dev-impl で実装して PR を作る。アプリは PR を GitHub で確かめ、すべて merge されても AI が完了を知らせるまでは PR のカラムに merge 済みで残す。", us: "US-018, 008, 010, 063", s: ["会話", "/dev-spec", "設計", "実装", "PR", "会話で確認", "merge", "完了"] },
   { t: "質問と指示", d: "回答や成果物を選び、質問か指示をストックする。見直してから送る。質問はスレッドになり、確定事項は指示としてストックへ戻る。", us: "US-019〜023", s: ["回答を読む", "選択", "質問・指示", "ストック", "送信", "スレッド", "確定事項をストックへ", "指示を送信"] },
   { t: "スマホで返事", d: "通知から一覧を開き、質問に返事をするか、会話の AI を止める。", us: "US-028, 029, 034", s: ["通知", "一覧", "会話", "返事・停止"] },
-  { t: "改善案をレビューして反映する", d: "毎日 04:00 の回で、AI が教訓をまとめて改善案を作る。ツリーの「改善案」から開き、改善案ごとのカードで差分を読み、ファイルの見出しで差分を開閉し、「ファイル全体を見る」で変更後のファイル全体も見られる。変更の背景は改善案の見出しの下で読む。コメントを書くと AI が返信し、差分を直す指示を書くと差分を直す。改善案のカードで採用・却下を選び、反映の確認で「はい (y)」を押すと、最新の既定ブランチに当て直し、差分が変われば見せて確かめてもらい、そのままなら commit・push する。", us: "US-089, UC-017", s: ["ツリーの改善案", "差分を読む", "ファイルの見出しで開閉", "コメントする", "AI が返信", "改善案を採用する", "反映する", "はい (y)", "既定ブランチへ commit・push"] },
+  { t: "改善案をレビューして反映する", d: "毎日 04:00 の回で、AI が教訓をまとめて改善案を作る。ツリーの「改善案」から開き、改善案ごとのカードで差分を読み、ファイルの見出しで差分を開閉し、「ファイル全体を見る」で変更後のファイル全体も見られる。変更の背景は反映後の方針から読み、必要な教訓の根拠を開く。コメントを書くと AI が返信し、差分を直す指示を書くと差分を直す。改善案のカードで採用・却下を選び、反映の確認で「はい (y)」を押すと、最新の既定ブランチに当て直し、差分が変われば見せて確かめてもらい、そのままなら commit・push する。", us: "US-089, UC-017", s: ["ツリーの改善案", "差分を読む", "ファイルの見出しで開閉", "コメントする", "AI が返信", "改善案を採用する", "反映する", "はい (y)", "既定ブランチへ commit・push"] },
   { t: "調べる", d: "ファイルの中身を検索して開き、必要ならターミナルでコマンドを実行する。開いたファイルにも質問と指示ができる。", us: "US-066〜068, 023", s: ["Space /", "検索結果", "ファイル", "選択", "質問・指示"] },
 ];
 const SHELL = [
@@ -8406,6 +8426,36 @@ function SchedulePage({ v, open }) {
     </div>
   );
 }
+/* 「変更の背景」だけを取り出した見本。根拠を開くと、その教訓に結びついた会話の要点を読める。 */
+function ImpBackgroundSample({ phone, expanded, criteria }) {
+  const proposal = {
+    id: "proceed", title: "承認済みの作業を最後まで進める", source: "lessons", files: [{ path: "harness/guidelines/core/collaboration.md" }],
+    lessons: [
+      { id: "confirm", statement: "決まったことは聞き直さず、途中で失敗しても状況を伝えながら進める。",
+        appliesWhen: "同じ会話で、すでに回答・承認・指示を受けたとき",
+        evidence: [
+          { id: "test", conversationTitle: "テストの修正", note: "「マージしない」と指示したのに、PR 作成後にマージしてよいか聞かれた。" },
+          { id: "phone", conversationTitle: "スマホの選択肢の修正", note: "CI が失敗した後、指示済みの進め方を再び選ばせた。" },
+          { id: "move", conversationTitle: "テストの移行と速度計測", note: "課題に記録して終えると決めた後も、移行方針を尋ねた。" },
+          { id: "demo", conversationTitle: "デモ用コミットの準備", note: "push の承認が実装担当に伝わらず、開発者が手動で push した。" },
+          { id: "diagram", conversationTitle: "設計図の確認", note: "変更しないと決めた図を作り直すか、もう一度尋ねた。" },
+        ] },
+      { id: "push", statement: "マージしたら、そのまま origin に push する。",
+        appliesWhen: "手元の main と origin/main のずれを直すとき",
+        evidence: [
+          { id: "merge", conversationTitle: "main の競合解消", note: "マージ後に作業が止まり、開発者が改めて push を頼んだ。" },
+          { id: "report", conversationTitle: null, note: "マージ後の報告に push の結果がなかった。" },
+        ] },
+    ],
+  };
+  const x = criteria ? IMPROVEMENTS.find((item) => item.source === "criteria") : proposal;
+  return (
+    <main data-sketch-screen={shownId} className="mx-auto max-w-[848px] bg-surface">
+      <ImpBackground x={x} proposalNumber={1} phone={phone} expandedLesson={expanded ? "confirm" : undefined} />
+    </main>
+  );
+}
+
 const SKETCH_VIEWS = {
   "pc-home": pc({ s: "home" }),
   "pc-home--column-drag": pc({ s: "home" }, null, { once: { "pc.columnDrag": { from: "設計", to: "実装", side: "before" } } }),
@@ -8689,6 +8739,9 @@ const SKETCH_VIEWS = {
   "pc-settings--remove-finder-query": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.removeFinder": { query: "notes", picked: 0, marks: ["notes-cli"] } } }),
   "pc-settings--remove-finder-empty": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.removeFinder": { query: "", picked: 0, marks: [], empty: true } } }),
   "pc-settings--remove-finder-confirm": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.confirm": { a: "unregisterMany", t: "選んだ 2 件のプロジェクトの登録を解除しますか? AI を止める会話 9 件があります。リポジトリのファイルは消しません。" } } }),
+  "pc-improvements--background": { width: 848, impBackground: { phone: false } },
+  "pc-improvements--evidence": { width: 848, impBackground: { phone: false, expanded: true } },
+  "pc-improvements--judgments": { width: 848, impBackground: { phone: false, criteria: true } },
   "pc-improvements": pc({ s: "improvements" }),
   "pc-improvements--prefix": pc({ s: "improvements" }, null, { once: { "pc.leader": " " } }),
   "pc-improvements--file": pc({ s: "improvements" }, null, { once: { "pc.impConv": { fileView: "i1:0" } } }),
@@ -8834,6 +8887,9 @@ const SKETCH_VIEWS = {
   "phone-chat-working--status": phone([{ p: "chat", x: LIST[6] }], { once: { "phone.sheet": "status" } }),
   "phone-chat-working--more": phone([{ p: "chat", x: LIST[6] }], { once: { "phone.sheet": "more" } }),
   "phone-unavailable": phone([{ p: "unavailable" }]),
+  "phone-improvements--background": { width: 390, impBackground: { phone: true } },
+  "phone-improvements--evidence": { width: 390, impBackground: { phone: true, expanded: true } },
+  "phone-improvements--judgments": { width: 390, impBackground: { phone: true, criteria: true } },
   "phone-improvements": phone([{ p: "improvements" }]),
   "phone-improvements--round": phone([{ p: "improvements" }], { keep: { "phone.impRound": "running" } }),
   "phone-improvements--stopped": phone([{ p: "improvements" }], { keep: { "phone.impStopped": true } }),
@@ -8881,7 +8937,7 @@ const V_KEYS = { project: ["project"], conv: ["project", "conv"], issue: ["proje
 const sigOf = (page, v, right, top) => (page === "PC" ? ["PC", v.s, ...(V_KEYS[v.s] || []).map((k) => v[k] ?? 0), right || ""].join("|") : page === "スマホ" ? ["SP", top.p, top.id || "", top.kind || "", top.x?.title || ""].join("|") : page);
 const defSig = (d) => sigOf(d.page, d.hist?.[d.hist.length - 1], d.right, d.stack?.[d.stack.length - 1]);
 const curSig = () => sigOf(load("page", "PC"), load("pc.hist", [{ s: "home" }]).slice(-1)[0], load("pc.right", null), load("phone.stack", [{ p: "inbox" }]).slice(-1)[0]);
-const idOf = (sig) => Object.keys(SKETCH_VIEWS).find((id) => !SKETCH_VIEWS[id].fold && !SKETCH_VIEWS[id].link && !SKETCH_VIEWS[id].threadUi && !SKETCH_VIEWS[id].once && defSig(SKETCH_VIEWS[id]) === sig) || "custom";
+const idOf = (sig) => Object.keys(SKETCH_VIEWS).find((id) => !SKETCH_VIEWS[id].impBackground && !SKETCH_VIEWS[id].fold && !SKETCH_VIEWS[id].link && !SKETCH_VIEWS[id].threadUi && !SKETCH_VIEWS[id].once && defSig(SKETCH_VIEWS[id]) === sig) || "custom";
 function applyScreen(id) {
   const d = SKETCH_VIEWS[id];
   try { Object.keys(sessionStorage).filter((k) => k.startsWith("sketch:")).forEach((k) => sessionStorage.removeItem(k)); } catch { /* 保存できない環境では何もしない */ }
@@ -8894,13 +8950,14 @@ function applyScreen(id) {
 }
 /* 同じ画面 ID のまま再読み込みしたときは、覚えている状態 (カーソルやストック) をそのまま使う */
 const wanted = new URLSearchParams(location.hash.slice(1)).get("screen");
+const impBackgroundSample = SKETCH_VIEWS[wanted]?.impBackground;
 const foldSample = SKETCH_VIEWS[wanted]?.fold;
 const linkSample = SKETCH_VIEWS[wanted]?.link || SKETCH_VIEWS[wanted]?.threadUi;
 const threadSample = SKETCH_VIEWS[wanted]?.threadUi;
 const statsSample = SKETCH_VIEWS[wanted]?.stats;
-if (wanted && SKETCH_VIEWS[wanted] && !foldSample && !linkSample && !statsSample && load("screen", null) !== wanted) applyScreen(wanted);
+if (wanted && SKETCH_VIEWS[wanted] && !impBackgroundSample && !foldSample && !linkSample && !statsSample && load("screen", null) !== wanted) applyScreen(wanted);
 let lastSig = curSig();
-let shownId = foldSample || linkSample || statsSample ? wanted : wanted && SKETCH_VIEWS[wanted] && load("screen", null) === wanted ? wanted : idOf(lastSig);
+let shownId = impBackgroundSample || foldSample || linkSample || statsSample ? wanted : wanted && SKETCH_VIEWS[wanted] && load("screen", null) === wanted ? wanted : idOf(lastSig);
 window.SKETCH_SCREENS = Object.keys(SKETCH_VIEWS).map((id) => (SKETCH_VIEWS[id].width ? { id, width: SKETCH_VIEWS[id].width } : id));
 function syncScreen() {
   const sig = curSig();
@@ -9357,7 +9414,7 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById("root")).render(statsSample ? <StatsSample {...statsSample} /> : threadSample ? <ThreadUiSample {...threadSample} /> : linkSample ? <LinkSample {...linkSample} /> : foldSample ? <MarkdownFoldSample {...foldSample} /> : <App />);
+createRoot(document.getElementById("root")).render(impBackgroundSample ? <ImpBackgroundSample {...impBackgroundSample} /> : statsSample ? <StatsSample {...statsSample} /> : threadSample ? <ThreadUiSample {...threadSample} /> : linkSample ? <LinkSample {...linkSample} /> : foldSample ? <MarkdownFoldSample {...foldSample} /> : <App />);
 </script>
 
 </body>

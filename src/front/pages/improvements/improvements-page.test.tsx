@@ -21,6 +21,7 @@ import {
   ImprovementApiError,
   type ImprovementsApi,
 } from "../../lib/improvements-api";
+import { Background, evidenceKey } from "./improvement-parts";
 import { ImprovementsPage } from "./improvements-page";
 
 const item = (extra: Partial<ImprovementItemView> = {}): ImprovementItemView => ({
@@ -53,12 +54,43 @@ const item = (extra: Partial<ImprovementItemView> = {}): ImprovementItemView => 
   ...extra,
 });
 
-const whyText = [
-  "- **索引を確かめる**",
-  "  当てはまる場面: 検索を足すとき",
-  "  根拠 (在庫の会話): 索引が無かった",
-  "- 却下の理由 (別の案): 規則が重なる",
-].join("\n");
+const evidence = (
+  id: string,
+  title: string | null,
+  note: string,
+): Improvement["lessons"][number]["evidence"][number] => ({
+  id,
+  conversationId: `conv-${id}`,
+  conversationTitle: title,
+  seqFrom: 1,
+  seqTo: 2,
+  occurredAt: 1,
+  flagged: false,
+  note,
+  agent: null,
+});
+
+const lesson = (
+  id: string,
+  extra: Partial<Improvement["lessons"][number]> = {},
+): Improvement["lessons"][number] => ({
+  id,
+  statement: `方針 ${id}`,
+  appliesWhen: `場面 ${id}`,
+  kind: "scope",
+  ruleStatus: "absent",
+  direction: "short",
+  firstFailedStage: "implementation",
+  target: "harness",
+  project: null,
+  status: "ready",
+  strength: "none",
+  appliedAt: null,
+  dismissedAt: null,
+  evidence: [],
+  improvementKind: "add",
+  ...extra,
+});
 
 const improvement = (extra: Partial<Improvement> = {}): Improvement => ({
   id: "imp1",
@@ -78,7 +110,7 @@ const improvement = (extra: Partial<Improvement> = {}): Improvement => ({
   state: "open",
   rejectReason: null,
   loosensVerification: false,
-  why: whyText,
+  why: "",
   cautions: [],
   createdAt: 1000,
   appliedCommit: null,
@@ -401,21 +433,267 @@ it("改善案の操作は open か adopted で返信中でないときだけ出�
   expect(within(applyingCard).queryByRole("button", { name: "採用する" })).toBeNull();
 });
 
-it("変更の背景は 14px で項目の下の行を本文の字下げに揃え、ラベルを muted で出す", async () => {
-  await mount();
-  const heading = screen.getByText("変更の背景");
-  expect(heading.className).toContain("text-[13px]");
-  expect(heading.className).toContain("font-bold");
-  const statement = within(heading.parentElement!).getByText("索引を確かめる");
-  expect(statement.className).toContain("text-[14px]");
-  expect(statement.className).toContain("font-bold");
-  const group = statement.parentElement!;
-  const lines = group.lastElementChild as HTMLElement;
-  const applies = within(lines).getByText("当てはまる場面:");
-  expect(applies.className).toContain("text-muted");
-  expect(within(lines).getByText("検索を足すとき").className).toContain("text-ink");
-  expect(within(lines).getByText("根拠 (在庫の会話):").className).toContain("text-muted");
-  expect(screen.getByText("却下の理由 (別の案)")).toBeTruthy();
+it("変更の背景は根拠を開かずにすべての方針と場面を出し、教訓ごとに根拠を開閉でき、ほかの開閉と採用の状態を変えない", async () => {
+  const user = userEvent.setup();
+  await mount({
+    data: {
+      improvements: [
+        improvement({
+          state: "adopted",
+          lessons: [
+            lesson("l1", {
+              statement: "方針 1",
+              appliesWhen: "場面 1",
+              evidence: Array.from({ length: 5 }, (_, index) =>
+                evidence(`l1-e${index}`, `会話 A${index}`, `要点 1-${index}`),
+              ),
+            }),
+            lesson("l2", {
+              statement: "方針 2",
+              appliesWhen: "場面 2",
+              evidence: Array.from({ length: 2 }, (_, index) =>
+                evidence(`l2-e${index}`, `会話 B${index}`, `要点 2-${index}`),
+              ),
+            }),
+          ],
+          items: [item({ id: "i1" }), item({ id: "i2", path: "docs/b.md" })],
+        }),
+      ],
+      lastApply: null,
+    },
+  });
+  expect(screen.getByText("方針 1")).toBeTruthy();
+  expect(screen.getByText("場面 1")).toBeTruthy();
+  expect(screen.getByText("方針 2")).toBeTruthy();
+  expect(screen.getByText("場面 2")).toBeTruthy();
+  expect(screen.queryAllByText(/^要点 /)).toHaveLength(0);
+  const first = screen.getByRole("button", {
+    name: "根拠 5 件を見る、改善案 1 件目、索引の確認を足す、教訓 1 件目",
+  });
+  const second = screen.getByRole("button", {
+    name: "根拠 2 件を見る、改善案 1 件目、索引の確認を足す、教訓 2 件目",
+  });
+  expect(first.getAttribute("aria-expanded")).toBe("false");
+  expect(second.getAttribute("aria-expanded")).toBe("false");
+  const itemButton = screen.getByRole("button", { name: /docs\/rule\.md/ });
+  expect(itemButton.getAttribute("aria-expanded")).toBe("true");
+
+  await user.click(first);
+  expect(document.activeElement).toBe(first);
+  expect(first.getAttribute("aria-expanded")).toBe("true");
+  expect(second.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.getAllByText(/^要点 /).map((node) => node.textContent)).toEqual([
+    "要点 1-0",
+    "要点 1-1",
+    "要点 1-2",
+    "要点 1-3",
+    "要点 1-4",
+  ]);
+  expect(
+    screen.getByRole("button", {
+      name: "根拠 5 件を閉じる、改善案 1 件目、索引の確認を足す、教訓 1 件目",
+    }),
+  ).toBe(first);
+
+  await user.click(second);
+  expect(screen.getAllByText(/^要点 /)).toHaveLength(7);
+  expect(first.getAttribute("aria-expanded")).toBe("true");
+  expect(second.getAttribute("aria-expanded")).toBe("true");
+
+  await user.click(first);
+  expect(screen.getAllByText(/^要点 /).map((node) => node.textContent)).toEqual([
+    "要点 2-0",
+    "要点 2-1",
+  ]);
+  expect(first.getAttribute("aria-expanded")).toBe("false");
+  expect(second.getAttribute("aria-expanded")).toBe("true");
+  await user.click(second);
+  expect(screen.queryAllByText(/^要点 /)).toHaveLength(0);
+  expect(itemButton.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("button", { name: "採用を取り消す" })).toBeTruthy();
+});
+
+it("一覧を読み直しても同じ改善案の同じ教訓は根拠の開閉を保ち、別の改善案と新しい教訓は閉じており、画面を開き直すとすべて閉じている", async () => {
+  const state = (extra: { l4Evidence?: number } = {}): ImprovementsResponse => ({
+    improvements: [
+      improvement({
+        id: "imp1",
+        createdAt: 2000,
+        lessons: [
+          lesson("l1", { evidence: [evidence("e1", "会話 1", "要点 1")] }),
+          lesson("l2", { evidence: [evidence("e2", "会話 2", "要点 2")] }),
+          ...(extra.l4Evidence === undefined
+            ? []
+            : [
+                lesson("l4", {
+                  evidence: Array.from({ length: extra.l4Evidence }, (_, index) =>
+                    evidence(`e4-${index}`, "会話 4", `要点 4-${index}`),
+                  ),
+                }),
+              ]),
+        ],
+      }),
+      improvement({
+        id: "imp2",
+        title: "別の案",
+        createdAt: 1000,
+        lessons: [lesson("l3", { evidence: [evidence("e3", "会話 3", "要点 3")] })],
+      }),
+    ],
+    lastApply: null,
+  });
+  const view = await mount({ data: state() });
+  const first = screen.getByRole("button", {
+    name: "根拠 1 件を見る、改善案 1 件目、索引の確認を足す、教訓 1 件目",
+  });
+  fireEvent.click(first);
+  expect(first.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("要点 1")).toBeTruthy();
+
+  view.setState(state({ l4Evidence: 1 }));
+  await act(async () => {
+    await view.store.reloadList();
+  });
+  const stillFirst = screen.getByRole("button", {
+    name: "根拠 1 件を閉じる、改善案 1 件目、索引の確認を足す、教訓 1 件目",
+  });
+  expect(stillFirst.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("要点 1")).toBeTruthy();
+  const newLesson = screen.getByRole("button", {
+    name: "根拠 1 件を見る、改善案 1 件目、索引の確認を足す、教訓 3 件目",
+  });
+  expect(newLesson.getAttribute("aria-expanded")).toBe("false");
+  expect(
+    screen
+      .getByRole("button", {
+        name: "根拠 1 件を見る、改善案 2 件目、別の案、教訓 1 件目",
+      })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
+
+  fireEvent.click(newLesson);
+  expect(newLesson.getAttribute("aria-expanded")).toBe("true");
+  view.setState(state({ l4Evidence: 0 }));
+  await act(async () => {
+    await view.store.reloadList();
+  });
+  expect(screen.queryByRole("button", { name: /教訓 3 件目/ })).toBeNull();
+  view.setState(state({ l4Evidence: 1 }));
+  await act(async () => {
+    await view.store.reloadList();
+  });
+  expect(
+    screen
+      .getByRole("button", {
+        name: "根拠 1 件を見る、改善案 1 件目、索引の確認を足す、教訓 3 件目",
+      })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
+
+  cleanup();
+  await mount({ data: state({ l4Evidence: 1 }) });
+  expect(screen.queryByText(/^要点 /)).toBeNull();
+  expect(
+    screen
+      .getByRole("button", {
+        name: "根拠 1 件を見る、改善案 1 件目、索引の確認を足す、教訓 1 件目",
+      })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
+});
+
+it("改善案の題、場面、根拠の件数が同じでも、ボタンの読み上げ名で改善案と教訓を区別でき、開閉状態も分かる", async () => {
+  const make = (id: string, createdAt: number) =>
+    improvement({
+      id,
+      title: "同じ題",
+      createdAt,
+      lessons: [
+        lesson(`${id}-l1`, {
+          statement: "同じ方針",
+          appliesWhen: "同じ場面",
+          evidence: [evidence(`${id}-e1`, "会話", "要点 A")],
+        }),
+        lesson(`${id}-l2`, {
+          statement: "同じ方針",
+          appliesWhen: "同じ場面",
+          evidence: [evidence(`${id}-e2`, "会話", "要点 B")],
+        }),
+      ],
+      items: [item({ id: `${id}-i1` })],
+    });
+  await mount({
+    data: {
+      improvements: [make("imp1", 2000), make("imp2", 1000)],
+      lastApply: null,
+    },
+  });
+  const names = [
+    "根拠 1 件を見る、改善案 1 件目、同じ題、教訓 1 件目",
+    "根拠 1 件を見る、改善案 1 件目、同じ題、教訓 2 件目",
+    "根拠 1 件を見る、改善案 2 件目、同じ題、教訓 1 件目",
+    "根拠 1 件を見る、改善案 2 件目、同じ題、教訓 2 件目",
+  ];
+  for (const name of names) expect(screen.getByRole("button", { name })).toBeTruthy();
+  const target = screen.getByRole("button", { name: names[3]! });
+  fireEvent.click(target);
+  expect(target.getAttribute("aria-expanded")).toBe("true");
+  expect(
+    screen
+      .getByRole("button", {
+        name: "根拠 1 件を閉じる、改善案 2 件目、同じ題、教訓 2 件目",
+      })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
+  for (const name of names.slice(0, 3))
+    expect(screen.getByRole("button", { name }).getAttribute("aria-expanded")).toBe("false");
+  expect(screen.getByText("要点 B")).toBeTruthy();
+  expect(screen.queryByText("要点 A")).toBeNull();
+});
+
+it("改善案を作る基準の案では却下した案の題と理由を読み、直した理由を背景の末尾に出し、検証を緩める変更の説明は操作の前の注意にだけ出す", async () => {
+  await mount({
+    data: {
+      improvements: [
+        improvement({
+          source: "criteria",
+          target: "app",
+          title: "基準を直す",
+          loosensVerification: true,
+          cautions: [
+            [
+              "検証を緩める変更を含む",
+              "レビューの観点か機械の検査を、消すか弱める変更です。差分で消える行を確かめてください。AI が示した根拠: 根拠",
+            ],
+          ],
+          judgments: [
+            { improvementId: "j1", title: "却下した案 1", reason: "理由 1", rejectedAt: 2 },
+            { improvementId: "j2", title: "却下した案 2", reason: "理由 2", rejectedAt: 1 },
+          ],
+          items: [item({ id: "i1", error: "衝突を直した" })],
+        }),
+      ],
+      lastApply: null,
+    },
+  });
+  expect(screen.getByText("却下の理由 2 件")).toBeTruthy();
+  expect(screen.getByText("却下した案 1")).toBeTruthy();
+  expect(screen.getByText("理由 1")).toBeTruthy();
+  expect(screen.getByText("却下した案 2")).toBeTruthy();
+  expect(screen.getByText("理由 2")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /根拠/ })).toBeNull();
+  expect(screen.getByText("直した理由")).toBeTruthy();
+  expect(screen.getAllByText("衝突を直した")).toHaveLength(2);
+  expect(
+    screen.getByText("理由 2").compareDocumentPosition(screen.getByText("直した理由")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).not.toBe(0);
+  const cautions = screen.getAllByText("検証を緩める変更を含む");
+  expect(cautions).toHaveLength(1);
+  expect(
+    cautions[0]!.compareDocumentPosition(screen.getByRole("button", { name: "却下する" })) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).not.toBe(0);
 });
 
 it("変更の単位の見出しのボタンで差分とコメントを開閉し、初めは先頭の改善案の先頭の変更の単位だけを開く", async () => {
@@ -1579,4 +1857,221 @@ it("ファイル全体の表示中に配信の更新を受けると、読み込�
   });
   await waitFor(() => expect(fileApi).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.getByText(/更新後の行/)).toBeTruthy());
+});
+
+const renderBackground = (
+  data: Improvement,
+  options: { phone?: boolean; open?: ReadonlySet<string>; proposalNumber?: number } = {},
+) =>
+  render(
+    <Background
+      improvement={data}
+      proposalNumber={options.proposalNumber ?? 1}
+      phone={options.phone ?? false}
+      openEvidence={options.open ?? new Set()}
+      onToggleEvidence={() => {}}
+    />,
+  );
+
+it("変更の背景は見出しと教訓の件数を出し、記録も直した理由も無ければ何も出さない", () => {
+  const { container, rerender } = renderBackground(
+    improvement({
+      lessons: [lesson("l1"), lesson("l2")],
+      items: [item()],
+    }),
+  );
+  const heading = screen.getByText("変更の背景");
+  expect(heading.className).toContain("text-[14px]");
+  expect(heading.className).toContain("font-bold");
+  const count = screen.getByText("会話から得た教訓 2 件");
+  expect(count.className).toContain("text-[13px]");
+  expect(count.className).toContain("text-muted");
+  const note = screen.getByText("実際の変更は差分で確認できます。");
+  expect(note.className).toContain("text-[13px]");
+  expect(note.className).toContain("text-muted");
+  expect(note.className).toContain("imp-diff-note");
+
+  rerender(
+    <Background
+      improvement={improvement({ lessons: [lesson("l1")], items: [] })}
+      proposalNumber={1}
+      phone={false}
+      openEvidence={new Set()}
+      onToggleEvidence={() => {}}
+    />,
+  );
+  expect(screen.getByText("会話から得た教訓 1 件")).toBeTruthy();
+  expect(screen.queryByText("実際の変更は差分で確認できます。")).toBeNull();
+
+  rerender(
+    <Background
+      improvement={improvement({
+        why: "- **why の文**",
+        lessons: [],
+        judgments: [],
+        items: [item()],
+      })}
+      proposalNumber={1}
+      phone={false}
+      openEvidence={new Set()}
+      onToggleEvidence={() => {}}
+    />,
+  );
+  expect(container.innerHTML).toBe("");
+
+  rerender(
+    <Background
+      improvement={improvement({
+        lessons: [],
+        judgments: [],
+        items: [item({ error: "衝突を直した" })],
+      })}
+      proposalNumber={1}
+      phone={false}
+      openEvidence={new Set()}
+      onToggleEvidence={() => {}}
+    />,
+  );
+  expect(screen.getByText("変更の背景")).toBeTruthy();
+  expect(screen.queryByText(/会話から得た教訓/)).toBeNull();
+  expect(screen.getByText("直した理由")).toBeTruthy();
+  expect(screen.getByText("衝突を直した")).toBeTruthy();
+});
+
+it("変更の背景は教訓ごとに反映後の方針と当てはまる場面をこの順で全文で出し、PC とスマホで項目名の並べ方を変える", () => {
+  renderBackground(
+    improvement({
+      lessons: [
+        lesson("l1", { statement: "方針1\n続き", appliesWhen: "場面1\n続き" }),
+        lesson("l2"),
+      ],
+      items: [item()],
+    }),
+  );
+  const labels = screen.getAllByText("反映後の方針");
+  expect(labels).toHaveLength(2);
+  const firstDl = labels[0]!.parentElement!;
+  expect(firstDl.className).toBe("imp-lesson imp-lesson-pc");
+  expect(Array.from(firstDl.children).map((child) => child.textContent)).toEqual([
+    "反映後の方針",
+    "方針1\n続き",
+    "当てはまる場面",
+    "場面1\n続き",
+  ]);
+  expect(labels[0]!.className).toContain("text-[13px]");
+  expect(labels[0]!.className).toContain("font-bold");
+  expect(labels[0]!.className).toContain("text-accent");
+  const statement = within(firstDl).getByText(/^方針1/);
+  expect(statement.textContent).toBe("方針1\n続き");
+  expect(statement.className).toContain("text-[15px]");
+  expect(statement.className).toContain("font-bold");
+  expect(statement.className).toContain("leading-6");
+  expect(statement.className).toContain("whitespace-pre-wrap");
+  const appliesLabel = within(firstDl).getByText("当てはまる場面");
+  expect(appliesLabel.className).toContain("text-[13px]");
+  expect(appliesLabel.className).toContain("font-medium");
+  expect(appliesLabel.className).toContain("text-ink");
+  const applies = within(firstDl).getByText(/^場面1/);
+  expect(applies.textContent).toBe("場面1\n続き");
+  expect(applies.className).toContain("whitespace-pre-wrap");
+  const container = labels[0]!.closest(".imp-background")!;
+  expect(container.className).toContain("text-[14px]");
+  expect(container.className).toContain("leading-[23px]");
+  expect(container.className).toContain("[overflow-wrap:anywhere]");
+  expect(screen.getAllByText(/^方針/).map((node) => node.textContent)).toEqual([
+    "方針1\n続き",
+    "方針 l2",
+  ]);
+
+  cleanup();
+  renderBackground(improvement({ lessons: [lesson("l1")], items: [item()] }), { phone: true });
+  expect(screen.getByText("反映後の方針").parentElement!.className).toBe("imp-lesson");
+});
+
+it("根拠は教訓ごとに 1 件ずつ数え、題名が無ければ題名なしと出し、根拠が 0 件の教訓には開閉ボタンを出さない", () => {
+  const data = improvement({
+    lessons: [
+      lesson("l1", {
+        evidence: [
+          evidence("e1", "在庫の会話", "要点1"),
+          { ...evidence("e2", null, "要点2"), conversationId: "conv-e1" },
+        ],
+      }),
+      lesson("l2", { evidence: [] }),
+    ],
+    items: [item()],
+  });
+  const { rerender } = renderBackground(data);
+  const button = screen.getByRole("button", {
+    name: "根拠 2 件を見る、改善案 1 件目、索引の確認を足す、教訓 1 件目",
+  });
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  expect(button.className).toContain("w-full");
+  expect(button.className).toContain("min-h-8");
+  expect(button.textContent).toContain("根拠 2 件を見る");
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(screen.queryByText("要点1")).toBeNull();
+  expect(screen.queryByText("要点2")).toBeNull();
+
+  rerender(
+    <Background
+      improvement={data}
+      proposalNumber={1}
+      phone={false}
+      openEvidence={new Set([evidenceKey("imp1", "l1")])}
+      onToggleEvidence={() => {}}
+    />,
+  );
+  const closeButton = screen.getByRole("button", {
+    name: "根拠 2 件を閉じる、改善案 1 件目、索引の確認を足す、教訓 1 件目",
+  });
+  expect(closeButton.getAttribute("aria-expanded")).toBe("true");
+  const notes = screen.getAllByText(/^要点/).map((node) => node.textContent);
+  expect(notes).toEqual(["要点1", "要点2"]);
+  expect(screen.getByText("会話「在庫の会話」")).toBeTruthy();
+  expect(screen.getByText("会話「題名なし」")).toBeTruthy();
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+
+  cleanup();
+  renderBackground(data, {
+    phone: true,
+    open: new Set([evidenceKey("imp1", "l1")]),
+  });
+  expect(
+    screen.getByRole("button", {
+      name: "根拠 2 件を閉じる、改善案 1 件目、索引の確認を足す、教訓 1 件目",
+    }).className,
+  ).toContain("min-h-11");
+});
+
+it("改善案を作る基準の案では却下した案の題と理由を新しい順に読み、直した理由を同じ文 1 回だけ末尾に出す", () => {
+  renderBackground(
+    improvement({
+      source: "criteria",
+      lessons: [lesson("l1", { evidence: [evidence("e1", "会話", "要点")] })],
+      judgments: [
+        { improvementId: "j1", title: "却下した案 1", reason: "理由 1", rejectedAt: 2 },
+        { improvementId: "j2", title: "却下した案 2", reason: "理由 2", rejectedAt: 1 },
+      ],
+      items: [
+        item({ id: "i1", path: "docs/a.md", error: "直した理由 A" }),
+        item({ id: "i2", path: "docs/b.md", error: null }),
+        item({ id: "i3", path: "docs/c.md", error: "  " }),
+        item({ id: "i4", path: "docs/d.md", error: "直した理由 B" }),
+        item({ id: "i5", path: "docs/e.md", error: "直した理由 A" }),
+      ],
+    }),
+  );
+  expect(screen.getByText("却下の理由 2 件")).toBeTruthy();
+  expect(screen.queryByText("実際の変更は差分で確認できます。")).toBeNull();
+  expect(screen.queryByRole("button", { name: /根拠/ })).toBeNull();
+  const titles = screen.getAllByText(/^却下した案/).map((node) => node.textContent);
+  expect(titles).toEqual(["却下した案 1", "却下した案 2"]);
+  expect(screen.getByText("却下した案 1").className).toContain("font-bold");
+  const reasons = screen.getAllByText(/^直した理由 [AB]$/).map((node) => node.textContent);
+  expect(reasons).toEqual(["直した理由 A", "直した理由 B"]);
+  expect(
+    screen.getByText("理由 2").compareDocumentPosition(screen.getByText("直した理由")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).not.toBe(0);
 });

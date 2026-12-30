@@ -67,6 +67,7 @@ import {
   ImprovementHeading,
   ImprovementOperations,
   RejectForm,
+  evidenceKey,
   type ConflictEntry,
 } from "./improvement-parts";
 
@@ -106,6 +107,26 @@ export function ImprovementsPage({ controller, store, unconsumed, api, formatTim
     [data],
   );
   const lastApply = data?.lastApply ?? null;
+
+  const evidenceKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const improvement of improvements)
+      if (improvement.source !== "criteria")
+        for (const lesson of improvement.lessons)
+          if (lesson.evidence.length > 0) keys.add(evidenceKey(improvement.id, lesson.id));
+    return keys;
+  }, [improvements]);
+  const [openEvidence, setOpenEvidence] = useState<Set<string>>(() => new Set());
+  const keptEvidence = [...openEvidence].filter((key) => evidenceKeys.has(key));
+  if (keptEvidence.length !== openEvidence.size) setOpenEvidence(new Set(keptEvidence));
+  const toggleEvidence = (key: string) => {
+    setOpenEvidence((previous) => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -976,7 +997,7 @@ export function ImprovementsPage({ controller, store, unconsumed, api, formatTim
           </div>
         ) : null}
 
-        {improvements.map((improvement) => {
+        {improvements.map((improvement, index) => {
           const isRejectOpen =
             rejectTarget !== null &&
             rejectTarget.kind === "reject" &&
@@ -1024,7 +1045,12 @@ export function ImprovementsPage({ controller, store, unconsumed, api, formatTim
                   onCancel={() => dispatchInput("reject", { type: "close" })}
                 />
               ) : null}
-              <Background why={improvement.why} />
+              <Background
+                improvement={improvement}
+                proposalNumber={index + 1}
+                openEvidence={openEvidence}
+                onToggleEvidence={toggleEvidence}
+              />
               {improvement.items.map((item) => {
                 const open = effectiveOpen.has(item.id);
                 const fileView = fileViewsRef.current[item.id] ?? {

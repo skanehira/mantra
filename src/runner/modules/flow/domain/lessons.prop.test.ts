@@ -7,6 +7,7 @@ import {
   extractionRepairPrompt,
   consolidationPrompt,
   consolidationTooLarge,
+  lessonSystem,
   parseExtraction,
 } from "./lessons";
 
@@ -309,18 +310,18 @@ it.each([
 it("（US-089）教訓を拾う AI の呼び出しのプロンプトには、候補の項目名を例のとおりにした出力の形の JSON の例を渡す", () => {
   const example = `[
   {
-    "kind": "missing_viewpoint",
-    "statement": "DB のクエリを足す設計とレビューでは、支える索引を実行計画で確かめる",
-    "appliesWhen": "新しい検索・並び替え・絞り込みを入れる機能追加",
-    "ruleStatus": "absent",
+    "kind": "stop_position",
+    "statement": "決まったことは聞き直さず、途中で失敗しても状況を伝えながら進める。",
+    "appliesWhen": "同じ会話で、すでに回答・承認・指示を受けたとき",
+    "ruleStatus": "not_followed",
     "direction": "short",
-    "firstFailedStage": "design",
+    "firstFailedStage": "question",
     "target": "harness",
     "seqFrom": 1,
     "seqTo": 283,
     "flagged": false,
     "urgency": "normal",
-    "note": "開発の流れの外で、索引の不足と画面の遅さを直した"
+    "note": "「マージしない」と指示したのに、PR 作成後にマージしてよいか聞かれた。"
   }
 ]`;
   const prompt = extractionPrompt({ projectName: "在庫", kind: "chat" }, null, []);
@@ -354,4 +355,28 @@ it("（US-089）拾う AI の問いに review_finding を足し、直す先の�
       "app: AI を動かすアプリ自身 (mantra) のコードや、そのコードに含まれて会話に足される指示を直せば防げる。",
     );
   }
+});
+
+it("（US-089）教訓を拾うときと形式を直すときの指示は、行動と条件と出来事を書き分け、禁止事項と例外と数値条件を省かないよう伝える", () => {
+  const prompt = extractionPrompt({ projectName: "在庫", kind: "chat" }, null, []);
+  const repair = extractionRepairPrompt("[]", "0.kind invalid_value");
+  for (const text of [prompt, repair]) {
+    expect(text).toContain(
+      "行動、条件、出来事は短い 1 文ずつに書き分け、禁止事項、例外、数値条件は省かない",
+    );
+    expect(text).toContain(
+      "note は会話で実際に起きた出来事を 300 文字以内で 1 文に書き、推測や今後の方針は入れない",
+    );
+  }
+  expect(lessonSystem).toContain(
+    "statement は次に AI がする行動、appliesWhen はその行動を取る条件、note は会話で実際に起きた出来事を短い 1 文ずつに書き分ける",
+  );
+  expect(lessonSystem).toContain("禁止事項、例外、数値条件は省かない");
+});
+
+it("（US-089）まとめるときの指示は、行動と条件を書き分け、禁止事項と例外と数値条件を省かないよう伝える", () => {
+  const prompt = consolidationPrompt([], []);
+  expect(prompt).toContain(
+    "作成も修正も、教訓の文は次に取る行動、当てはまる場面はその行動を取る条件を短い 1 文ずつに書き分け、禁止事項、例外、数値条件は省かない",
+  );
 });

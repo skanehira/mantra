@@ -15,7 +15,6 @@ import {
   inputLabels,
   inputPlaceholders,
   kindWords,
-  parseBackground,
   proposalEventWords,
   quoteHeading,
   rangeText,
@@ -475,29 +474,6 @@ describe("引用とファイル全体とコメントの言葉", () => {
     expect(conflictResolvedDescription).toBe(
       "最新の内容に合わせて差分を直しました。ぶつかった箇所を含めた差分と、直した理由を変更背景に書いています。読んでから改善案を採用するか却下するかを選んでください",
     );
-  });
-
-  it("変更の背景は箇条書きの項目と下の行に分けて読む", () => {
-    expect(
-      parseBackground(
-        [
-          "- **索引を確かめる**",
-          "  当てはまる場面: 検索を足すとき",
-          "  根拠 (在庫の会話): 索引が無かった",
-          "",
-          "直した理由: 衝突を直した",
-        ].join("\n"),
-      ),
-    ).toEqual([
-      {
-        statement: "索引を確かめる",
-        lines: [
-          { label: "当てはまる場面", value: "検索を足すとき" },
-          { label: "根拠 (在庫の会話)", value: "索引が無かった" },
-        ],
-      },
-      { statement: "直した理由", lines: [{ label: null, value: "衝突を直した" }] },
-    ]);
   });
 
   it("ファイル全体の注記は変更後のファイルと削除したファイルで書き分ける", () => {

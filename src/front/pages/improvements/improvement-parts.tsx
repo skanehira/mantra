@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode, type Ref } from "react";
+import "./improvement-parts.css";
 import type {
   Improvement,
   ImprovementComment,
@@ -20,7 +21,6 @@ import {
   improvementStateWords,
   inputLabels,
   inputPlaceholders,
-  parseBackground,
   quoteHeading,
   rangeText,
   rejectEmptyHint,
@@ -76,36 +76,144 @@ export function ConflictBlock({
   );
 }
 
-export function Background({ why }: { why: string }) {
-  const groups = parseBackground(why);
+export function evidenceKey(improvementId: string, lessonId: string) {
+  return `${improvementId}:${lessonId}`;
+}
+
+function EvidenceToggle({
+  lesson,
+  title,
+  proposalNumber,
+  lessonNumber,
+  phone,
+  open,
+  onToggle,
+}: {
+  lesson: Improvement["lessons"][number];
+  title: string;
+  proposalNumber: number;
+  lessonNumber: number;
+  phone: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const action = `根拠 ${lesson.evidence.length} 件を${open ? "閉じる" : "見る"}`;
   return (
-    <div className="border-t border-line px-4 py-3">
-      <p className="text-[13px] font-bold text-ink">変更の背景</p>
-      <ul className="mt-2 flex flex-col gap-3">
-        {groups.map((group, index) => (
-          <li key={index} className="flex gap-2">
-            <span
-              aria-hidden="true"
-              className="shrink-0 select-none text-[14px] leading-[23px] text-muted"
-            >
-              •
+    <>
+      <button
+        type="button"
+        aria-label={`${action}、改善案 ${proposalNumber} 件目、${title}、教訓 ${lessonNumber} 件目`}
+        aria-expanded={open}
+        onClick={onToggle}
+        className={`flex w-full items-center gap-2 rounded text-left text-[13px] text-accent hover:underline focus-visible:outline-accent ${phone ? "min-h-11" : "min-h-8"}`}
+      >
+        <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+        {action}
+      </button>
+      {open ? (
+        <ul className="mb-1 divide-y divide-line rounded bg-ground px-3">
+          {lesson.evidence.map((item) => (
+            <li key={item.id} className="py-2">
+              <p className="whitespace-pre-wrap leading-[22px]">{item.note}</p>
+              <p className="whitespace-pre-wrap text-[13px] leading-5 text-muted">
+                会話「{item.conversationTitle || "題名なし"}」
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  );
+}
+
+export function Background({
+  improvement,
+  proposalNumber,
+  phone = false,
+  openEvidence,
+  onToggleEvidence,
+}: {
+  improvement: Pick<Improvement, "id" | "source" | "title" | "lessons" | "judgments" | "items">;
+  proposalNumber: number;
+  phone?: boolean;
+  openEvidence: ReadonlySet<string>;
+  onToggleEvidence: (key: string) => void;
+}) {
+  const criteria = improvement.source === "criteria";
+  const lessons = criteria ? [] : improvement.lessons;
+  const judgments = criteria ? improvement.judgments : [];
+  const records = criteria ? judgments.length : lessons.length;
+  const reasons = [
+    ...new Set(
+      improvement.items
+        .map((item) => item.error)
+        .filter((reason): reason is string => reason !== null && reason.trim() !== ""),
+    ),
+  ];
+  if (records === 0 && reasons.length === 0) return null;
+  return (
+    <div className="imp-background border-t border-line text-[14px] leading-[23px] text-ink [overflow-wrap:anywhere]">
+      <div className="px-4 pt-3">
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h3 className="text-[14px] font-bold">変更の背景</h3>
+          {records > 0 ? (
+            <span className="text-[13px] text-muted">
+              {criteria ? "却下の理由" : "会話から得た教訓"} {records} 件
             </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[14px] font-bold leading-[23px] text-ink">{group.statement}</p>
-              {group.lines.length > 0 ? (
-                <div className="mt-0.5 flex flex-col gap-0.5 text-[13px] leading-5">
-                  {group.lines.map((line, lineIndex) => (
-                    <p key={lineIndex} className="[overflow-wrap:anywhere]">
-                      {line.label ? <span className="text-muted">{line.label}: </span> : null}
-                      <span className="whitespace-pre-wrap text-ink">{line.value}</span>
-                    </p>
-                  ))}
+          ) : null}
+          {!criteria && lessons.length > 0 && improvement.items.length > 0 ? (
+            <span className="imp-diff-note text-[13px] text-muted">
+              実際の変更は差分で確認できます。
+            </span>
+          ) : null}
+        </div>
+        <div className="divide-y divide-line">
+          {criteria
+            ? judgments.map((judgment) => (
+                <div key={judgment.improvementId} className="whitespace-pre-wrap py-3">
+                  <p className="font-bold">{judgment.title}</p>
+                  <p className="mt-1">{judgment.reason}</p>
                 </div>
-              ) : null}
+              ))
+            : lessons.map((lesson, index) => {
+                const key = evidenceKey(improvement.id, lesson.id);
+                const open = lesson.evidence.length > 0 && openEvidence.has(key);
+                return (
+                  <div key={lesson.id} className="pb-2 pt-3">
+                    <dl className={phone ? "imp-lesson" : "imp-lesson imp-lesson-pc"}>
+                      <dt className="text-[13px] font-bold text-accent">反映後の方針</dt>
+                      <dd className="whitespace-pre-wrap text-[15px] font-bold leading-6">
+                        {lesson.statement}
+                      </dd>
+                      <dt className="text-[13px] font-medium text-ink">当てはまる場面</dt>
+                      <dd className="whitespace-pre-wrap">{lesson.appliesWhen}</dd>
+                    </dl>
+                    {lesson.evidence.length > 0 ? (
+                      <EvidenceToggle
+                        lesson={lesson}
+                        title={improvement.title}
+                        proposalNumber={proposalNumber}
+                        lessonNumber={index + 1}
+                        phone={phone}
+                        open={open}
+                        onToggle={() => onToggleEvidence(key)}
+                      />
+                    ) : null}
+                  </div>
+                );
+              })}
+          {reasons.length > 0 ? (
+            <div className="py-3">
+              <p className="text-[13px] font-bold">直した理由</p>
+              {reasons.map((reason) => (
+                <p key={reason} className="mt-1 whitespace-pre-wrap">
+                  {reason}
+                </p>
+              ))}
             </div>
-          </li>
-        ))}
-      </ul>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }
