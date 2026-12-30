@@ -13,7 +13,10 @@ import {
   timelineSummaries,
 } from "../../../../shared/db/schema";
 import { ulid } from "ulid";
-import { eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/better-sqlite3";
+import * as schema from "../../../../shared/db/schema";
+import type { ProgressEvent } from "../../../../shared/progress/events";
 import { ManualClock } from "../../../../test/manual-clock";
 import { readRecordedTimelinePlans } from "../../../../shared/progress/sqlite-timeline";
 import { replayTimeline } from "../../../../shared/progress/timeline-replay";
@@ -743,4 +746,111 @@ it("同じ一覧を続けて取得したときは完了のカードの会話の�
       ({ id, workDurationMs }) => [id, workDurationMs],
     ),
   }).toEqual({ reads: [[shown], [shown]], third: [[shown, 2000]] });
+});
+
+it("完了のカードの作業にかかった時間の記録の読み込みが、全件を読んだときと同じ結果になる", () => {
+  const base = 1_700_000_000_000;
+  const first = ulid(base);
+  const second = ulid(base + 1_000);
+  database.db
+    .insert(conversations)
+    .values([
+      {
+        id: first,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "idle",
+        stage: "done",
+        stageChangedAt: base + 10_000,
+        stageManual: true,
+      },
+      {
+        id: second,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "idle",
+        stage: "done",
+        stageChangedAt: base + 20_000,
+        stageManual: true,
+      },
+    ])
+    .run();
+  const event = (conversationId: string, seq: number, type: string, payload: unknown) => ({
+    conversationId,
+    seq,
+    type,
+    payload,
+    createdAt: base + seq * 100,
+    ...(seq === 2 ? { sdkUuid: `sdk-${conversationId}-${seq}` } : {}),
+  });
+  database.db
+    .insert(conversationEvents)
+    .values([
+      event(second, 3, "turn_end", { subtype: "success" }),
+      event(first, 2, "assistant_text", { text: "応答", parent_tool_use_id: null }),
+      event(second, 1, "user_message", { origin: "developer", text: "依頼" }),
+      event(first, 1, "user_message", { origin: "developer", text: "最初" }),
+      event(first, 3, "stopped", { reason: "user" }),
+    ])
+    .run();
+  database.db
+    .insert(timelineEntries)
+    .values([
+      {
+        conversationId: first,
+        phase: 1,
+        seq: 1,
+        at: base,
+        toolUseId: "call-1",
+        ops: [{ op: "add", id: "a", title: "調べる", status: "in_progress" }],
+      },
+      {
+        conversationId: second,
+        phase: 1,
+        seq: 1,
+        at: base + 1_000,
+        toolUseId: "call-2",
+        ops: [{ op: "add", id: "b", title: "実装", status: "in_progress" }],
+      },
+    ])
+    .run();
+
+  const prepared: string[] = [];
+  const counting = new Proxy(database.sqlite, {
+    get(target, property) {
+      if (property === "prepare") {
+        return (sqlText: string) => {
+          prepared.push(sqlText);
+          return target.prepare(sqlText);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const repository = createProgressRepository(drizzle(counting, { schema }), counting);
+  const expected = new Map<string, ProgressEvent[]>();
+  for (const row of database.db
+    .select()
+    .from(conversationEvents)
+    .where(inArray(conversationEvents.conversationId, [first, second]))
+    .orderBy(asc(conversationEvents.conversationId), asc(conversationEvents.seq))
+    .all()) {
+    const list = expected.get(row.conversationId) ?? [];
+    list.push({ seq: row.seq, type: row.type, payload: row.payload, createdAt: row.createdAt });
+    expected.set(row.conversationId, list);
+  }
+
+  const read = repository.readTimelineSnapshot((reader) =>
+    reader.events([second, first, "missing"]),
+  );
+  expect(read._unsafeUnwrap()).toEqual(expected);
+  expect(prepared.filter((sql) => /conversation_events/i.test(sql))).toHaveLength(1);
+
+  prepared.length = 0;
+  const empty = repository.readTimelineSnapshot((reader) => reader.events([]));
+  expect(empty._unsafeUnwrap()).toEqual(new Map());
+  expect(prepared).toEqual([]);
 });

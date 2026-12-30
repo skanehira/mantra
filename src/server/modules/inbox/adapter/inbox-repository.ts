@@ -373,7 +373,29 @@ type InboxQueries = Pick<OpenedDatabase["db"], "select">;
 function conversationEventsForInbox(db: InboxQueries, conversationFilter: SQL) {
   const picked = sql`
     WITH RECURSIVE
-      c AS (SELECT id FROM conversations WHERE ${conversationFilter}),
+      c AS MATERIALIZED (
+        SELECT id FROM conversations
+        WHERE ${conversationFilter}
+          AND (
+            ${conversations.kind} = 'thread'
+            OR NOT (${sql.raw(conversationEndedSql("conversations"))})
+            OR (
+              ${conversations.stageManual} = 0
+              AND (
+                EXISTS (
+                  SELECT 1 FROM conversation_merge_approvals approval
+                  WHERE approval.conversation_id = ${conversations.id}
+                    AND approval.merging_started_at IS NOT NULL
+                )
+                OR EXISTS (
+                  SELECT 1 FROM conversation_pr_merges pr_merge
+                  WHERE pr_merge.conversation_id = ${conversations.id}
+                    AND pr_merge.state = 'merging'
+                )
+              )
+            )
+          )
+      ),
       stored_types(conversation_id, type) AS (
         SELECT c.id, (SELECT min(e.type) FROM conversation_events e WHERE e.conversation_id = c.id)
         FROM c

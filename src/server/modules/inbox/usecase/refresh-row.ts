@@ -16,6 +16,7 @@ import type { InboxConversation, InboxDependencies } from "../domain/ports";
 import type { ProjectRelations } from "../domain/project-relations";
 import {
   childThreads,
+  closedConversation,
   conversationFacts,
   lastActivity,
   threadAnswerCount,
@@ -59,12 +60,7 @@ export function evaluateConversation(
     pullRequests: conversation.pullRequests,
   });
   const prMerge = conversation.prMerge ?? null;
-  const closed =
-    conversation.ended === true &&
-    !(
-      (conversation.merge?.state === "merging" || prMerge?.state === "merging") &&
-      !conversation.stageManual
-    );
+  const closed = closedConversation(conversation);
   const basePlacement = closed
     ? null
     : conversationSection(

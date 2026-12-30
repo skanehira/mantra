@@ -1305,3 +1305,128 @@ describe("マージ承認待ちの通知", () => {
     ]);
   });
 });
+
+describe("parts ごとの通知の再計算", () => {
+  const f = inboxFixture();
+  function fixture() {
+    const hub = new WsHub(f.sqlite, {
+      inbox: { repository: createInboxRepository(() => f.db), resetTime: () => "12:34" },
+      now: () => 1000,
+      id: (() => {
+        let n = 0;
+        return () => String(++n);
+      })(),
+    });
+    const client = { bufferedAmount: 0, send: () => {}, close: () => {} };
+    hub.add(client);
+    hub.receive(client, { op: "shown", topics: [] });
+    return { hub, stored: () => f.db.select().from(notifications).all() };
+  }
+  const changed = (hub: WsHub, id: string, runState: "working" | "idle") =>
+    hub.notice({
+      kind: "conversation",
+      conversation_id: id,
+      project_id: "p",
+      seq: 1,
+      run_state: runState,
+    });
+
+  it.each(["queue", "stock", "draft", "status_line", "title", "workspace"] as const)(
+    "通知に関係しない %s の parts の知らせでは通知を記録も取り下げもせず、inbox の changed では記録して取り下げる",
+    (part) => {
+      const x = fixture();
+      f.conversation("c", { runState: "working", lastSeq: 2, lastReadSeq: 0 });
+      f.event("c", 1, "assistant_text", { text: "応答" });
+      f.event("c", 2, "turn_end");
+      changed(x.hub, "c", "working");
+      f.db.update(conversations).set({ runState: "idle" }).where(eq(conversations.id, "c")).run();
+      x.hub.notice({ kind: "conversation_parts", conversation_id: "c", parts: [part] });
+      expect(x.stored()).toEqual([]);
+      x.hub.inbox([], ["p"]);
+      const notification = {
+        id: "1",
+        targetKind: "conversation",
+        targetId: "c",
+        reason: "turn_ended",
+        title: "c (project-p)",
+        body: "応答",
+        createdAt: 1000,
+        dismissedAt: null,
+      };
+      expect(x.stored()).toEqual([notification]);
+      f.db
+        .update(conversations)
+        .set({ runState: "working" })
+        .where(eq(conversations.id, "c"))
+        .run();
+      x.hub.notice({ kind: "conversation_parts", conversation_id: "c", parts: [part] });
+      expect(x.stored()).toEqual([notification]);
+      x.hub.inbox([], ["p"]);
+      expect(x.stored()).toEqual([{ ...notification, dismissedAt: 1000 }]);
+    },
+  );
+
+  it("スレッドを閉じて threads の parts の知らせを受けると、そのスレッドの通知を取り下げる", () => {
+    const x = fixture();
+    f.conversation("parent", { runState: "working" });
+    f.conversation("thread", {
+      kind: "thread",
+      parentConversationId: "parent",
+      runState: "working",
+      lastSeq: 2,
+      lastReadSeq: 0,
+    });
+    f.event("thread", 1, "assistant_text", { text: "スレッドの応答" });
+    f.event("thread", 2, "turn_end");
+    changed(x.hub, "thread", "working");
+    f.db
+      .update(conversations)
+      .set({ runState: "idle" })
+      .where(eq(conversations.id, "thread"))
+      .run();
+    changed(x.hub, "thread", "idle");
+    expect(
+      x
+        .stored()
+        .map(({ id, targetId, reason, dismissedAt }) => ({ id, targetId, reason, dismissedAt })),
+    ).toEqual([{ id: "1", targetId: "thread", reason: "turn_ended", dismissedAt: null }]);
+    f.db.update(conversations).set({ closedAt: 2000 }).where(eq(conversations.id, "thread")).run();
+    x.hub.notice({
+      kind: "conversation_parts",
+      conversation_id: "parent",
+      parts: ["stock", "threads"],
+    });
+    expect(
+      x
+        .stored()
+        .map(({ id, targetId, reason, dismissedAt }) => ({ id, targetId, reason, dismissedAt })),
+    ).toEqual([{ id: "1", targetId: "thread", reason: "turn_ended", dismissedAt: 1000 }]);
+  });
+
+  it("バックグラウンドのタスクが数から外れて作業中から指示待ちに変わるとき、background_tasks の parts の知らせで通知を出す", () => {
+    const x = fixture();
+    f.conversation("c", { runState: "idle", backgroundTasks: 1, lastSeq: 2, lastReadSeq: 0 });
+    f.event("c", 1, "assistant_text", { text: "応答" });
+    f.event("c", 2, "turn_end");
+    changed(x.hub, "c", "idle");
+    expect(x.stored()).toEqual([]);
+    f.db.update(conversations).set({ backgroundTasks: 0 }).where(eq(conversations.id, "c")).run();
+    x.hub.notice({
+      kind: "conversation_parts",
+      conversation_id: "c",
+      parts: ["background_tasks"],
+    });
+    expect(x.stored()).toEqual([
+      {
+        id: "1",
+        targetKind: "conversation",
+        targetId: "c",
+        reason: "turn_ended",
+        title: "c (project-p)",
+        body: "応答",
+        createdAt: 1000,
+        dismissedAt: null,
+      },
+    ]);
+  });
+});

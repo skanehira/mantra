@@ -3,6 +3,13 @@ import { decodeTime, type ULID } from "ulid";
 import type { InboxConversation } from "./ports";
 import type { ProjectRelations } from "./project-relations";
 import type { ConversationFacts } from "./section";
+export function closedConversation(
+  conversation: Pick<InboxConversation, "ended" | "stageManual" | "merge" | "prMerge">,
+): boolean {
+  const merging =
+    conversation.merge?.state === "merging" || conversation.prMerge?.state === "merging";
+  return conversation.ended === true && !(merging && !conversation.stageManual);
+}
 export function conversationCreatedAt(id: string): number | null {
   try {
     return decodeTime(id as ULID);

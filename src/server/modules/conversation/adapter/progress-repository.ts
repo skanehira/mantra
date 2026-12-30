@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { Result } from "neverthrow";
 import { withReadSnapshot, type OpenedDatabase } from "../../../../shared/db/open";
 import {
@@ -65,21 +65,23 @@ export function createProgressRepository(
               events: (ids) => {
                 const events = new Map<string, ProgressEvent[]>();
                 if (!ids.length) return events;
-                const rows = db
-                  .select({
-                    conversationId: conversationEvents.conversationId,
-                    seq: conversationEvents.seq,
-                    type: conversationEvents.type,
-                    payload: conversationEvents.payload,
-                    createdAt: conversationEvents.createdAt,
-                  })
-                  .from(conversationEvents)
-                  .where(inArray(conversationEvents.conversationId, [...ids]))
-                  .orderBy(asc(conversationEvents.conversationId), asc(conversationEvents.seq))
-                  .all();
+                const rows = connection
+                  .prepare(
+                    `SELECT conversation_id AS conversationId, seq, type, payload, created_at AS createdAt
+                     FROM conversation_events
+                     WHERE conversation_id IN (${ids.map(() => "?").join(", ")})
+                     ORDER BY conversation_id, seq`,
+                  )
+                  .all(...ids) as {
+                  conversationId: string;
+                  seq: number;
+                  type: string;
+                  payload: string;
+                  createdAt: number;
+                }[];
                 for (const { conversationId, ...event } of rows) {
                   const list = events.get(conversationId) ?? [];
-                  list.push(event);
+                  list.push({ ...event, payload: JSON.parse(event.payload) });
                   events.set(conversationId, list);
                 }
                 return events;

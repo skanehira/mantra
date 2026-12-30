@@ -38,7 +38,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | 設計の完了と実装用の会話の初回指示、予約 | 契約 | 状態機械: 初回の配達も会話の実行状態に従う。作成の順と失敗は `features/design-implementation.md` が持つ |
 | 新しい会話の作成の依頼と最初の指示、予約 | 契約 | 状態機械: 初回の配達も会話の実行状態に従う。作成の順と失敗は `features/conversation-creation.md` が持つ |
 | 知らせ `conversation_parts` の `stage`・`pull_requests` と配信の `stage` | 契約 | シーケンス: 送る順は既存の `conversation_parts` と同じで、足すのは `parts` の値だけである |
-| 知らせから `inbox` の `changed` を出すかの判定 | デシジョンテーブル | 状態機械: 出すかは、知らせの種類・記録の種類・`parts`・前に受けた `run_state` で決まる。覚えるのは会話ごとの最後の `run_state` だけである |
+| 知らせから `inbox` の `changed` と通知の再計算をするかの判定 | デシジョンテーブル | 状態機械: 出すかと再計算するかは、知らせの種類・記録の種類・`parts`・前に受けた `run_state` で決まる。覚えるのは会話ごとの最後の `run_state` だけである |
 | 計画ツールを渡す実行と、催促・タイムラインの知らせ | 契約, シーケンス | 状態機械: 番の状態は実行が持ち、タイムラインの更新は保存を起点に知らせる |
 | Claude Code のサブエージェントの利用量 | シーケンス, 不変条件 | 状態機械: 画面の状況は終了の記録から決まる。利用量については、SDK の記録を読む順と、各発言を 1 回だけ数える条件を決める |
 | アプリの AI 呼び出しの利用量の記録 | 契約 | シーケンス: 呼び出しが返ってから 1 行を書くだけで、送り合う順が無い |
@@ -51,10 +51,10 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 
 | 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
 | --- | --- | --- | --- | --- | --- |
+| 性能 | ハーネス `performance.md`「よくある手段と考慮すべきこと」「検証の手順」 | 一覧の通知の判定を、通知に関係しない知らせのたびに行わない | 通知の再計算を、通知に関係する `parts` の知らせのときだけ行う, 通知に関係しない `parts` でも `inbox` の `changed` は配る | 通知の記録と取り下げの結果を変えない。通知の判定を遅らせる合流をしない。`inbox` の `changed` の条件を変えない。回数を主の合格の基準にする (1 回の再計算の時間は `features/inbox.md`「特性と検証」の一覧の読み直しの検証で測る) | 条件: 本番のデータベース (678 会話・約 74 万イベント・1.5GB) の `sqlite3 ~/.local/share/mantra/mantra.db ".backup <複製のパス>"` で作った複製と、変更前のコミットの worktree。本番のデータとサーバーには書かない。本番と同じ Node.js で、リポジトリの実コードを Vite の変換で実行する (`CI=1 vp test --run`)。合格の基準は、この実行方式で測った値で判定する。手順: 変更前のコミットを `git worktree add --detach <一時パス> <変更前のコミット>` で取り出して `vp install` を流し、計測のテスト (`src/server/modules/inbox/adapter/notifications-performance.integration.test.ts`) を変更前の worktree の同じパスに写す。環境変数 `MANTRA_STORAGE_COPY` に複製のパスを渡し、変更前と変更後の worktree で交互に 5 回ずつ `CI=1 vp test --run src/server/modules/inbox/adapter/notifications-performance.integration.test.ts` を流す。テストは複製を実行ごとに一時ファイルへ写して使い、元の複製には書かない。写した複製にある終了していないチャット 1 件について、`conversation` の `user_message`、`conversation` の `turn_end`、`conversation_parts` の `status_line` の 3 つの知らせを `WsHub` に流す。前提として、その会話の `last_read_seq` を 0 にして未読の記録がある状態にし、会話の `run_state` は `working` から `idle` に変える。通知の再計算の回数は、一覧の読み込みの口の呼び出し回数で数える。合格: 変更後は 2 回 (変更前は 3 回)。写した複製で、通知の記録 (`notifications`) と照合用の記録 (`settings` の `inbox_notification_markers:*`) が、時計と ID を固定して変更前と一致する |
 | 外部依存・障害 | 未整備 (一般の手順で書く) | 外部の SDK が `stopTask` を断っても、AI を止める操作は成功する | `stopTask` の対象を最後に受けた `background_tasks_changed` の集合のタスクに限り、`stopTask` の失敗をログに残して止める操作は成功にする | `Query.interrupt()` の失敗は止める操作の失敗にする。`stopTask` の失敗と分ける | 条件: 偽の SDK の `query` が `task_started` と、`ambient` が偽のタスクを含む `background_tasks_changed` を流し、`interrupt` が成功して `stopTask` が失敗する。もう 1 つは `interrupt` が失敗する。手順: `CI=1 vp test --run src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts`。合格の基準: `interrupt()` が成功し、失敗がログに残る。`interrupt` が失敗するときは `interrupt()` が失敗する |
 
 当てはまらないと確認した特性:
-- 性能 (停止の操作は動いているタスクの数だけ `stopTask` を呼ぶだけで、件数の多いデータを扱わない)
 - セキュリティ (外部からの入力や認証・権限を扱わない)
 - アクセシビリティ (画面とキーの割り当てを変えない)
 - データ量・境界 (保存するデータを変えない)
@@ -1034,16 +1034,26 @@ type ClientMessage =
 - 改善案の進捗の画面は `improvements` と `app` を購読し、`changed` か `settings_changed` を受けたら、`GET /api/improvements/progress` で読み直す (`features/improvements.md`「改善案の進捗の画面 (PC)」)
 - 定期タスクの一覧と詳細の画面、会話の画面、一覧のボードは `app` を購読し、`schedule_changed` を受けたら、それぞれの API (`GET /api/schedule/tasks`、`GET /api/conversations/:id`、`GET /api/inbox` など) で読み直す (`features/scheduled-tasks.md`「配信と更新」))
 - `inbox` の購読要求に `ack: true` があれば、サーバーは購読を登録してから、要求した接続だけに `subscribed` を返す。`payload` は `{}` とする。受付の確認と所属変更の扱いは `features/workspaces.md`「読み込みと配信の順」に従う
-- 画面のサーバーは、ランナーの `project` の知らせを受けるたびに、`inbox` へ `changed` を出す。`conversation` と `conversation_parts` の知らせでは、次の表で出すかを決める。`conversations_deleted` では、常に消した会話の ID とプロジェクトの ID を付けて出す
+- 画面のサーバーは、ランナーの `project` の知らせを受けるたびに、`inbox` へ `changed` を出す。`conversation` と `conversation_parts` の知らせでは、次の表で `inbox` の `changed` を出すかと、通知の再計算をするかを決める。`conversations_deleted` では、常に消した会話の ID とプロジェクトの ID を付けて出す
 
-  | 知らせ | `inbox` の `changed` |
-  | --- | --- |
-  | `conversation` で、`run_state` がその会話の前の `conversation` の知らせと違う | 出す |
-  | `conversation` で、`type` が作業の記録 (`assistant_text`・`tool_use`・`tool_result`・`diff`・`subagent_started`・`subagent_ended`・`background_command_ended`) | 出さない |
-  | `conversation` で、上のどれにも当たらない | 出す |
-  | `conversation_parts` で、`parts` が `timeline` だけ | 出さない |
-  | `conversation_parts` で、上に当たらない | 出す |
-  | `conversations_deleted` | 出す (`conversation_ids` と `project_ids` を付ける) |
+  | 知らせ | `inbox` の `changed` | 通知の再計算 |
+  | --- | --- | --- |
+  | `conversation` で、`run_state` がその会話の前の `conversation` の知らせと違う | 出す | する |
+  | `conversation` で、`type` が作業の記録 (`assistant_text`・`tool_use`・`tool_result`・`diff`・`subagent_started`・`subagent_ended`・`background_command_ended`) | 出さない | しない |
+  | `conversation` で、上のどれにも当たらない | 出す | する |
+  | `conversation_parts` で、`parts` が `timeline` だけ、または `parts` が空 | 出さない | しない |
+  | `conversation_parts` で、通知に関係する `parts` (`answers`・`threads`・`background_tasks`・`background_wait`・`stage`・`pull_requests`・`merge`) を含む | 出す | する |
+  | `conversation_parts` で、上に当たらない (`timeline` と通知に関係しない `parts` (`queue`・`stock`・`draft`・`status_line`・`title`・`workspace`) だけ) | 出す | しない |
+  | `conversations_deleted` | 出す (`conversation_ids` と `project_ids` を付ける) | する |
+
+- 表は、ランナーの知らせと、画面のサーバーが `conversation_parts` の知らせとして出すもの (下書きの保存、届く前の指示の編集と取り消し、ストックの変更、空の `parts` の知らせ) の両方に当てはまる。画面のサーバーが自分で `inbox` の `changed` を出す書き込み (既読の位置、完了・取り下げ・削除、プロジェクトの設定、worktree の削除、worktree の準備の状態の変化) では、今までどおり通知を再計算する
+- 通知に関係する `parts` を残すのは、次の理由による。`background_tasks` は、終わったタスクが 60 秒で数から外れる経路では記録の知らせが出ず、`conversation_parts` (`background_tasks`) だけが届く。その知らせで、作業中から指示待ちに変わった通知を出す。`background_wait` は、待っている内訳の生きているタスクでセクションが変わる。`threads` は、スレッドを閉じるときに `conversation_parts` (`threads`。親には `stock` も並ぶ) を出すので、閉じたスレッドの通知の取り下げが再計算に頼る。`stage`・`merge`・`pull_requests` は、会話の工程・マージの状態・PR の段階でセクションと通知の契機が変わる。`answers` は、質問に答えると判断待ちの質問が減ってセクションが変わる
+- 通知に関係しない `parts` は、一覧の行のセクションと理由を変えない。`title` は通知を作るときにだけ使い、記録した通知の題名は作り直さない。`workspace` は行の状況の文 (通知の本文) を変えうるが、worktree の準備の状態を変えた処理が自分で `inbox` の `changed` を出して通知を再計算するので、`conversation_parts` (`workspace`) だけでは再計算しない
+- `conversation:<id>` の `changed` は、`parts` が何であっても今までどおり出す
+
+決定: 通知の再計算は、通知に関係する `parts` の知らせのときだけ行い、通知に関係しない `parts` の知らせでは行わない。
+理由: 一覧の行のセクションと理由は、通知に関係しない `parts` では変わらない。通知の再計算はプロジェクトの会話をすべて読み直すので、省くと一覧の読み直しのたびのサーバーの処理が減る。
+採らなかった案: 通知の再計算を 100ms のタイマーでまとめる (1 ターンの再計算の回数をさらに減らせる)。ただし、判断待ちや指示待ちに入って 100ms 以内に元に戻る遷移で通知が出なくなり、通知を遅らせない決まり (`features/inbox.md`「一覧のセクション分け」の番の終わりの判定の決定) に反する。`parts` が空の知らせでも `inbox` の `changed` を出す (今まで出しておらず、一覧の読み直しを増やす)。
 
 - 作業の記録が変えるのは、一覧の最後にしたこと・未読の印・実装の進捗だけで、カラムと記号は変えない。これらは画面が 5 秒ごとに読み直して替える (`features/inbox.md`「開いたままの更新とカーソルの追従」)。画面のサーバーは、会話ごとに最後に受けた `run_state` を覚えておく。再起動の後に初めて受けた知らせは、`run_state` が変わったものとして扱う
 - 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、完了・取り下げ・削除、プロジェクトの設定、worktree の削除、worktree の準備の状態の変化) をしたときも、`inbox` へ `changed` を出す
@@ -1853,6 +1863,9 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | 会話の作成で worktree の準備の行を同じ取引で足し、準備中と失敗のあいだは指示を預けて届く前の指示を送る操作を断る → conversations, worktree_preparations, queued_instructions | 共有のスキーマ・ユースケース・インフラ | `src/shared/ipc.ts`、`src/runner/modules/conversation/usecase/start.ts`、`src/runner/modules/conversation/usecase/send.ts`、`src/runner/modules/conversation/usecase/deliver-queue.ts`、`src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | `changed` の `parts` に `workspace` を足し、worktree の準備の状態を配る | 共有のスキーマ・画面のサーバーの組み立て | `src/shared/ipc.ts`、`src/shared/ws.ts`、`src/server/ws-hub.ts` | 足す |
 | 知らせから `inbox` の `changed` を出すかの判定 (「配信」の表) と、会話ごとの最後の `run_state` | 画面のサーバーの組み立て (インフラ) | `src/server/ws-hub.ts` | 足す |
+| 通知の再計算を、通知に関係する `parts` の知らせのときだけ行う (「配信」の表)。通知に関係しない `parts` でも `inbox` の `changed` は出す | 画面のサーバーの組み立て (インフラ) | `src/server/ws-hub.ts` | 足す |
+| `parts` ごとの `inbox` の `changed` と通知の再計算の有無のテスト (通知に関係しない `parts` では通知の記録と取り下げが変わらず、`threads` で閉じたスレッドの通知が取り下げられ、`background_tasks` で指示待ちの通知が出ること) | テスト | `src/server/ws-hub.test.ts`、`src/server/modules/inbox/adapter/notifications.test.ts` | 足す |
+| 本番のデータの複製で、1 ターン分の知らせでの通知の再計算の回数と、通知の記録と照合用の記録の一致を確かめる計測のテスト | テスト | `src/server/modules/inbox/adapter/notifications-performance.integration.test.ts` | 作る |
 | 画面の `/ws` の接続、購読、つなぎ直し | UI | `src/front/lib/realtime.ts` | 足す |
 | 主の発言の ID とモデル、子の発言の ID を受け取り、履歴を読む `SubagentHistory` を実装する | ドメインとインフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/sdk-message-mapping.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | その回の発言だけを ID ごとに照合し、確定した 4 区分をモデル別に足す純粋な関数 | ドメイン | `src/runner/modules/conversation/domain/subagent-tokens.ts`、`src/runner/modules/conversation/domain/subagent-tokens.prop.test.ts` | 足す |
@@ -1883,6 +1896,8 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 11. **並びと数え方**: 記録は SDK から届いた順に保存し、`seq` は会話ごとに 1 から振る。質問と許可の確認は、受け付けた時点で保存するので、同じ番の直前の発言より先に並ぶことがある。`created_at` と `last_activity_at` はランナーの時計で付ける。1 通にまとめる届く前の指示は `position` の順に並べる。バックグラウンドのタスクは、親の無いタスクだけを 1 つずつ数え、サブエージェントの中で起動したタスクは数えない。15 分の待ちは、そのタスクの最後の活動の時刻から数える。30 分の待ちは、タスクごとに、番が動いていない状態になった時刻とそのタスクの最後の活動の時刻の遅いほうから数える。60 秒の待ちは、番が動いていない状態になった時刻から数える。それより後に、生きているタスクが無くなったときと、タスクが集合から外れて終わったタスクに加わったときは、その時刻から数え直す。待っている内訳のタスクは起動の時刻の順に並べる
 12. **既存への波及**: 題名、タスクの分類、定期レポート、教訓、ハーネスの差分の検査に同じ `complete` の契約を使う。改善案の AI のセッションは `open` の契約を使う。偽物の応答は「偽物 (`ScriptedAgent`)」に従う。接続先やモデル、`subagent_ended` の `tokens` が無い保存済みの記録も読み取る。会話の配信、利用量とステータスの応答、ログ、偽物の台本には料金を含めない。Claude Code の実行には、既存の会話を再開するときもサブエージェントの起動を裏で動かすフックを渡す。この決まりを入れる前の会話の記録にある前景の回は、画面がこれまでどおり表示する (`features/subagent.md`「この機能の前提」)。
 - 改善案の AI のセッションの Port の契約を変える。`init` を待ってから発言を送る形から、セッションを開いてすぐに最初の発言を送り、最初の `init` をターンの中で処理する形にする。設計書では本書「Agent SDK を包む Port」の改善案の AI のセッションの節と外部の契約、`docs/design/DESIGN.md`「既知の制約」を変える。`features/improvements.md`「特性と検証」「テスト方針」「実装の配置」と `docs/design/USECASES.md` の UC-017 の受け入れ基準も変える。コードでは `src/runner/modules/flow/usecase/improvement-session.ts` の `openSession`・`sendTurn`・`run` を直し、単体テスト `src/runner/modules/flow/usecase/improvement-session.test.ts` を足す。共有のテストの偽物 (`src/test/session-mock.ts`・`src/runner/modules/conversation/adapter/scripted-agent.ts`) と本書「偽物 (`ScriptedAgent`)」の記述は、実物の CLI と違って開いた直後に `init` を出すままにする (別 issue)。Claude Code のアダプターの停止のテスト (`src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts`) は、`task_started` の ID に `stopTask` を呼ぶことを期待しているので、集合のタスクにだけ呼ぶことに合わせる。
+
+- 通知の再計算を省く `parts` (`queue`・`stock`・`draft`・`status_line`・`title`・`workspace`) でも、`conversation:<id>` の `changed` と `inbox` の `changed` は今までどおり出す。画面のサーバーが `conversation_parts` として出すもの (下書きの保存、届く前の指示の編集と取り消し、ストックの変更、空の `parts` の知らせ) にも表を当てはめる。worktree の準備の状態を変えた処理は `conversation_parts` (`workspace`) に加えて自分で `inbox` の `changed` を出すので、通知の再計算はそちらで行う。題名を変えたときの `inbox` の `changed` を確かめるテスト (`src/server/modules/conversation/adapter/title.test.ts`) と、`draft` の `parts` を 2 回送っても通知が 1 回のままであることを確かめるテスト (`src/server/modules/inbox/adapter/notifications.test.ts`) は、今までの期待のまま通る
 
 ## テスト方針
 
@@ -1978,3 +1993,4 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | 見ているページの接続がいずれかの分割ウィンドウか右のウィンドウに出している会話は「いま見ているもの」になり、ページが隠れると外れる。ファイルの表示のためだけに購読している会話は入らない | 単体 |
 
 - タスクの数え方の行は、`src/runner/modules/conversation/domain/background-tasks.prop.test.ts` の property テストで確かめる。正の性質は次の 2 つである。いまの集合にあり、`ambient` が偽で、親が無く、停止で止めていないサブエージェントは、最後の活動から 15 分以内なら数に入る。集合から外れたタスクは、同じ ID で入り直さず、停止も実行を閉じることも無く、番が動かない状態が 60 秒続かない限り、外れたより後に始まった番が終わるまで数に入る
+- 通知の再計算の有無は、`WsHub` と本物の SQLite で、`parts` ごとに通知の記録 (`notifications`) と照合用の記録 (`settings`) が変わるかを確かめる。通知に関係しない `parts` では通知の記録と取り下げが変わらない。`threads` では閉じたスレッドの通知が取り下げられ、`background_tasks` では作業中から指示待ちに変わった通知が出る。性能の検証は、本番のデータベースの複製を環境変数 `MANTRA_STORAGE_COPY` で渡したときだけ流す。複製は `sqlite3 ~/.local/share/mantra/mantra.db ".backup <複製のパス>"` で作り、本番のデータとサーバーには書かない。変更前のコミットの worktree に計測のテストを写して流す

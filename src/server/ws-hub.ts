@@ -23,6 +23,20 @@ const workRecordTypes = new Set([
   "subagent_ended",
   "background_command_ended",
 ]);
+type ConversationParts = Extract<RunnerNotice, { kind: "conversation_parts" }>["parts"];
+const notificationParts = new Set<ConversationParts[number]>([
+  "answers",
+  "threads",
+  "background_tasks",
+  "background_wait",
+  "stage",
+  "pull_requests",
+  "merge",
+]);
+function conversationPartsInbox(parts: ConversationParts): { changed: boolean; refresh: boolean } {
+  if (parts.every((part) => part === "timeline")) return { changed: false, refresh: false };
+  return { changed: true, refresh: parts.some((part) => notificationParts.has(part)) };
+}
 
 export type HubClient = { bufferedAmount: number; send(data: string): unknown; close(): unknown };
 type Subscription = { after: number };
@@ -212,7 +226,7 @@ export class WsHub {
       subscription.after = record.seq;
     }
   }
-  inbox(
+  private publishInbox(
     conversationIds: string[] = [],
     projectIds: string[] = [],
     membershipChanged?: boolean,
@@ -227,6 +241,8 @@ export class WsHub {
         ...(membershipChanged === undefined ? {} : { membership_changed: membershipChanged }),
       },
     });
+  }
+  private refreshNotifications(projectIds: string[] = []): void {
     this.updateNotifications(() => {
       if (projectIds.length === 0) {
         if (this.clients.size > 0) {
@@ -237,6 +253,14 @@ export class WsHub {
         for (const id of projectIds) this.notifications?.refresh(id);
       }
     });
+  }
+  inbox(
+    conversationIds: string[] = [],
+    projectIds: string[] = [],
+    membershipChanged?: boolean,
+  ): void {
+    this.publishInbox(conversationIds, projectIds, membershipChanged);
+    this.refreshNotifications(projectIds);
   }
   private broadcast(message: ServerMessage): void {
     for (const client of this.clients.keys()) this.send(client, message);
@@ -348,9 +372,16 @@ export class WsHub {
               }),
         });
     } else if (notice.kind === "conversation_parts") {
-      const row = this.conversationParts(notice.conversation_id, notice.parts);
-      if (row && notice.parts.some((part) => part !== "timeline"))
-        this.inbox([notice.conversation_id], [row.project_id]);
+      const parts: ConversationParts =
+        notice.parts.includes("pull_requests") && !notice.parts.includes("stage")
+          ? [...notice.parts, "stage"]
+          : notice.parts;
+      const row = this.conversationParts(notice.conversation_id, parts);
+      if (row) {
+        const effect = conversationPartsInbox(notice.parts);
+        if (effect.changed) this.publishInbox([notice.conversation_id], [row.project_id]);
+        if (effect.refresh) this.refreshNotifications([row.project_id]);
+      }
     } else if (notice.kind === "project") {
       this.inbox([], [notice.project_id], membershipChanged);
       this.refreshUsageProviders();

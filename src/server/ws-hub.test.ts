@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import { ok } from "neverthrow";
 import { createTempHome, openMigratedDatabase, removeTempHome } from "../shared/db/test-helpers";
 import { WsHub, type HubClient } from "./ws-hub";
+import type { InboxRepositoryPort } from "./modules/inbox/domain/ports";
 import type { ServerMessage } from "../shared/ws";
 
 const home = createTempHome();
@@ -381,13 +383,46 @@ describe("ランナーの会話の知らせから inbox の changed を出すか
   });
 
   it.each([
-    [["timeline"], 0],
-    [["timeline", "stage"], 1],
+    { parts: [], inbox: 0, refresh: 0 },
+    { parts: ["timeline"], inbox: 0, refresh: 0 },
+    { parts: ["queue"], inbox: 1, refresh: 0 },
+    { parts: ["stock"], inbox: 1, refresh: 0 },
+    { parts: ["draft"], inbox: 1, refresh: 0 },
+    { parts: ["status_line"], inbox: 1, refresh: 0 },
+    { parts: ["title"], inbox: 1, refresh: 0 },
+    { parts: ["workspace"], inbox: 1, refresh: 0 },
+    { parts: ["timeline", "queue"], inbox: 1, refresh: 0 },
+    { parts: ["answers"], inbox: 1, refresh: 1 },
+    { parts: ["threads"], inbox: 1, refresh: 1 },
+    { parts: ["background_tasks"], inbox: 1, refresh: 1 },
+    { parts: ["background_wait"], inbox: 1, refresh: 1 },
+    { parts: ["stage"], inbox: 1, refresh: 1 },
+    { parts: ["pull_requests"], inbox: 1, refresh: 1 },
+    { parts: ["pull_requests", "stage"], inbox: 1, refresh: 1 },
+    { parts: ["merge"], inbox: 1, refresh: 1 },
+    { parts: ["timeline", "stage"], inbox: 1, refresh: 1 },
   ] as const)(
-    "parts が %j の知らせでは %d 回出し、会話の購読者には changed を送る",
-    (parts, count) => {
+    "parts が $parts の知らせでは inbox の changed を $inbox 回出し、通知を $refresh 回再計算し、会話の購読者には changed を送る",
+    ({ parts, inbox, refresh }) => {
+      const conversationParts = (values: readonly string[]) =>
+        values.includes("pull_requests") && !values.includes("stage")
+          ? [...values, "stage"]
+          : [...values];
       conversation("a", 1);
-      const hub = new WsHub(database.sqlite);
+      let loadCalls = 0;
+      const repository: InboxRepositoryPort = {
+        load: () => {
+          loadCalls += 1;
+          return ok({ projects: [] });
+        },
+        loadSwitcher: () =>
+          ok({ snapshot: { projects: [] }, workspaces: [], conversations: new Map() }),
+      };
+      const hub = new WsHub(database.sqlite, {
+        inbox: { repository, resetTime: () => "" },
+        now: () => 1000,
+        id: () => "n",
+      });
       const c = client();
       hub.add(c.socket);
       hub.receive(c.socket, { op: "subscribe", topic: "inbox" });
@@ -395,11 +430,20 @@ describe("ランナーの会話の知らせから inbox の changed を出すか
       hub.notice({ kind: "conversation_parts", conversation_id: "a", parts: [...parts] });
       expect({
         inbox: inboxChanges(c.sent),
+        refresh: loadCalls,
         conversation: c.sent.filter((message) => message.topic === "conversation:a"),
       }).toEqual({
-        inbox: count,
+        inbox,
+        refresh,
         conversation: [
-          { topic: "conversation:a", seq: 1, type: "changed", payload: { parts: [...parts] } },
+          {
+            topic: "conversation:a",
+            seq: 1,
+            type: "changed",
+            payload: {
+              parts: conversationParts(parts),
+            },
+          },
         ],
       });
     },
