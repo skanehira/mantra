@@ -598,14 +598,74 @@ describe("部品のウィンドウの Markdown の見た目", () => {
     expect(new Set(lists.map((list) => list.className))).toEqual(
       new Set(["m-0 list-none p-0 [&>li+li]:mt-[0.25em]"]),
     );
-    expect(new Set(items.map((item) => item.className))).toEqual(
+    expect(new Set(items.map((item) => item.className))).toEqual(new Set(["relative pl-[2em]"]));
+    expect(
+      new Set(
+        items.map(
+          (item) => item.querySelector<HTMLElement>("[data-list-marker]")?.className ?? null,
+        ),
+      ),
+    ).toEqual(
       new Set([
-        "relative pl-[2em]",
-        "relative pl-[2em] before:absolute before:right-[calc(100%_-_2em)] before:whitespace-nowrap before:pr-[0.375em] before:content-[attr(data-marker)]",
-        "relative pl-[2em] before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.21875em)] before:h-[0.3125em] before:w-[0.3125em] before:bg-current before:content-['']",
-        "relative pl-[2em] before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.21875em)] before:h-[0.3125em] before:w-[0.3125em] before:rounded-full before:bg-current before:content-['']",
-        "relative pl-[2em] before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.28125em)] before:h-[0.4375em] before:w-[0.4375em] before:rounded-full before:border before:border-current before:box-border before:content-['']",
+        "inline-block box-border whitespace-nowrap text-right [font-size:var(--md-body-size,1em)] ml-[-2em] w-[2em] pr-[0.78125em]",
+        "inline-block box-border whitespace-nowrap text-right [font-size:var(--md-body-size,1em)] ml-[-2em] w-[2em] pr-[0.71875em]",
+        "inline-block box-border whitespace-nowrap text-right [font-size:var(--md-body-size,1em)] ml-[-2em] w-[2em] pr-[0.375em] before:content-[attr(data-marker)]",
+        "inline-block box-border whitespace-nowrap text-left [font-size:var(--md-body-size,1em)] ml-[-2em] w-[calc(0.8em+13px)] pl-[0.6em]",
       ]),
+    );
+    expect(
+      [...container.querySelectorAll("[data-list-marker] > span")].map((shape) => shape.className),
+    ).toEqual([
+      "inline-block align-middle box-border h-[0.3125em] w-[0.3125em] rounded-full bg-current",
+      "inline-block align-middle box-border h-[0.4375em] w-[0.4375em] rounded-full border border-current",
+      "inline-block align-middle box-border h-[0.3125em] w-[0.3125em] bg-current",
+      "inline-block align-middle box-border h-[0.3125em] w-[0.3125em] bg-current",
+    ]);
+  });
+
+  it("（US-077）コードブロック・表・引用・入れ子のリストで始まる項目の印は、最初のブロックの最初の行に合わせた位置と組版の箱に置く", () => {
+    const { container } = render(
+      <MarkdownBlock
+        source={
+          "- ```\n  fence\n  ```\n\n" +
+          "*     code\n\n" +
+          "+ | head |\n  | --- |\n  | cell |\n\n" +
+          "- > quote\n\n" +
+          "* - nested\n\n" +
+          "+ > # quoted heading\n\n" +
+          "1. ```\n   numbered\n   ```"
+        }
+      />,
+    );
+    const topItems = [...container.querySelector(":scope > div")!.children].flatMap((element) =>
+      element.tagName === "UL" || element.tagName === "OL" ? [...element.children] : [],
+    );
+    expect(topItems.map((item) => item.firstElementChild?.className)).toEqual([
+      "absolute left-0 whitespace-nowrap top-0 h-[16px] leading-[16px] font-mono",
+      "absolute left-0 whitespace-nowrap top-[16px] font-mono text-[0.85em] leading-[1.45]",
+      "absolute left-0 whitespace-nowrap top-[0.5px]",
+      "absolute left-0 whitespace-nowrap top-0",
+      "absolute left-0 whitespace-nowrap top-0",
+      "absolute left-0 whitespace-nowrap top-0 text-[2em] leading-[1.25]",
+      "absolute left-0 whitespace-nowrap top-0 h-[16px] leading-[16px] font-mono",
+    ]);
+    const bulletMarker =
+      "inline-block box-border whitespace-nowrap text-right [font-size:var(--md-body-size,1em)] w-[2em] pr-[0.78125em] leading-[0]";
+    expect(
+      topItems.map(
+        (item) => item.querySelector<HTMLElement>("[data-list-marker]")?.className ?? null,
+      ),
+    ).toEqual([
+      bulletMarker,
+      bulletMarker,
+      bulletMarker,
+      bulletMarker,
+      bulletMarker,
+      bulletMarker,
+      "inline-block box-border whitespace-nowrap text-right [font-size:var(--md-body-size,1em)] w-[2em] pr-[0.375em] before:content-[attr(data-marker)] leading-[0]",
+    ]);
+    expect(topItems[2]!.firstElementChild?.firstElementChild?.className).toBe(
+      "inline-block h-[calc(13px+1lh)] w-0 align-middle",
     );
   });
 

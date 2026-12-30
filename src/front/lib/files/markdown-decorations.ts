@@ -914,14 +914,30 @@ export const markdownTheme: Extension = EditorView.theme({
     lineHeight: "1.25",
     overflowWrap: "break-word",
   },
-  ".cm-file-heading-1, .cm-content .cm-line.cm-file-heading-1": { fontSize: mdBody(2) },
-  ".cm-file-heading-2, .cm-content .cm-line.cm-file-heading-2": { fontSize: mdBody(1.5) },
-  ".cm-file-heading-3, .cm-content .cm-line.cm-file-heading-3": { fontSize: mdBody(1.25) },
-  ".cm-file-heading-4, .cm-content .cm-line.cm-file-heading-4": { fontSize: mdBody(1) },
-  ".cm-file-heading-5, .cm-content .cm-line.cm-file-heading-5": { fontSize: mdBody(0.875) },
+  ".cm-file-heading-1, .cm-content .cm-line.cm-file-heading-1": {
+    fontSize: mdBody(2),
+    "--mark-line-height": mdBody(2 * 1.25),
+  },
+  ".cm-file-heading-2, .cm-content .cm-line.cm-file-heading-2": {
+    fontSize: mdBody(1.5),
+    "--mark-line-height": mdBody(1.5 * 1.25),
+  },
+  ".cm-file-heading-3, .cm-content .cm-line.cm-file-heading-3": {
+    fontSize: mdBody(1.25),
+    "--mark-line-height": mdBody(1.25 * 1.25),
+  },
+  ".cm-file-heading-4, .cm-content .cm-line.cm-file-heading-4": {
+    fontSize: mdBody(1),
+    "--mark-line-height": mdBody(1 * 1.25),
+  },
+  ".cm-file-heading-5, .cm-content .cm-line.cm-file-heading-5": {
+    fontSize: mdBody(0.875),
+    "--mark-line-height": mdBody(0.875 * 1.25),
+  },
   ".cm-file-heading-6, .cm-content .cm-line.cm-file-heading-6": {
     fontSize: mdBody(0.85),
     color: "var(--color-muted)",
+    "--mark-line-height": mdBody(0.85 * 1.25),
   },
   ".cm-line.cm-file-heading-border": {
     paddingBottom: "0.3em",
@@ -1060,6 +1076,7 @@ export const markdownTheme: Extension = EditorView.theme({
     fontFamily: "var(--font-mono)",
     fontSize: mdBody(0.85),
     lineHeight: "1.45",
+    "--mark-line-height": mdBody(0.85 * 1.45),
     paddingLeft: "calc(var(--line-pad, 0px) + 16px)",
     paddingRight: "calc(var(--line-end, 16px) + 16px)",
   },

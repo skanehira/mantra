@@ -1,5 +1,5 @@
 import { ulid } from "ulid";
-import { expect, test as base } from "@playwright/test";
+import { expect, test as base, type Locator } from "@playwright/test";
 import Database from "better-sqlite3";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -455,6 +455,137 @@ test("（US-077）Markdown のファイルの表示では、リストの中の�
     quote: { barLeft: 8, barWidth: 3.25 },
   });
   await capture(page, "Markdown のファイルの表示のコードの囲みと余白の引用の線");
+});
+
+test("（US-077）PC の部品のウィンドウの Markdown のリストの印とタスクのチェックボックスは、ファイルの表示と同じ位置に揃う。見出しの行でも本文の行でも同じ", async ({
+  page,
+  request,
+  fileConversation,
+}) => {
+  const home = process.env.MANTRA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータディレクトリがありません。");
+  const markdown = [
+    "- # 見出しの項目",
+    "- 通常の項目",
+    "",
+    "*     code行の項目",
+    "",
+    "+ ```",
+    "  フェンスの項目",
+    "  ```",
+    "",
+    "- | 表の項目 |",
+    "  | --- |",
+    "  | セル |",
+    "",
+    "1. # 番号の見出し",
+    "1. 通常の番号",
+    "",
+    "- [ ] タスクの項目",
+    "",
+  ].join("\n");
+  writeFileSync(join(home, fileConversation, "LIST.md"), markdown);
+  const created = await request.post(`/api/conversations/${fileConversation}/stock`, {
+    data: {
+      kind: "instruction",
+      text: markdown,
+      quote: {
+        kind: "conversation",
+        mode: "line",
+        text: "",
+        start: { seq: 1, line: 0, col: 0 },
+        end: { seq: 1, line: 0, col: 1 },
+      },
+    },
+  });
+  expect(created.status()).toBe(201);
+
+  await page.goto(`/conversations/${fileConversation}/file?path=LIST.md&line=1`);
+  const file = page.getByRole("region", { name: /^LIST\.md\b/ });
+  await expect(file.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+  await expect(file.getByText("見出しの項目", { exact: true })).toBeVisible();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("l");
+  const stock = page.getByRole("region", { name: /^ストック: / });
+  await expect(stock.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(stock.getByText("見出しの項目", { exact: true })).toBeVisible();
+  await expect(stock.locator("[data-list-marker]")).toHaveCount(8);
+
+  const measurements = (root: Locator, kind: "file" | "item") =>
+    root.evaluate((element, kind) => {
+      const items = [
+        { name: "見出しの箇条書き", text: "見出しの項目", mark: "bullet", measure: "baseline" },
+        { name: "本文の箇条書き", text: "通常の項目", mark: "bullet", measure: "baseline" },
+        { name: "字下げコード", text: "code行の項目", mark: "bullet", measure: "baseline" },
+        { name: "フェンスコード", text: "フェンスの項目", mark: "bullet", measure: "pad" },
+        { name: "表", text: "表の項目", mark: "bullet", measure: "baseline" },
+        { name: "見出しの番号", text: "番号の見出し", mark: "number", measure: "baseline" },
+        { name: "本文の番号", text: "通常の番号", mark: "number", measure: "baseline" },
+        { name: "タスク", text: "タスクの項目", mark: "checkbox", measure: "baseline" },
+      ] as const;
+      const findText = (text: string) => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (node.textContent?.trim() === text) return node as Text;
+        }
+        throw new Error(`文字が見つかりません: ${text}`);
+      };
+      const center = (rect: DOMRect) => (rect.top + rect.bottom) / 2;
+      const baselineOf = (container: Element) => {
+        const probe = document.createElement("span");
+        probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+        container.appendChild(probe);
+        const baseline = probe.getBoundingClientRect().bottom;
+        probe.remove();
+        return baseline;
+      };
+      return items.map(({ name, text, mark, measure }) => {
+        const node = findText(text);
+        const line = node.parentElement!.closest(kind === "file" ? ".cm-line" : "li")!;
+        let firstLine = line;
+        if (kind === "file") {
+          let current: Element | null = line;
+          while (current && !current.querySelector(".cm-file-marker")) {
+            current = current.previousElementSibling;
+            if (current?.classList.contains("cm-line")) firstLine = current;
+          }
+          if (current) firstLine = current;
+        }
+        const markElement =
+          mark === "checkbox"
+            ? line.querySelector("input[type='checkbox']")
+            : mark === "bullet"
+              ? kind === "file"
+                ? firstLine.querySelector(".cm-file-bullet")
+                : line.querySelector("[data-list-marker] > span")
+              : kind === "file"
+                ? firstLine.querySelector(".cm-file-marker")
+                : line.querySelector("[data-list-marker]");
+        if (!markElement) throw new Error(`印が見つかりません: ${name} ${kind}`);
+        const markCenter = center(markElement.getBoundingClientRect());
+        const metric =
+          measure === "pad"
+            ? markCenter - firstLine.getBoundingClientRect().top
+            : mark === "number"
+              ? baselineOf(markElement) - baselineOf(node.parentElement!)
+              : markCenter - baselineOf(node.parentElement!);
+        return { name, metric };
+      });
+    }, kind);
+
+  const shown = await measurements(file, "file");
+  const item = await measurements(stock, "item");
+  expect(
+    shown.map((entry, index) => ({
+      name: entry.name,
+      aligned: Math.abs(entry.metric - item[index]!.metric) <= 1.5,
+    })),
+  ).toEqual(shown.map((entry) => ({ name: entry.name, aligned: true })));
+  await capture(
+    page,
+    "ファイルの表示とストックの 1 件の表示で、リストの印とチェックボックスが同じ位置に並ぶ",
+  );
 });
 
 test("ファイルを ?line=N で開くと、指定した行が画面の内側に収まる", async ({

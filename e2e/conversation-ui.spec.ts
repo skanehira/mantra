@@ -604,6 +604,351 @@ test("（US-014）PC の会話の本文はウィンドウの左右いっぱい�
   await capture(page, "PC の会話の本文が左右 3px の余白で並び、ストックの印が行の左の余白に出る");
 });
 
+test("（US-014）PC の会話で、あなたの帯と AI の発言の印と行の左に重ねて描く印は、行の文字の大きさや行の高さによらず、その行の文字の上下の真ん中に置かれる", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
+  });
+  const now = Date.now();
+  const wrapped =
+    "折り返した行では最初の表示の行の文字に印を揃えるため、ウィンドウの幅を超える長さの文章をここに置いて折り返します。".repeat(
+      2,
+    );
+  const quote = (
+    seq: number,
+    line: number,
+    text: string,
+    from: number,
+    to: number,
+  ): StockItem["quote"] => ({
+    kind: "conversation",
+    mode: "line",
+    text,
+    start: { seq, line, col: from },
+    end: { seq, line, col: to },
+  });
+  const stock = (
+    id: string,
+    seq: number,
+    line: number,
+    text: string,
+    from: number,
+    to: number,
+  ): StockItem => ({
+    id,
+    conversationId: "c1",
+    kind: "instruction",
+    text: "直して",
+    images: [],
+    quote: quote(seq, line, text, from, to),
+    state: "stocked",
+    stale: false,
+    sentAt: null,
+    sentSeq: null,
+    thread: null,
+  });
+  await mockConversationApi(page, {
+    snapshot: conversationSnapshot({ lastSeq: 7, lastReadSeq: 7 }),
+    events: [
+      {
+        seq: 1,
+        createdAt: now - 70_000,
+        type: "user_message",
+        payload: { text: "# 指示の見出し\n\n依頼の本文", images: [], origin: "developer" },
+      },
+      {
+        seq: 2,
+        createdAt: now - 60_000,
+        type: "assistant_text",
+        payload: {
+          text: "# 回答の見出し\n\n本文の行\n\n- 項目一\n- 項目二",
+          parent_tool_use_id: null,
+        },
+      },
+      {
+        seq: 3,
+        createdAt: now - 50_000,
+        type: "assistant_text",
+        payload: { text: "## 二段目の見出し", parent_tool_use_id: null },
+      },
+      {
+        seq: 4,
+        createdAt: now - 40_000,
+        type: "assistant_text",
+        payload: { text: "    const indented = 1;", parent_tool_use_id: null },
+      },
+      {
+        seq: 5,
+        createdAt: now - 30_000,
+        type: "assistant_text",
+        payload: { text: "```\nconst fenced = 1;\n```", parent_tool_use_id: null },
+      },
+      {
+        seq: 6,
+        createdAt: now - 20_000,
+        type: "assistant_text",
+        payload: { text: wrapped, parent_tool_use_id: null },
+      },
+      {
+        seq: 7,
+        createdAt: now - 10_000,
+        type: "assistant_text",
+        payload: { text: "本文で始まる行", parent_tool_use_id: null },
+      },
+    ],
+    stock: [stock("s1", 2, 0, "# 回答の見出し", 0, 8), stock("s2", 2, 5, "項目二", 2, 5)],
+  });
+  await page.goto("/conversations/c1");
+  const conversation = page.getByRole("region", { name: "在庫の戻し方", exact: true });
+  await expect(conversation.getByText("回答の見出し", { exact: true })).toBeVisible();
+  await expect(conversation.locator(".cm-line-mark")).toHaveCount(2);
+  const measured = await page.locator("[data-main-window]").evaluate((main, wrapped) => {
+    const px = (value: string) => Number.parseFloat(value);
+    const lines = [...main.querySelectorAll<HTMLElement>(".cm-line")];
+    const findLine = (text: string) => {
+      const line = lines.find((candidate) => candidate.textContent?.trim() === text);
+      if (!line) throw new Error(`行が見つかりません: ${text}`);
+      return line;
+    };
+    const textInfo = (line: HTMLElement, text: string) => {
+      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent?.includes(text)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rects = [...range.getClientRects()];
+        return { center: (rects[0]!.top + rects[0]!.bottom) / 2, lineCount: rects.length };
+      }
+      throw new Error(`文字が見つかりません: ${text}`);
+    };
+    const markCenter = (line: HTMLElement, pseudo: "::before" | "::after") => {
+      const style = getComputedStyle(line, pseudo);
+      const box = line.getBoundingClientRect();
+      const borderTop = px(getComputedStyle(line).borderTopWidth);
+      return {
+        content: style.content,
+        center:
+          box.top + borderTop + px(style.top) + px(style.paddingTop) + px(style.lineHeight) / 2,
+        fontSize: style.fontSize,
+      };
+    };
+    const cases = [
+      { name: "あなたの見出し", text: "指示の見出し", kind: "bullet" },
+      { name: "見出しを引用した印", text: "回答の見出し", kind: "mark" },
+      { name: "二段目の見出しの印", text: "二段目の見出し", kind: "bullet" },
+      { name: "字下げコードの印", text: "const indented = 1;", kind: "bullet" },
+      { name: "本文で始まる発言の印", text: "本文で始まる行", kind: "bullet" },
+      { name: "折り返した行の印", text: wrapped, kind: "bullet" },
+      { name: "2 つ目のリストの項目の印", text: "項目二", kind: "mark" },
+    ] as const;
+    const rows = cases.map((entry) => {
+      const line = findLine(entry.text);
+      const mark = markCenter(line, "::before");
+      const text = textInfo(line, entry.text);
+      return {
+        name: entry.name,
+        kind: entry.kind,
+        content: mark.content,
+        diff: Math.abs(mark.center - text.center),
+        markFontSize: mark.fontSize,
+        lineFontSize: getComputedStyle(line).fontSize,
+        lineHeight: px(getComputedStyle(line).lineHeight),
+        paddingTop: px(getComputedStyle(line).paddingTop),
+        code: line.classList.contains("cm-file-code-line"),
+        wrapped: text.lineCount > 1,
+      };
+    });
+    const pad = main.querySelector<HTMLElement>(".cm-line.cm-ai-bullet.cm-file-code-pad")!;
+    const padMark = markCenter(pad, "::before");
+    const padBox = pad.getBoundingClientRect();
+    const padStyle = getComputedStyle(pad);
+    const padContentCenter =
+      padBox.top +
+      px(padStyle.borderTopWidth) +
+      (padBox.height - px(padStyle.borderTopWidth) - px(padStyle.borderBottomWidth)) / 2;
+    return {
+      rows,
+      pad: {
+        text: pad.textContent?.trim() ?? "",
+        content: padMark.content,
+        diff: Math.abs(padMark.center - padContentCenter),
+        markFontSize: padMark.fontSize,
+        lineFontSize: padStyle.fontSize,
+      },
+    };
+  }, wrapped);
+  expect(measured.rows.map(({ content }) => content)).toEqual([
+    '"›"',
+    '"!"',
+    '"•"',
+    '"•"',
+    '"•"',
+    '"•"',
+    '"!"',
+  ]);
+  expect(measured.rows.every((entry) => entry.diff <= 1.5)).toBe(true);
+  expect(measured.rows.every((entry) => entry.lineHeight > 0)).toBe(true);
+  expect(
+    measured.rows
+      .filter((entry) => entry.kind === "bullet")
+      .every((entry) => entry.markFontSize === entry.lineFontSize),
+  ).toBe(true);
+  expect(
+    measured.rows
+      .filter((entry) => entry.kind === "mark")
+      .every((entry) => entry.markFontSize === "12px"),
+  ).toBe(true);
+  const codeRows = measured.rows.filter((entry) => entry.code);
+  expect(codeRows.length).toBe(1);
+  expect(codeRows[0]!.paddingTop).toBeGreaterThan(0);
+  expect(measured.rows.filter((entry) => entry.wrapped).length).toBe(1);
+  expect(measured.rows.some((entry) => Number.parseFloat(entry.lineFontSize) > 20)).toBe(true);
+  expect(measured.pad.text).toBe("");
+  expect(measured.pad.content).toBe('"•"');
+  expect(measured.pad.markFontSize).toBe(measured.pad.lineFontSize);
+  expect(measured.pad.diff <= 1.5).toBe(true);
+  await capture(page, "見出し・コード・本文の行と行の左の印が文字の上下の真ん中に並ぶ");
+  expect(errors).toEqual([]);
+});
+
+test("（US-014）送信済みの発言の引用の囲みの中の見出しの行とコードの行に付く印は、その行の文字の上下の真ん中に置かれる", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
+  });
+  const now = Date.now();
+  const quote = (
+    seq: number,
+    line: number,
+    text: string,
+    from: number,
+    to: number,
+    endLine = line,
+    endCol = to,
+  ): StockItem["quote"] => ({
+    kind: "conversation",
+    mode: "line",
+    text,
+    start: { seq, line, col: from },
+    end: { seq, line: endLine, col: endCol },
+  });
+  const item = (
+    id: string,
+    state: StockItem["state"],
+    quoteValue: StockItem["quote"],
+    sentSeq: number | null,
+  ): StockItem => ({
+    id,
+    conversationId: "c1",
+    kind: "instruction",
+    text: "直して",
+    images: [],
+    quote: quoteValue,
+    state,
+    stale: false,
+    sentAt: sentSeq === null ? null : now - 5_000,
+    sentSeq,
+    thread: null,
+  });
+  const body = [
+    "> # 引用する見出し",
+    ">",
+    "> ```",
+    "> const quoted = 1;",
+    "> ```",
+    "",
+    "引用の返信",
+  ].join("\n");
+  await mockConversationApi(page, {
+    snapshot: conversationSnapshot({ lastSeq: 2, lastReadSeq: 2 }),
+    events: [
+      {
+        seq: 1,
+        createdAt: now - 60_000,
+        type: "assistant_text",
+        payload: {
+          text: "# 引用する見出し\n\n```\nconst quoted = 1;\n```",
+          parent_tool_use_id: null,
+        },
+      },
+      {
+        seq: 2,
+        createdAt: now - 30_000,
+        type: "user_message",
+        payload: { text: body, images: [], origin: "stock" },
+      },
+    ],
+    stock: [
+      item("sent-heading", "sent", quote(1, 0, "# 引用する見出し", 0, 8), 2),
+      item("sent-code", "sent", quote(1, 2, "```\nconst quoted = 1;\n```", 0, 3, 4, 3), 2),
+      item("mark-heading", "stocked", quote(2, 0, "# 引用する見出し", 0, 8), null),
+      item("mark-code", "stocked", quote(2, 3, "> const quoted = 1;", 0, 19), null),
+    ],
+  });
+  await page.goto("/conversations/c1");
+  const conversation = page.getByRole("region", { name: "在庫の戻し方", exact: true });
+  const quotedHeading = conversation.locator(".cm-quote-line", { hasText: "引用する見出し" });
+  const quotedCode = conversation.locator(".cm-quote-line", { hasText: "const quoted = 1;" });
+  await expect(quotedHeading).toBeVisible();
+  await expect(quotedCode).toBeVisible();
+  const measured = await page.locator("[data-main-window]").evaluate((main) => {
+    const lines = [...main.querySelectorAll<HTMLElement>(".cm-line")];
+    const find = (text: string) => {
+      const line = lines.find(
+        (candidate) =>
+          candidate.classList.contains("cm-quote-line") && candidate.textContent?.includes(text),
+      );
+      if (!line) throw new Error(`引用の行が見つかりません: ${text}`);
+      return line;
+    };
+    const textCenter = (line: HTMLElement, text: string) => {
+      const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent?.includes(text)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rect = range.getClientRects()[0]!;
+        return (rect.top + rect.bottom) / 2;
+      }
+      throw new Error(`文字が見つかりません: ${text}`);
+    };
+    return [
+      { name: "引用の中の見出し", text: "引用する見出し" },
+      { name: "引用の中のコード", text: "const quoted = 1;" },
+    ].map(({ name, text }) => {
+      const line = find(text);
+      const mark = line.querySelector<HTMLElement>(".cm-line-mark-widget");
+      if (!mark) throw new Error(`印が見つかりません: ${name}`);
+      const markRect = mark.getBoundingClientRect();
+      const markStyle = getComputedStyle(mark);
+      const lineStyle = getComputedStyle(line);
+      const markCenter =
+        markRect.top +
+        Number.parseFloat(markStyle.paddingTop) +
+        Number.parseFloat(markStyle.lineHeight) / 2;
+      return {
+        name,
+        diff: Math.abs(markCenter - textCenter(line, text)),
+        markFontSize: markStyle.fontSize,
+        markLineHeight: markStyle.lineHeight,
+        lineHeight: lineStyle.lineHeight,
+      };
+    });
+  });
+  expect(measured.map((entry) => entry.name)).toEqual(["引用の中の見出し", "引用の中のコード"]);
+  expect(measured.every((entry) => entry.diff <= 1.5)).toBe(true);
+  expect(measured.every((entry) => entry.markFontSize === "12px")).toBe(true);
+  expect(measured.every((entry) => entry.markLineHeight === entry.lineHeight)).toBe(true);
+  await capture(page, "引用の囲みの中の見出しの行とコードの行に印が文字の上下の真ん中に付く");
+  expect(errors).toEqual([]);
+});
+
 const scrollbarSizes = (root: Locator) =>
   root.evaluate((element) => {
     const host = element as HTMLElement;

@@ -98,6 +98,7 @@ type ElementOptions = {
   tight?: boolean;
   task?: "open" | "done" | null;
   bullet?: BulletShape;
+  leading?: ReactNode;
 };
 
 function marginStyle(options: ElementOptions): CSSProperties {
@@ -815,12 +816,120 @@ function taskState(item: SyntaxNode, source: string): "open" | "done" | null {
 }
 
 const LIST_ITEM_BASE = "relative pl-[2em]";
-const LIST_ITEM_NUMBER = `${LIST_ITEM_BASE} before:absolute before:right-[calc(100%_-_2em)] before:whitespace-nowrap before:pr-[0.375em] before:content-[attr(data-marker)]`;
-const BULLET_ITEM_CLASS: Record<BulletShape, string> = {
-  disc: `${LIST_ITEM_BASE} before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.21875em)] before:h-[0.3125em] before:w-[0.3125em] before:rounded-full before:bg-current before:content-['']`,
-  circle: `${LIST_ITEM_BASE} before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.28125em)] before:h-[0.4375em] before:w-[0.4375em] before:rounded-full before:border before:border-current before:box-border before:content-['']`,
-  square: `${LIST_ITEM_BASE} before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.21875em)] before:h-[0.3125em] before:w-[0.3125em] before:bg-current before:content-['']`,
+const LIST_MARKER_BASE =
+  "inline-block box-border whitespace-nowrap text-right [font-size:var(--md-body-size,1em)]";
+const LIST_MARKER_INLINE = "ml-[-2em]";
+const LIST_MARKER_ABSOLUTE = "absolute left-0 whitespace-nowrap";
+const HEADING_SIZE_CLASS = [
+  "text-[2em]",
+  "text-[1.5em]",
+  "text-[1.25em]",
+  "text-[1em]",
+  "text-[0.875em]",
+  "text-[0.85em]",
+];
+const LEADING_TARGET = {
+  body: `${LIST_MARKER_ABSOLUTE} top-0`,
+  fence: `${LIST_MARKER_ABSOLUTE} top-0 h-[16px] leading-[16px] font-mono`,
+  code: `${LIST_MARKER_ABSOLUTE} top-[16px] font-mono text-[0.85em] leading-[1.45]`,
+  table: `${LIST_MARKER_ABSOLUTE} top-[0.5px]`,
+  heading: (level: number) =>
+    `${LIST_MARKER_ABSOLUTE} top-0 ${HEADING_SIZE_CLASS[level - 1]} leading-[1.25]`,
 };
+const TABLE_STRUT = "inline-block h-[calc(13px+1lh)] w-0 align-middle";
+const BULLET_PADDING: Record<BulletShape, string> = {
+  disc: "pr-[0.78125em]",
+  circle: "pr-[0.71875em]",
+  square: "pr-[0.78125em]",
+};
+const BULLET_SHAPE_CLASS: Record<BulletShape, string> = {
+  disc: "inline-block align-middle box-border h-[0.3125em] w-[0.3125em] rounded-full bg-current",
+  circle:
+    "inline-block align-middle box-border h-[0.4375em] w-[0.4375em] rounded-full border border-current",
+  square: "inline-block align-middle box-border h-[0.3125em] w-[0.3125em] bg-current",
+};
+
+type Leading = { kind: "inline" } | { kind: "absolute"; className: string; strut?: string };
+
+function ListMarker({
+  label,
+  bullet,
+  task,
+  leading,
+}: {
+  label?: string;
+  bullet?: BulletShape;
+  task?: "open" | "done";
+  leading: Leading;
+}) {
+  const position = leading.kind === "inline" ? `${LIST_MARKER_INLINE} ` : "";
+  const fit = leading.kind === "absolute" ? " leading-[0]" : "";
+  const marker =
+    task !== undefined ? (
+      <span
+        data-list-marker=""
+        className={`inline-block box-border whitespace-nowrap text-left [font-size:var(--md-body-size,1em)] ${position}w-[calc(0.8em+13px)] pl-[0.6em]${fit}`}
+      >
+        <input
+          type="checkbox"
+          disabled
+          checked={task === "done"}
+          style={{
+            accentColor: "var(--color-accent)",
+            margin: "0 0.2em 0 0",
+            verticalAlign: "middle",
+          }}
+        />
+      </span>
+    ) : bullet !== undefined ? (
+      <span
+        data-list-marker=""
+        className={`${LIST_MARKER_BASE} ${position}w-[2em] ${BULLET_PADDING[bullet]}${fit}`}
+      >
+        <span className={BULLET_SHAPE_CLASS[bullet]} />
+      </span>
+    ) : (
+      <span
+        data-list-marker=""
+        data-marker={label}
+        className={`${LIST_MARKER_BASE} ${position}w-[2em] pr-[0.375em] before:content-[attr(data-marker)]${fit}`}
+      />
+    );
+  if (leading.kind === "inline") return marker;
+  return (
+    <span className={leading.className}>
+      {leading.strut ? <span className={leading.strut} /> : null}
+      {marker}
+    </span>
+  );
+}
+
+function firstBlock(node: SyntaxNode): SyntaxNode | null {
+  for (let child = node.firstChild; child; child = child.nextSibling)
+    if (BLOCK_NAMES.has(child.name)) return child;
+  return null;
+}
+
+function leadingTarget(node: SyntaxNode | null, inline: boolean): Leading {
+  if (node === null) return { kind: "absolute", className: LEADING_TARGET.body };
+  const heading = /^(?:ATX|Setext)Heading(\d)$/.exec(node.name);
+  if (heading)
+    return inline
+      ? { kind: "inline" }
+      : { kind: "absolute", className: LEADING_TARGET.heading(Number(heading[1])) };
+  if (node.name === "Paragraph" || node.name === "Task")
+    return inline ? { kind: "inline" } : { kind: "absolute", className: LEADING_TARGET.body };
+  if (node.name === "FencedCode") return { kind: "absolute", className: LEADING_TARGET.fence };
+  if (node.name === "CodeBlock") return { kind: "absolute", className: LEADING_TARGET.code };
+  if (node.name === "Table")
+    return { kind: "absolute", className: LEADING_TARGET.table, strut: TABLE_STRUT };
+  if (node.name === "Blockquote") return leadingTarget(firstBlock(node), false);
+  if (node.name === "BulletList" || node.name === "OrderedList") {
+    const item = node.getChild("ListItem");
+    return leadingTarget(item ? firstBlock(item) : null, false);
+  }
+  return { kind: "absolute", className: LEADING_TARGET.body };
+}
 
 function renderBlocks(
   parent: SyntaxNode,
@@ -830,6 +939,7 @@ function renderBlocks(
     container: "root" | "quote" | "item";
     tight?: boolean;
     task?: "open" | "done" | null;
+    leading?: ReactNode;
   },
 ): ReactNode[] {
   const all: SyntaxNode[] = [];
@@ -861,6 +971,7 @@ function renderBlocks(
         marginBottom: margins.bottom,
         tight: options.tight ?? false,
         task: options.task,
+        leading: index === 0 ? options.leading : undefined,
       }),
     );
   }
@@ -1017,6 +1128,7 @@ function element(
     return (
       <HeadingContext key={key} value={true}>
         <Tag className={HEADING_CLASS[level - 1]} style={marginStyle(options)}>
+          {options.leading}
           {trimmedChildren(node, source, query, legacy)}
         </Tag>
       </HeadingContext>
@@ -1031,6 +1143,7 @@ function element(
       return (
         <Fragment key={key}>
           <p className="whitespace-pre-wrap" style={marginStyle(options)}>
+            {options.leading}
             {children(node, source, query, legacy)}
           </p>
           {legacy ? null : <ParagraphImages node={node} source={source} />}
@@ -1040,18 +1153,7 @@ function element(
       return (
         <Fragment key={key}>
           <div className="whitespace-pre-wrap" style={marginStyle(options)}>
-            {options.task ? (
-              <input
-                type="checkbox"
-                disabled
-                checked={options.task === "done"}
-                style={{
-                  accentColor: "var(--color-accent)",
-                  margin: "0 0.2em 0.25em -1.4em",
-                  verticalAlign: "middle",
-                }}
-              />
-            ) : null}
+            {options.leading}
             {trimmedChildren(node, source, query, legacy)}
           </div>
           {legacy ? null : <ParagraphImages node={node} source={source} />}
@@ -1130,20 +1232,21 @@ function element(
     }
     case "ListItem": {
       const task = options.task ?? null;
-      const className =
-        task !== null
-          ? LIST_ITEM_BASE
-          : options.bullet
-            ? BULLET_ITEM_CLASS[options.bullet]
-            : marker !== undefined
-              ? LIST_ITEM_NUMBER
-              : LIST_ITEM_BASE;
+      const target = leadingTarget(firstBlock(node), true);
+      const leading =
+        task !== null ? (
+          <ListMarker task={task} leading={target} />
+        ) : marker !== undefined ? (
+          <ListMarker label={marker} bullet={options.bullet} leading={target} />
+        ) : null;
       return (
-        <li key={key} data-marker={marker} className={className}>
+        <li key={key} data-marker={marker} className={LIST_ITEM_BASE}>
+          {target.kind === "absolute" && leading !== null ? leading : null}
           {renderBlocks(node, source, query, {
             container: "item",
             tight: options.tight ?? false,
             task,
+            leading: target.kind === "inline" ? leading : undefined,
           })}
         </li>
       );
