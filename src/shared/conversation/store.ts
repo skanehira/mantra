@@ -1,30 +1,19 @@
-import type { ConversationDraft, QueueDeliveryContext } from "../../../../shared/conversation/api";
-import type { TimelineAnchor } from "../../../../shared/progress/draft";
-import type { WorktreeActivityReservation } from "../../../../shared/workspace/worktree-activity";
+import type { ConversationDraft, ConversationKind, QueueDeliveryContext } from "./api";
+import type { TimelineAnchor } from "../progress/draft";
+import type { WorktreeActivityReservation } from "../workspace/worktree-activity";
 import type { Result } from "neverthrow";
-import type {
-  Answers,
-  ConversationEvent,
-  RunState,
-  StopReason,
-  StoredEvent,
-} from "../../../../shared/events";
-import type { BackgroundWait } from "../../../../shared/activity/background-wait";
-import type { ConversationStage } from "../../../../shared/activity/stage";
-import type { TimelineEntry, TimelineInputComment } from "../../../../shared/progress/schema";
-import type { TimelineRecap } from "../../../../shared/progress/timeline-recap";
-import type {
-  ConversationStatusLine,
-  UsageWindows,
-  UsageProvider,
-} from "../../../../shared/status-line";
-import type { Agent, ApiProvider } from "../../../../shared/agent";
+import type { Answers, ConversationEvent, RunState, StopReason, StoredEvent } from "../events";
+import type { BackgroundWait } from "../activity/background-wait";
+import type { ConversationStage } from "../activity/stage";
+import type { TimelineEntry, TimelineInputComment } from "../progress/schema";
+import type { TimelineRecap } from "../progress/timeline-recap";
+import type { ConversationStatusLine, UsageWindows, UsageProvider } from "../status-line";
+import type { Agent, ApiProvider } from "../agent";
 import type {
   WorktreePreparationPhase,
   WorktreePreparationState,
-} from "../../../../shared/workspace/worktree-preparation";
-import type { OpenParams } from "./agent-port";
-export type ConversationKind = "chat" | "thread";
+} from "../workspace/worktree-preparation";
+import type { OpenParams } from "../agent-port";
 export type Conversation = {
   id: string;
   projectId: string;
@@ -141,7 +130,7 @@ export interface ConversationStore extends WorktreeRestoreStore {
     id: string,
     boundary?: number,
     direction?: "before" | "from",
-  ): Iterable<import("../../../../shared/conversation/agent-handoff").HandoffMessage>;
+  ): Iterable<import("./agent-handoff").HandoffMessage>;
   resetForAgent(
     id: string,
     agent: Agent,

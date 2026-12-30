@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isCloudApiProvider, type ApiProvider } from "../../../../shared/agent";
-import type { AgentOutput, DiffOutput, TokenUsage } from "../domain/agent-port";
+import type { AgentOutput, DiffOutput, TokenUsage } from "../../../../shared/agent-port";
 
 export type TurnUsageTracker = {
   cloud: boolean;

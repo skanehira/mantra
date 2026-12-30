@@ -64,7 +64,7 @@ import {
   scheduleNewInitialProject,
   scheduleTabFromQuery,
 } from "./pages/schedule/schedule-detail-page";
-import { systemTimeZone } from "../shared/schedule/timing";
+import { systemTimeZone } from "../shared/schedule/occurrence";
 import type { StatsPlace } from "./pages/stats/stats-page";
 import { ulid } from "ulid";
 import { createInboxApi, InboxStore } from "./lib/inbox-store";

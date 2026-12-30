@@ -3,6 +3,7 @@ import {
   agentSchema,
   apiProviderSchema,
   defaultAgentFromProjects,
+  modelIdSchema,
   type DefaultAgentValues,
   type LegacyAgent,
 } from "../agent";
@@ -13,7 +14,7 @@ export const defaultAgentKeys = {
   model: "default_model",
 } as const;
 
-export const defaultModelSchema = z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/);
+export const defaultModelSchema = modelIdSchema;
 
 export const defaultAgentSchema = z.object({
   agent: agentSchema,

@@ -37,7 +37,7 @@ import type {
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import type { OpenParams } from "../domain/agent-port";
+import type { OpenParams } from "../../../../shared/agent-port";
 
 type Transport = Parameters<McpSdkServerConfigWithInstance["instance"]["connect"]>[0];
 

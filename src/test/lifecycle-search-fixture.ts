@@ -2,6 +2,7 @@ import { createApp } from "../server/app";
 import { createLifecycleDependencies } from "../server/modules/conversation/adapter/lifecycle-dependencies";
 import { incomingWith } from "../server/modules/identity/test-support";
 import { createWorktreeDependencies } from "../server/modules/workspace/adapter/worktree-dependencies";
+import { createConversationWorkspacePort } from "../server/modules/workspace/adapter/conversation-workspace-port";
 import { FakeGit } from "./fake-git";
 import { createTempHome, openMigratedDatabase, removeTempHome } from "../shared/db/test-helpers";
 
@@ -28,10 +29,12 @@ export function createLifecycleSearchFixture() {
           throw new Error("検索ではランナーを呼びません");
         },
       },
-      worktrees: createWorktreeDependencies(() => database, {
-        git: new FakeGit().worktreePort(),
-        inboxChanged: () => {},
-      }),
+      workspace: createConversationWorkspacePort(
+        createWorktreeDependencies(() => database, {
+          git: new FakeGit().worktreePort(),
+          inboxChanged: () => {},
+        }),
+      ),
       log: () => {},
       now: () => 100_000,
       withdraw: async () => {},

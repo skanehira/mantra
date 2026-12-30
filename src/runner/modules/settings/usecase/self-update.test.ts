@@ -21,7 +21,7 @@ import type {
   AgentPort,
   AgentSession,
   OpenParams,
-} from "../../conversation/domain/agent-port";
+} from "../../../../shared/agent-port";
 import { ConversationRuntime } from "../../conversation/usecase/runtime";
 import { AsyncQueue } from "../../../../shared/async-queue";
 import type { AgentScript } from "../../../../shared/agent-script";

@@ -709,7 +709,7 @@
 
 | 処理 | 層 | 実装先ファイル | 作る / 足す |
 | --- | --- | --- | --- |
-| 時刻の規則の型、入力の検査、次の回の計算、頻度の文 (入出力を持たない関数) | 共有 | `src/shared/schedule/timing.ts` | 作る |
+| 時刻の規則の型、入力の検査、次の回の計算、頻度の文 (入出力を持たない関数) | 共有 | `src/shared/schedule/timing-schema.ts`、`src/shared/schedule/cron.ts`、`src/shared/schedule/occurrence.ts`、`src/shared/schedule/timing-validation.ts`、`src/shared/schedule/timing-format.ts` | 作る |
 | タスクと配達の記録の型、タスクの状態の操作の結果 (入出力を持たない関数)、タスクの表し方 | 共有 | `src/shared/schedule/task.ts` | 作る |
 | API の入出力のスキーマと、`scheduleTasks` の形 | 共有 | `src/shared/schedule/api.ts` | 作る |
 | `scheduled_tasks`、`scheduled_task_deliveries`、`scheduled_task_involvements` の定義とマイグレーション | 共有 | `src/shared/db/schema.ts` | 足す |
@@ -732,7 +732,7 @@
 | `schedule_create`・`schedule_list`・`schedule_view`・`schedule_edit` の登録と応答と、2 種の配達先を伝えるツールの説明 | アダプター (MCP) | `src/runner/modules/schedule/adapter/schedule-tools.ts` | 作る |
 | ランナーの口 (`/schedule/tasks` の作成・変更・実行・削除・終了したタスクの削除、`/schedule/detach`) | アダプター | `src/runner/modules/schedule/adapter/ipc-routes.ts` | 作る |
 | タスクの状態の操作の結果の純粋な関数と、そのテスト | ドメイン | `src/runner/modules/schedule/domain/task.ts` | 作る |
-| 時刻の規則の計算の純粋な関数と、そのテスト (property テストを含む) | ドメイン | `src/runner/modules/schedule/domain/timing.ts`、`src/runner/modules/schedule/domain/timing.prop.test.ts` | 作る |
+| 時刻の規則の計算の純粋な関数と、そのテスト (property テストを含む) | ドメイン | `src/runner/modules/schedule/domain/timing.prop.test.ts` | 作る |
 | 配達の順、新しい会話の作成と最初の指示の配達、起動時の過ぎた回の配達、タイマーの組み立てと停止 | 組み立て | `src/runner/app.ts` | 足す |
 | 会話の削除による紐付けの解除の入力の形 (`conversation_ids`) | 共有 | `src/shared/schedule/api.ts`、`src/shared/ipc.ts` | 足す |
 | 配達先から `conversation` と `this_conversation` を消す (型・入力の検査・ツールの引数) | 共有 | `src/shared/schedule/task.ts` | 足す |
@@ -741,7 +741,7 @@
 | 自動削除の解除に定期タスクの列の解除を渡す | 組み立て | `src/runner/main.ts` | 足す |
 | AI への追加の指示の定期タスクの文を 2 種の配達先に合わせる | ドメイン | `src/runner/modules/conversation/domain/app-guide.ts` | 足す |
 | `new_once` で作った会話への `schedule` の指示の受け付け、預ける、まとめずに別の `user_message` として届ける、工程を戻す (`inputRecorded` は出さない) | ユースケース | `src/runner/modules/conversation/usecase/send.ts`、`src/runner/modules/conversation/usecase/deliver-queue.ts`、`src/runner/modules/conversation/usecase/runtime.ts` | 足す |
-| 届く前の指示に `schedule` の origin と `delivery_context` を持たせ、`schedule` を開発者の届く前の指示の一覧・編集・取り消し・まとめの対象から外す → queued_instructions | インフラ、ユースケース | `src/shared/db/schema.ts`、`src/shared/conversation/sqlite-public-conversation.ts`、`src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/runner/modules/conversation/adapter/conversation-creation-store.ts`、`src/runner/modules/conversation/adapter/implementation-store.ts`、`src/runner/modules/conversation/usecase/runtime.ts`、`src/server/modules/conversation/adapter/repository.ts`、`src/server/modules/conversation/adapter/message-repository.ts` | 足す |
+| 届く前の指示に `schedule` の origin と `delivery_context` を持たせ、`schedule` を開発者の届く前の指示の一覧・編集・取り消し・まとめの対象から外す → queued_instructions | インフラ、ユースケース | `src/shared/db/schema.ts`、`src/shared/conversation/sqlite-public-conversation.ts`、`src/shared/conversation/store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/runner/modules/conversation/adapter/conversation-creation-store.ts`、`src/runner/modules/conversation/adapter/implementation-store.ts`、`src/runner/modules/conversation/usecase/runtime.ts`、`src/server/modules/conversation/adapter/repository.ts`、`src/server/modules/conversation/adapter/message-repository.ts` | 足す |
 | Codex の `mantra_timeline` に 4 つのツールを足す | アダプター | `src/runner/modules/conversation/adapter/timeline-mcp.ts` | 足す |
 | 教訓を拾うときの `schedule` の分類 (mantra が送った発言) | ドメイン | `src/runner/modules/flow/domain/lessons.ts` | 足す |
 | タスクの読み出しとランナーへの操作の転送の API | アダプター | `src/server/modules/schedule/adapter/http.ts`、`src/server/modules/schedule/adapter/repository.ts` | 作る |

@@ -1,8 +1,8 @@
 import { completion } from "../../../../test/completion";
 import { err, ok } from "neverthrow";
 import { expect, it, vi } from "vite-plus/test";
-import type { AgentPort } from "../../conversation/domain/agent-port";
-import type { Clock } from "../../conversation/domain/clock";
+import type { AgentPort } from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
 import { inspectHarnessDiff } from "./inspect-harness-diff";
 
 const diff = "--- a/rules.md\n+++ b/rules.md\n@@ -1 +1 @@\n-規約\n+API キーはログに記録しない\n";

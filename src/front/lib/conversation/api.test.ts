@@ -12,6 +12,65 @@ it("会話APIがJSONでない404を返しても、画面へ見つからないこ
   );
 });
 
+const snapshotBase = {
+  conversation: {
+    id: "c1",
+    projectId: "p1",
+    projectName: "P",
+    kind: "chat",
+    parentConversationId: null,
+    title: "題名",
+    agent: "claude",
+    apiProvider: null,
+    cwd: "/project",
+    worktree: null,
+    runState: "idle",
+    stopReason: null,
+    resetsAt: null,
+    lastSeq: 0,
+    lastReadSeq: 0,
+    lastPosition: null,
+    closedAt: null,
+  },
+  draft: null,
+  queue: [],
+  pendingAnswers: null,
+  pendingPermission: null,
+  backgroundWait: null,
+};
+
+it("会話の状態の応答の merge と prMerge が契約に合わない形のとき、その項目を null として読み込みに成功する", async () => {
+  const api = createConversationApi(async () =>
+    Response.json({
+      ...snapshotBase,
+      merge: { state: "unknown" },
+      prMerge: { state: "unknown", number: "1" },
+    }),
+  );
+  const snapshot = await api.get("c1");
+  expect({ merge: snapshot.merge, prMerge: snapshot.prMerge }).toEqual({
+    merge: null,
+    prMerge: null,
+  });
+});
+
+it("会話の状態の応答の merge と prMerge が契約に合う形のとき、その値をそのまま保つ", async () => {
+  const merge = { state: "merging", startedAt: 88000, phase: "closing_issues", issue: 519 };
+  const prMerge = { state: "waiting_ci", number: 12, reason: null, cause: null };
+  const api = createConversationApi(async () => Response.json({ ...snapshotBase, merge, prMerge }));
+  const snapshot = await api.get("c1");
+  expect({ merge: snapshot.merge, prMerge: snapshot.prMerge }).toEqual({ merge, prMerge });
+});
+
+it("会話の状態の応答に merge と prMerge が無くても読み込みに成功し、null として扱う", async () => {
+  const api = createConversationApi(async () => Response.json(snapshotBase));
+  const snapshot = await api.get("c1");
+  expect({ merge: snapshot.merge, prMerge: snapshot.prMerge }).toEqual({
+    merge: null,
+    prMerge: null,
+  });
+});
+
 it("質問のキャンセルは本文なしで POST /api/conversations/:id/questions/cancel に送る", async () => {
   const requests: { path: string; method: string | undefined; body: unknown }[] = [];
   const api = createConversationApi(async (path, init) => {

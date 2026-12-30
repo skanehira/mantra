@@ -260,7 +260,7 @@ worktree の作成と照合、失敗のときの片付け、最初の指示の�
 | 設定画面から実装スキルの行を外す | UI | `src/front/pages/settings.tsx`、`src/front/lib/settings-store.ts` | 足す |
 | 設計の完了を知らせるツールの登録と応答 | アダプター | `src/runner/modules/conversation/adapter/implementation-tool.ts` | 作る |
 | 承認の照合、重複の判定、設計の完了の記録、worktree を引き継ぐときの会話・工程・最初の指示の確定 (worktree の作成予約をしない) | ユースケース | `src/runner/modules/conversation/usecase/start-implementation.ts` | 作る |
-| worktree の作成予約・照合・片付けと初回指示の配達 (新しい会話の作成と共用。`features/conversation-creation.md` が作る) | ユースケース | `src/runner/modules/conversation/usecase/worktree-conversation.ts` | 足す |
+| worktree の作成予約・照合・片付けと初回指示の配達 (新しい会話の作成と共用。`features/conversation-creation.md` が作る) | ユースケース | `src/shared/workspace/worktree-conversation.ts` | 足す |
 | 予約の保存と照合 → design_completions, conversation_events, conversations, worktrees, queued_instructions | インフラ | `src/runner/modules/conversation/adapter/implementation-store.ts` | 作る |
 | テーブル定義とマイグレーションの生成 → design_completions | 共有 | `src/shared/db/schema.ts` | 足す |
 | ツール、追加の指示、Git と工程の処理の組み立て | 組み立て | `src/runner/app.ts` | 足す |

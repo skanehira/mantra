@@ -151,7 +151,7 @@ AI が作った会話へは、元の会話の、AI が作った番の末尾に�
 | ツールの入力の検査、題名と最初の指示の整え方、依頼のハッシュ (入出力を持たない関数) | ドメイン | `src/runner/modules/conversation/domain/conversation-creation.ts` | 作る |
 | `create_conversation` の登録と応答 | アダプター (MCP) | `src/runner/modules/conversation/adapter/create-conversation-tool.ts` | 作る |
 | 元の会話の確認、同じ題名の依頼の判定、worktree の作成から会話の確定と配達まで | ユースケース | `src/runner/modules/conversation/usecase/create-conversation.ts` | 作る |
-| worktree の作成予約と照合、作成、片付け、初回指示の配達 (設計から実装への引き渡しと共用) | ユースケース | `src/runner/modules/conversation/usecase/worktree-conversation.ts` | 作る |
+| worktree の作成予約と照合、作成、片付け、初回指示の配達 (設計から実装への引き渡しと共用) | ユースケース | `src/shared/workspace/worktree-conversation.ts` | 作る |
 | 設計の完了の確認と、実装の依頼の組み立て。worktree と会話の開始は共通のユースケースを使う | ユースケース | `src/runner/modules/conversation/usecase/start-implementation.ts` | 足す |
 | 予約と確定の保存 → conversation_creations, worktrees | インフラ (Repository) | `src/runner/modules/conversation/adapter/conversation-creation-store.ts` | 作る |
 | テーブル定義とマイグレーション → conversation_creations | 共有 | `src/shared/db/schema.ts` | 足す |

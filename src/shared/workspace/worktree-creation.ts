@@ -1,4 +1,5 @@
 import type { Result } from "neverthrow";
+import { worktreeFetchNotice } from "./worktree-preparation";
 
 export function defaultWorktreeName(
   date: Date,
@@ -21,6 +22,6 @@ export async function defaultWorktreeStart(
     return { start: `refs/remotes/origin/${project.defaultBranch}`, notice: null };
   return {
     start: `refs/heads/${project.defaultBranch}`,
-    notice: "GitHub から取得できなかったので、手元の既定ブランチから worktree を作りました",
+    notice: worktreeFetchNotice,
   };
 }

@@ -7,16 +7,13 @@ import { createFileSystem } from "../../../../shared/workspace/fs";
 import { readFile } from "../../../../shared/workspace/read-file";
 import { isStale } from "../../../../shared/stock-staleness";
 import type { OutgoingStock } from "../domain/ports";
-import {
-  conflict,
-  InputRefused,
-  type ConversationRuntime,
-} from "../../conversation/usecase/runtime";
+import { conflict, InputRefused } from "../../../../shared/conversation/operation";
 import { formatStockInstructions } from "../domain/message-format";
 import { stockChanged } from "../usecase/stock-send-refused";
 import { err, ok } from "neverthrow";
 import { createSendStock } from "../usecase/send-stock";
 import { createOutgoingStockRepository } from "./outgoing-stock-repository";
+import type { StockConversationPort } from "../domain/conversation-port";
 
 export function createStockQuoteCheck(db: OpenedDatabase["db"]) {
   const fs = createFileSystem(homedir());
@@ -49,7 +46,7 @@ export function createStockQuoteCheck(db: OpenedDatabase["db"]) {
   };
 }
 
-export function createStockSender(db: OpenedDatabase["db"], runtime: ConversationRuntime) {
+export function createStockSender(db: OpenedDatabase["db"], runtime: StockConversationPort) {
   const repository = createOutgoingStockRepository(db);
   const stale = createStockQuoteCheck(db);
   runtime.runOptions.registerStockBatch(async (conversation, selection) => {

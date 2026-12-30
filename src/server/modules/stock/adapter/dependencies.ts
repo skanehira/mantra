@@ -5,7 +5,7 @@ import { releaseReservationSchema, threadProposalIpcResponseSchema } from "../..
 import { err, ok } from "neverthrow";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import { readFile } from "../../../../shared/workspace/read-file";
-import type { WorkspaceDependencies } from "../../workspace/domain/ports";
+import type { WorkspaceReadDependencies } from "../../../../shared/workspace/read-file";
 import type { RunnerLink } from "../../../runner-link";
 import { runnerUnavailable } from "../../../runner-link";
 import type { StockDependencies, StockError } from "../domain/ports";
@@ -27,7 +27,7 @@ const ipcError = z.object({
 
 export function createStockDependencies(options: {
   database: () => OpenedDatabase;
-  workspace: WorkspaceDependencies;
+  workspace: WorkspaceReadDependencies;
   runner: () => Pick<RunnerLink, "forward">;
   changed: StockDependencies["changed"];
   id: () => string;

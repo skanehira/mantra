@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { err, ok } from "neverthrow";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { startRunnerApp } from "../../../../runner/app";
-import type { AgentPort } from "../../../../runner/modules/conversation/domain/agent-port";
+import type { AgentPort } from "../../../../shared/agent-port";
 import { ScriptedAgent } from "../../../../runner/modules/conversation/adapter/scripted-agent";
 import {
   createTempHome,
@@ -35,6 +35,7 @@ import { incomingWith } from "../../identity/test-support";
 import { createSettingsDependencies } from "../../settings/adapter/dependencies";
 import { createProjectDependencies } from "./project-dependencies";
 import { createWorktreeDependencies } from "./worktree-dependencies";
+import { createConversationWorkspacePort } from "./conversation-workspace-port";
 import { FakeGit } from "../../../../test/fake-git";
 import { WorkspaceClock } from "./worktree-conversation-test-support";
 import { directoriesIn, testEnvironment } from "../../../../test/directories";
@@ -231,7 +232,7 @@ async function fixture(
     lifecycle: createLifecycleDependencies({
       database: () => database,
       runner: { forward },
-      worktrees,
+      workspace: createConversationWorkspacePort(worktrees),
       now: clock.now,
       changed: () => {},
       conversationChanged: () => {},

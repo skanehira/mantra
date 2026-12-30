@@ -1810,24 +1810,24 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | ソケットの待ち受け、`GET /changes` の受け付け、終了時に新しい操作を断る処理 | インフラ (ランナー) | `src/runner/modules/conversation/adapter/ipc-socket.ts` | 足す |
 | 操作の振り分けと、予期しない失敗の 500 の応答 | インフラ (ランナー) | `src/runner/modules/conversation/adapter/ipc-routes.ts` | 足す |
 | 知らせの流れ | インフラ (ランナー) | `src/runner/modules/conversation/adapter/change-feed.ts` | 足す |
-| AI の Port と出力の型 | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
+| AI の Port と出力の型 | ドメイン | `src/shared/agent-port.ts` | 足す |
 | 会話の AI の設定変更で取り消しの受付を締め切り、同じセッションの再開位置と作り直しの記録を読む → conversation_events | ドメイン、ユースケース、インフラ | `src/runner/modules/conversation/domain/retract.ts`、`src/runner/modules/conversation/usecase/retract.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
-| 画像を読み書きする Port と画像の型 | ドメイン | `src/runner/modules/conversation/domain/image-port.ts` | 足す |
+| 画像を読み書きする Port と画像の型 | ドメイン | `src/shared/images/ports.ts` | 足す |
 | 画像の保存と読み取り (`image_blobs`、`conversation_images`)、PNG の可逆 WebP への変換、同じ中身の画像の共有 | 共有 | `src/shared/images/store.ts` | 足す |
 | ランナーの画像の読み書きの口を共有の保存処理につなぐ。ツールの結果の画像の書き込みと、送る指示の画像の読み取り | インフラ | `src/runner/modules/conversation/adapter/image-store.ts` | 足す |
 | 画面のサーバーの画像の保存と読み取り、削除する会話で参照の無くなった画像の削除 | インフラ | `src/server/modules/conversation/adapter/dependencies.ts`、`src/server/modules/conversation/adapter/lifecycle-dependencies.ts` | 足す |
-| 出力から記録への写し、状態の移り変わり、止まった理由の判定 | ドメイン | `src/runner/modules/conversation/domain/event-mapping.ts`、`src/runner/modules/conversation/domain/run-state.ts`、`src/runner/modules/conversation/domain/stop-reason.ts` | 足す |
+| 出力から記録への写し、状態の移り変わり、止まった理由の判定 | ドメイン | `src/runner/modules/conversation/domain/event-mapping.ts`、`src/runner/modules/conversation/domain/run-state.ts`、`src/shared/conversation/stop-reason.ts` | 足す |
 | 開始・送信・停止・再開・分岐・回答・許可・手放す → `conversations`、`conversation_events`、`queued_instructions`、`pending_answers`、`questions` | ユースケース | `src/runner/modules/conversation/usecase/start.ts`、`src/runner/modules/conversation/usecase/send.ts`、`src/runner/modules/conversation/usecase/stop.ts`、`src/runner/modules/conversation/usecase/resume.ts`、`src/runner/modules/conversation/usecase/fork.ts`、`src/runner/modules/conversation/usecase/answers.ts`、`src/runner/modules/conversation/usecase/permissions.ts`、`src/runner/modules/conversation/usecase/release.ts`、`src/runner/modules/conversation/usecase/deliver-queue.ts` | 足す |
 | 再起動のときの直し → `conversations`、`conversation_events` | ユースケース | `src/runner/modules/conversation/usecase/recover.ts` | 足す |
 | バックグラウンドのタスクの数え方 (受けた集合・活動・番の終わり・時計から、持っているタスク、生きているか、終わったタスク、数、待っている内訳を返す純粋な関数) | ドメイン | `src/runner/modules/conversation/domain/background-tasks.ts` | 作る |
 | 数と内訳を会話ごとに当てて書き、15 分・30 分・60 秒の待ちを持つ。活動をタスクに引き当て、記録 `background_tasks` を書く → `conversations` (`background_tasks`、`background_wait`)、`conversation_events` | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | `conversations.background_wait` の列を足すマイグレーション (`drizzle-kit` が作る次の番号のファイル) とスキーマ、記録 `background_tasks` と内訳の形、知らせと配信の `background_tasks` と `background_wait` | 共有のスキーマ | `src/shared/db/schema.ts`、`src/shared/events.ts`、`src/shared/ipc.ts`、`src/shared/ws.ts` | 足す |
-| SDK の `background_tasks_changed` の種類と親、`task_started` の `tool_use_id`、`task_progress`・`task_updated`・`tool_progress` の写し | インフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/sdk-message-mapping.ts` | 足す |
+| SDK の `background_tasks_changed` の種類と親、`task_started` の `tool_use_id`、`task_progress`・`task_updated`・`tool_progress` の写し | インフラ | `src/shared/agent-port.ts`、`src/runner/modules/conversation/adapter/sdk-message-mapping.ts` | 足す |
 | 偽物の台本の `background` の段の `type` と親、`progressBackground` | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | 再起動のときに内訳を null にする → `conversations` (`background_wait`) | ユースケース | `src/runner/modules/conversation/usecase/recover.ts` | 足す |
 | 番の始まりの番号 (本書「番の始まりの番号」)。SDK が始めた番の番号を持ち、指示を届けたら指示の番号に替える | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 質問と許可の確認を受け付ける番 (本書「質問と許可の確認を受け付ける番」)。`question()` と `askPermission()` の受け付けの条件に SDK が始めた番を足す。番が動いていないときの会話の AI の要求を、番が動き出すまで待たせ、出力の流れの終わりと実行の替わりで断る。SDK が始めた番で割り込みに失敗したら、割り込みを受けた印を戻す (`deliver` の割り込みの失敗の処理) | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
-| 質問と許可の確認の要求の `fromSubagent` と、`canUseTool` の `agentID` からの写し | ドメインとインフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
+| 質問と許可の確認の要求の `fromSubagent` と、`canUseTool` の `agentID` からの写し | ドメインとインフラ | `src/shared/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | `question()` をアプリのツールの処理からも呼べるようにする (質問の記録と回答待ちの保留は `src/runner/modules/conversation/usecase/ask-developer.ts` が持つ) | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 偽物の `ask` の段が断られたときに、断りの文を覚えて次の段へ進む | インフラ | `src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | 偽物の AI が、番の途中で受けた指示の段を同じ番に差し込む (本書「偽物 (`ScriptedAgent`)」) | インフラ | `src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
@@ -1850,32 +1850,32 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | ファイルの検索の `ls-files` と `check-ignore` を `GitRunner` で起動する | インフラ | `src/server/modules/workspace/adapter/rg.ts` | 足す |
 | ターミナルのジョブを止める処理 (`stopTerminalJobs`) を外から受け取る口 | インフラ | `src/server/modules/workspace/adapter/pty-session.ts` | 足す |
 | タイムラインの知らせの型と配信、ファイル監視の配線の削除 | アダプター・共有 | `src/server/runtime.ts`, `src/server/ws-hub.ts`, `src/shared/ipc.ts` | 足す |
-| Claude Code の設定の解決・計画ツールの除外・番の途中の催促を届ける口 | アダプター・ドメイン | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts`, `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
-| 一覧だけを取る呼び出し (Port の `commands`、実物と偽物)。`init` の出力からスキルとコマンドの一覧を外す | ドメインとインフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/sdk-message-mapping.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts`、`src/shared/agent-script.ts` | 足す |
+| Claude Code の設定の解決・計画ツールの除外・番の途中の催促を届ける口 | アダプター・ドメイン | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts`, `src/shared/agent-port.ts` | 足す |
+| 一覧だけを取る呼び出し (Port の `commands`、実物と偽物)。`init` の出力からスキルとコマンドの一覧を外す | ドメインとインフラ | `src/shared/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/sdk-message-mapping.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts`、`src/shared/agent-script.ts` | 足す |
 | 候補の一覧の取り方 (実行の一覧、覚えた一覧、裏で取る呼び出しを同じ組で 1 本にまとめる、失敗を 1 回だけ返す) と、その操作の応答の形 | ユースケースとインフラ (ランナー) | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/adapter/command-cache.ts`、`src/runner/modules/conversation/adapter/ipc-routes.ts` | 足す |
-| アプリのツールの登録 | ユースケース | `src/runner/modules/conversation/usecase/app-tool-registry.ts` | 足す |
+| アプリのツールの登録 | ユースケース | `src/shared/agent-tools.ts` | 足す |
 | 子プロセスの記録と停止 | インフラ | `src/runner/modules/conversation/adapter/child-processes.ts` | 足す |
-| 時計とタイマー | ドメインの Port と実物 | `src/runner/modules/conversation/domain/clock.ts`、`src/runner/modules/conversation/adapter/system-clock.ts` | 足す |
+| 時計とタイマー | ドメインの Port と実物 | `src/shared/clock.ts`、`src/runner/modules/conversation/adapter/system-clock.ts` | 足す |
 | データベース・配信・ランナーとのつながりを 1 つ持つ場所 | 画面のサーバーの組み立て | `src/server/runtime.ts` | 足す |
 | ランナーへの操作の呼び出しと、知らせの受け取り | 画面のサーバーの組み立て (インフラ) | `src/server/runner-link.ts` | 足す |
 | `/ws` の受け口、購読、再送、いま見ているもの → `conversation_events` (読み取り) | 画面のサーバーの組み立て (インフラ) | `src/server/ws-hub.ts` | 足す |
 | 知らせ `conversation` に記録の種類 (`type`) を足し、ランナーが保存した記録の種類を入れる | 共有のスキーマ・配線 | `src/shared/ipc.ts`, `src/runner/app.ts` | 足す |
 | 知らせ `conversation_parts` の `pull_requests` を受けて、`inbox` の `changed` と、`conversation:<id>` の `changed` (`parts` に `stage`) を出す | 共有のスキーマ・画面のサーバーの組み立て | `src/shared/ipc.ts`, `src/server/ws-hub.ts` | 足す |
-| 会話の作成で worktree の準備の行を同じ取引で足し、準備中と失敗のあいだは指示を預けて届く前の指示を送る操作を断る → conversations, worktree_preparations, queued_instructions | 共有のスキーマ・ユースケース・インフラ | `src/shared/ipc.ts`、`src/runner/modules/conversation/usecase/start.ts`、`src/runner/modules/conversation/usecase/send.ts`、`src/runner/modules/conversation/usecase/deliver-queue.ts`、`src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
+| 会話の作成で worktree の準備の行を同じ取引で足し、準備中と失敗のあいだは指示を預けて届く前の指示を送る操作を断る → conversations, worktree_preparations, queued_instructions | 共有のスキーマ・ユースケース・インフラ | `src/shared/ipc.ts`、`src/runner/modules/conversation/usecase/start.ts`、`src/runner/modules/conversation/usecase/send.ts`、`src/runner/modules/conversation/usecase/deliver-queue.ts`、`src/shared/conversation/store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | `changed` の `parts` に `workspace` を足し、worktree の準備の状態を配る | 共有のスキーマ・画面のサーバーの組み立て | `src/shared/ipc.ts`、`src/shared/ws.ts`、`src/server/ws-hub.ts` | 足す |
 | 知らせから `inbox` の `changed` を出すかの判定 (「配信」の表) と、会話ごとの最後の `run_state` | 画面のサーバーの組み立て (インフラ) | `src/server/ws-hub.ts` | 足す |
 | 通知の再計算を、通知に関係する `parts` の知らせのときだけ行う (「配信」の表)。通知に関係しない `parts` でも `inbox` の `changed` は出す | 画面のサーバーの組み立て (インフラ) | `src/server/ws-hub.ts` | 足す |
 | `parts` ごとの `inbox` の `changed` と通知の再計算の有無のテスト (通知に関係しない `parts` では通知の記録と取り下げが変わらず、`threads` で閉じたスレッドの通知が取り下げられ、`background_tasks` で指示待ちの通知が出ること) | テスト | `src/server/ws-hub.test.ts`、`src/server/modules/inbox/adapter/notifications.test.ts` | 足す |
 | 本番のデータの複製で、1 ターン分の知らせでの通知の再計算の回数と、通知の記録と照合用の記録の一致を確かめる計測のテスト | テスト | `src/server/modules/inbox/adapter/notifications-performance.integration.test.ts` | 作る |
 | 画面の `/ws` の接続、購読、つなぎ直し | UI | `src/front/lib/realtime.ts` | 足す |
-| 主の発言の ID とモデル、子の発言の ID を受け取り、履歴を読む `SubagentHistory` を実装する | ドメインとインフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/sdk-message-mapping.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
+| 主の発言の ID とモデル、子の発言の ID を受け取り、履歴を読む `SubagentHistory` を実装する | ドメインとインフラ | `src/shared/agent-port.ts`、`src/runner/modules/conversation/adapter/sdk-message-mapping.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | その回の発言だけを ID ごとに照合し、確定した 4 区分をモデル別に足す純粋な関数 | ドメイン | `src/runner/modules/conversation/domain/subagent-tokens.ts`、`src/runner/modules/conversation/domain/subagent-tokens.prop.test.ts` | 足す |
 | 親の番と子の終了を記録し、Codex の子には最後の累計とモデル IDを入れる → conversation_events | ユースケース、ドメイン、インフラ | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/domain/event-mapping.ts`、`src/runner/modules/conversation/adapter/codex-mapping.ts`、`src/shared/events.ts` | 足す |
 | Claude Code の子の終了時に履歴の読み出しを依頼し、再起動時に未確定の行を読み直す | ユースケース | `src/runner/modules/conversation/usecase/record-subagent-usage.ts` | 作る |
-| 子の利用量の読み書きと、会話の記録と同時に行を作る処理 → subagent_usage, conversation_events | 共有、ドメイン、インフラ | `src/shared/db/schema.ts`、`src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
-| 1 回きりの呼び出しで接続先と `selectedModel` を渡し、実際のモデルとトークン数と終了理由を返す。偽物は終了理由を台本で指定でき、呼び出しを保留できる | ドメインとインフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts`、`src/runner/modules/conversation/adapter/agent-router.ts` | 足す |
+| 子の利用量の読み書きと、会話の記録と同時に行を作る処理 → subagent_usage, conversation_events | 共有、ドメイン、インフラ | `src/shared/db/schema.ts`、`src/shared/conversation/store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
+| 1 回きりの呼び出しで接続先と `selectedModel` を渡し、実際のモデルとトークン数と終了理由を返す。偽物は終了理由を台本で指定でき、呼び出しを保留できる | ドメインとインフラ | `src/shared/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts`、`src/runner/modules/conversation/adapter/agent-router.ts` | 足す |
 | 偽物の 1 回きりの呼び出しの終了理由 (`finishReason`) と保留 (`hold`、`releaseCompletion`) | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
-| 改善案の AI のセッションの `open` (`readOnlyTools` と `roots`、`effort`、読み取り専用のツール、`init` の ID と実際のモデル、再開の失敗の見分け)。Claude Code は `allowDangerouslySkipPermissions: true` と、`roots` の外のパスを断る `PreToolUse` のフックを渡す。Codex は追加のディレクトリがあるときだけ `runtimeWorkspaceRoots` に `cwd` と追加のディレクトリを渡す | ドメインとインフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
+| 改善案の AI のセッションの `open` (`readOnlyTools` と `roots`、`effort`、読み取り専用のツール、`init` の ID と実際のモデル、再開の失敗の見分け)。Claude Code は `allowDangerouslySkipPermissions: true` と、`roots` の外のパスを断る `PreToolUse` のフックを渡す。Codex は追加のディレクトリがあるときだけ `runtimeWorkspaceRoots` に `cwd` と追加のディレクトリを渡す | ドメインとインフラ | `src/shared/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
 | 偽物のセッションの保留 (`hold`、`releaseCompletion`) と `resume` 失敗の台本 | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | アプリの AI 呼び出しの接続先と利用量の記録 (組み立てで選んだ `AgentPort` を包む) | ユースケース | `src/runner/modules/conversation/usecase/record-completion-usage.ts` | 足す |
 | `completion_usage` への書き込みと、30 日より古い行の削除 → completion_usage | インフラ (ランナー) | `src/runner/modules/conversation/adapter/sqlite-completion-usage.ts` | 足す |

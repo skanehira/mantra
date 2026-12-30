@@ -1,6 +1,6 @@
-import type { SubagentHistory } from "../domain/agent-port";
-import type { Clock } from "../domain/clock";
-import type { ConversationStore } from "../domain/conversation-store";
+import type { SubagentHistory } from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
+import type { ConversationStore } from "../../../../shared/conversation/store";
 import { subagentTokensFromHistory } from "../domain/subagent-tokens";
 import type { ModelTokens } from "../../../../shared/events";
 

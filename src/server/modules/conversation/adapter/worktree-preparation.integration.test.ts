@@ -29,6 +29,7 @@ import {
 import { createWorkspaceDependencies } from "../../workspace/adapter/dependencies";
 import { createProjectDependencies } from "../../workspace/adapter/project-dependencies";
 import { createWorktreeDependencies } from "../../workspace/adapter/worktree-dependencies";
+import { createConversationWorkspacePort } from "../../workspace/adapter/conversation-workspace-port";
 import { createPtySessions } from "../../workspace/adapter/pty-session";
 import { WorktreePreparationRunner } from "../../workspace/adapter/worktree-preparation-runner";
 import { createConversationDependencies } from "./dependencies";
@@ -152,7 +153,7 @@ async function fixture(options: { worktreeId?: () => string } = {}) {
       database: () => serverDb,
       runner: { forward: (method, path, input) => link.forward(method, path, input) },
       git: fake.closingPort(),
-      worktrees,
+      workspace: createConversationWorkspacePort(worktrees),
       log: () => {},
       now: clock.now,
       withdraw: async () => {},

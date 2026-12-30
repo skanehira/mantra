@@ -593,7 +593,7 @@ AI には、教訓を拾うときに行動、条件、出来事を短い 1 文�
 | 会話の案内文の会話の説明に `report_review_findings` を足す | ドメイン | `src/runner/modules/conversation/domain/app-guide.ts` | 足す |
 | 案内文のテストのツール名の一覧に `report_review_findings` を足す | テスト | `src/runner/modules/conversation/domain/app-guide.test.ts` | 足す |
 | 教訓のテーブルに `merged_into` の列を足す。マイグレーションは DESIGN.md「開発・検証コマンド」のマイグレーションの生成で作る | インフラ | `src/shared/db/schema.ts` | 足す |
-| 会話から mantra が足した指示の文を作る口。ランナーが会話を開くときと同じ組み立てを使う | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts` | 足す |
+| 会話から mantra が足した指示の文を作る口。ランナーが会話を開くときと同じ組み立てを使う | ユースケース | `src/shared/conversation/run-options.ts` | 足す |
 | 会話から mantra が足した指示の文を作る口を、拾う列へつなぐ | インフラ | `src/runner/app.ts` | 足す |
 | 回 (毎日・急ぎ・手動・やり直し) の時計と始め方、回の種類ごとに行う手順 (急ぎの回とやり直しの回は拾い残しを拾わない)、未読と再試行待ちの拾い残しの選び方、手動の回の拾う会話の件数、まとめる AI の呼び出しと反映。改善を止めているあいだも `pickLimit` を指定した手動の回とやり直しの回を始め、その回の手順を行う。回の実行ごとに印を持たせ、止めているあいだの手動の回とやり直しの回では `begin`・`canContinue`・`merge` の enabled のゲートを通す。`pickLimit` を指定した手動の回では、件数に数えて列に足した会話を覚えておき、手順 3 の候補を件数に数えた会話の候補に、手順 4 の教訓をその回で候補を寄せたか作った教訓に絞る。やり直しの回は `improvement_retry_items` の候補と教訓だけを手順 3・4 の対象にし、急ぎの回で 2 回失敗した `deferred` の候補も処理する。`lastFullStartedAt` を書き換えず、急ぎの回の時計と `deferred`・`retry` の集合を変えない。回を終えるときに残った候補と教訓を求めて `improvement_retry_items` と `improvement_state.retry` に書き、起動時に動いていた回を止めたときは `lastStartedAt` 以降の候補と教訓から求め直す | ユースケース | `src/runner/modules/flow/usecase/lesson-round.ts` | 足す |
 | 拾う列 (同時に 3 会話まで) と 1 回きりの AI 呼び出し、会話 1 本の期限 15 分、失敗の記録とログ、拾えなかったときのできごとの理由に診断の値を添えること、候補の保存と急ぎの回の時計の開始。止めているあいだは会話が完了になったときの列への追加を止め、手動の回の分だけ列に足して拾う。止めているあいだの手動の回では `askLessons`・`extractConversation`・`runExtract`・`stopped` の enabled のゲートを通し、会話を閉じたときの `add` は止めたままにする。手順 2 の `add` は、実際に列に足した会話の ID を返す | ユースケース | `src/runner/modules/flow/usecase/lesson-queue.ts` | 足す |
@@ -603,7 +603,7 @@ AI には、教訓を拾うときに行動、条件、出来事を短い 1 文�
 | AI の `done`・設計の完了・マージの操作・PR の確認で工程が完了になったときに、合図 `conversationCompleted` を出し、スレッドを止める | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/pull-request/usecase/watch-pull-requests.ts`、`src/runner/modules/conversation/usecase/merge-approval.ts` | 足す |
 | 未読と再試行待ちの会話の読み出しを、完了 (`done`・`design_completed`) の会話とそのスレッド、自分で終えたスレッドに変える (取り下げの会話は除く) | インフラ (Repository) | `src/runner/modules/flow/adapter/lesson-repository.ts` | 足す |
 | AI の設定と会話の本文、ハーネスの目次、改善案の読み出し。未読と再試行待ちの会話の読み出し、失敗の記録の保存と消去、教訓・候補・読んだ位置・やり直しの対象の読み書き。候補を寄せた教訓の `updated_at` も更新する。起動時に動いていた回のやり直しの対象を求めるため、候補の `created_at` と教訓の `updated_at` を読む → settings, conversations, conversation_events, projects, lessons, lesson_candidates, lesson_scans, lesson_failures, improvement_retry_items, improvements | インフラ (Repository) | `src/runner/modules/flow/adapter/lesson-repository.ts` | 足す |
-| 1 回きりの呼び出しに、接続先と用途ごとのモデル指定を渡し、終了理由 (`Completion.finishReason`) を返す | インフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
+| 1 回きりの呼び出しに、接続先と用途ごとのモデル指定を渡し、終了理由 (`Completion.finishReason`) を返す | インフラ | `src/shared/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
 | 失敗の記録・再試行・拾う列の並列・やり直しの対象の記録・やり直しの回・起動時に止めた回のやり直しの対象の結合テスト | テスト | `src/runner/modules/flow/lesson-integration.test.ts` | 足す |
 | 回を組み立てて起動時に動かす | インフラ | `src/runner/main.ts` | 足す |
 | ランナーの知らせ `improvement_state` の形 | 共有 | `src/shared/ipc.ts` | 足す |

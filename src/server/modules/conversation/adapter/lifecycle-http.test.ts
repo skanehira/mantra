@@ -27,6 +27,7 @@ import {
 import { createRecapDependencies } from "../../recap/adapter/dependencies";
 import { createWorkspaceDependencies } from "../../workspace/adapter/dependencies";
 import { createWorktreeDependencies } from "../../workspace/adapter/worktree-dependencies";
+import { createConversationWorkspacePort } from "../../workspace/adapter/conversation-workspace-port";
 import { createLifecycleDependencies } from "./lifecycle-dependencies";
 import { FakeGit } from "../../../../test/fake-git";
 import type { LifecycleDependencies } from "../domain/lifecycle";
@@ -151,10 +152,12 @@ async function fixture(
         },
       },
       git: options.closing ?? fake.closingPort(),
-      worktrees: createWorktreeDependencies(() => database, {
-        git: fake.worktreePort(),
-        inboxChanged: () => {},
-      }),
+      workspace: createConversationWorkspacePort(
+        createWorktreeDependencies(() => database, {
+          git: fake.worktreePort(),
+          inboxChanged: () => {},
+        }),
+      ),
       log: () => {},
       withdraw: async ({ kind, ids }) => {
         const present = sqlite.prepare("SELECT id FROM notifications ORDER BY id").all();

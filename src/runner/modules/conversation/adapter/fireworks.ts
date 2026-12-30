@@ -5,8 +5,8 @@ import {
   type ModelInfo,
 } from "../../../../shared/agent";
 import { fireworksEnvironment } from "../../../../shared/env";
-import type { UsageWindowsAnswer, UsageWindowsError } from "../domain/agent-port";
-import type { Clock } from "../domain/clock";
+import type { UsageWindowsAnswer, UsageWindowsError } from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
 import { systemClock } from "./system-clock";
 
 const verifyUrl = "https://api.fireworks.ai/verifyApiKey";

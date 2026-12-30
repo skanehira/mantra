@@ -5,9 +5,9 @@ import {
   type Agent,
   type ApiProvider,
 } from "../../../../shared/agent";
-import type { AgentPort } from "../domain/agent-port";
-import type { Clock } from "../domain/clock";
-import type { ConversationStore } from "../domain/conversation-store";
+import type { AgentPort } from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
+import type { ConversationStore } from "../../../../shared/conversation/store";
 import { provisionalTitle, summaryTitle } from "../domain/title";
 import type { UpdateGate } from "../../../../shared/settings/update-gate";
 

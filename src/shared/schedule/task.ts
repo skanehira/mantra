@@ -7,13 +7,8 @@ import {
   type ApiProvider,
   type ResolvedAgent,
 } from "../agent";
-import {
-  formatLocalDateTime,
-  formatOffsetIso,
-  publicTiming,
-  type StoredTiming,
-  type Timing,
-} from "./timing";
+import { formatLocalDateTime, formatOffsetIso } from "./timing-format";
+import { publicTiming, type StoredTiming, type Timing } from "./timing-schema";
 
 export const maxTitleLength = 120;
 export const maxPromptLength = 8000;

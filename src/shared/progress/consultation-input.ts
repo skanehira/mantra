@@ -1,13 +1,11 @@
-import { objectOf } from "../activity/stage";
+import { developerMessageOrigins, objectOf } from "../activity/stage";
 import { consultationMarker as marker } from "./draft";
 import { timelineInputCommentSchema } from "./schema";
 
 export function consultationInput(value: unknown) {
   const payload = objectOf(value);
   if (
-    !["developer", "queued", "interrupt", "stock", "answer_text"].includes(
-      String(payload.origin),
-    ) ||
+    !(developerMessageOrigins as readonly string[]).includes(String(payload.origin)) ||
     typeof payload.text !== "string"
   )
     return { comments: [], texts: [] };

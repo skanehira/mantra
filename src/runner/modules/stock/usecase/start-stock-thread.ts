@@ -1,7 +1,8 @@
 import { agentFirstThreadMessage } from "../../../../shared/conversation/agent-switch";
 import type { StockSendReceipt } from "../../../../shared/stock-send-receipts";
-import type { Conversation } from "../../conversation/domain/conversation-store";
-import { activeStates, type ConversationRuntime } from "../../conversation/usecase/runtime";
+import type { Conversation } from "../../../../shared/conversation/store";
+import type { StockConversationPort } from "../domain/conversation-port";
+import { activeStates } from "../../../../shared/conversation/operation";
 import type { StockSendResponse } from "../../../../shared/stock";
 import { formatThreadQuestion } from "../domain/message-format";
 import type { OutgoingStock, OutgoingStockRepository } from "../domain/ports";
@@ -9,7 +10,7 @@ import { cancelledStockSend, stockChanged, StockSendRefused } from "./stock-send
 
 type QuestionResult = StockSendResponse["questions"][number];
 
-export function canForkStockHistory(runtime: ConversationRuntime, source: Conversation): boolean {
+export function canForkStockHistory(runtime: StockConversationPort, source: Conversation): boolean {
   const revision = runtime.store.handoffBoundary(source.id)?.seq ?? 0;
   if (revision > 0)
     return source.sessionId !== null && runtime.store.hasAgentTurn(source.id, revision);
@@ -29,7 +30,7 @@ export function canForkStockHistory(runtime: ConversationRuntime, source: Conver
 }
 
 export async function startStockThread(
-  runtime: ConversationRuntime,
+  runtime: StockConversationPort,
   repository: OutgoingStockRepository,
   source: Conversation,
   sourceSession: string | null,

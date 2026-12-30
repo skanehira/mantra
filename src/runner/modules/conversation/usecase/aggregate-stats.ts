@@ -4,7 +4,7 @@ import {
   type AggregatedConversation,
   type StatsConversationInput,
 } from "../../../../shared/stats/aggregate";
-import type { Clock } from "../domain/clock";
+import type { Clock } from "../../../../shared/clock";
 
 export type StatsFingerprint = {
   lastSeq: number;

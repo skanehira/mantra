@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-  formatLocalShort,
-  frequencyLabel,
   latestDueOccurrence,
   localParts,
   nextOccurrence,
-  validateTiming,
-} from "./timing";
+} from "../../../../shared/schedule/occurrence";
+import { formatLocalShort, frequencyLabel } from "../../../../shared/schedule/timing-format";
+import { validateTiming } from "../../../../shared/schedule/timing-validation";
 
 const tz = "Asia/Tokyo";
 const at = (iso: string) => Date.parse(iso);

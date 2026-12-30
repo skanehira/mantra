@@ -1,4 +1,4 @@
-import type { Conversation } from "./conversation-store";
+import type { Conversation } from "../../../../shared/conversation/store";
 
 export const stageInstructionsText = `この会話の工程を、mcp__mantra__report_conversation_stage で知らせてください。アプリは、この工程で一覧のどのカラムにこの会話を出すかを決めます。
 - 設計書を書き始めるか、設計の相談を始めたら design、設計のレビューを始めたら design_review

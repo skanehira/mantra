@@ -20,6 +20,7 @@ import {
 } from "../../../../shared/activity/background-wait";
 import {
   decideConversationStage,
+  developerMessageOrigins,
   type ConversationStage,
   type StagePullRequest,
 } from "../../../../shared/activity/stage";
@@ -44,7 +45,7 @@ import {
   ProjectRunBlocked,
   ProjectRunBusy,
   releaseCleanupFailure,
-} from "../domain/conversation-store";
+} from "../../../../shared/conversation/store";
 import { createWorktreeActivity } from "../../../../shared/workspace/sqlite-worktree-activity";
 import type { WorktreeActivityReservation } from "../../../../shared/workspace/worktree-activity";
 import { reserveProjectActivity } from "../../../../shared/project/sqlite-project-run-activity";
@@ -92,7 +93,7 @@ import {
   hasAgentTurn,
 } from "../../../../shared/conversation/sqlite-agent-switch";
 import type { Agent, ApiProvider } from "../../../../shared/agent";
-import type { OpenParams } from "../domain/agent-port";
+import type { OpenParams } from "../../../../shared/agent-port";
 import type {
   WorktreePreparationPhase,
   WorktreePreparationState,
@@ -108,7 +109,7 @@ import type {
   ReleaseCleanupFailure,
   SendResult,
   WorktreeRestoreTarget,
-} from "../domain/conversation-store";
+} from "../../../../shared/conversation/store";
 const acceptedInputPrefix = "runner-accepted-input:";
 const firstUserMessage =
   "NOT EXISTS (SELECT 1 FROM conversation_events u WHERE u.conversation_id=? AND u.type='user_message' AND u.seq<? AND NOT EXISTS (SELECT 1 FROM conversation_events r WHERE r.conversation_id=u.conversation_id AND r.type='retracted' AND json_extract(r.payload, '$.seq')=u.seq))";
@@ -1212,13 +1213,13 @@ export class SqliteConversationStore implements ConversationStore {
         `SELECT 1 FROM conversation_events e
          WHERE e.conversation_id = ? AND e.seq > ?
            AND (e.type = 'answer' OR (e.type = 'user_message'
-             AND json_extract(e.payload, '$.origin') IN ('developer','queued','interrupt','stock','answer_text')))
+             AND json_extract(e.payload, '$.origin') IN (${developerMessageOrigins.map(() => "?").join(", ")})))
            AND NOT EXISTS (SELECT 1 FROM conversation_events r
              WHERE r.conversation_id = e.conversation_id AND r.type = 'retracted'
                AND json_extract(r.payload, '$.seq') = e.seq)
          LIMIT 1`,
       )
-      .get(id, row.seq);
+      .get(id, row.seq, ...developerMessageOrigins);
     if (later) return null;
     return { seq: row.seq, text: row.text };
   }
@@ -1434,7 +1435,7 @@ export class SqliteConversationStore implements ConversationStore {
       );
     if (
       event.type === "user_message" &&
-      ["developer", "stock", "queued", "interrupt", "answer_text"].includes(event.payload.origin)
+      (developerMessageOrigins as readonly string[]).includes(event.payload.origin)
     )
       this.sqlite
         .prepare(

@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { AppToolRegistry } from "../../conversation/usecase/app-tool-registry";
+import { AppToolRegistry } from "../../../../shared/agent-tools";
 import { registerReviewFindingsTool } from "./review-findings-tool";
 
 const finding = {

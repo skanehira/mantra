@@ -31,12 +31,8 @@ import {
   toolResultContent,
 } from "../../../../shared/db/test-helpers";
 import type { AgentScript } from "../../../../shared/agent-script";
-import type {
-  AgentOutput,
-  AgentSession,
-  OpenParams,
-} from "../../../../runner/modules/conversation/domain/agent-port";
-import type { Clock } from "../../../../runner/modules/conversation/domain/clock";
+import type { AgentOutput, AgentSession, OpenParams } from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
 import { AgentRouter } from "../../../../runner/modules/conversation/adapter/agent-router";
 import { ScriptedAgent } from "../../../../runner/modules/conversation/adapter/scripted-agent";
 import { registerHistoryTools } from "../../../../runner/modules/conversation/adapter/history-tools";

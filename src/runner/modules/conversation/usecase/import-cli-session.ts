@@ -11,18 +11,15 @@ import type {
   WorktreeActivity,
   WorktreeActivityLease,
 } from "../../../../shared/workspace/worktree-activity";
-import type { Conversation, ConversationWorkspace } from "../domain/conversation-store";
+import type { Conversation, ConversationWorkspace } from "../../../../shared/conversation/store";
 import {
   CliForkOutcomeUnknown,
   CliHistoryNotFound,
   type CliHistoryPort,
   type CliSessionMetadata,
 } from "./cli-history-port";
-import {
-  CliWorktreePreparationFailed,
-  prepareCliWorktree,
-  worktreeCreationMatches,
-} from "./prepare-cli-worktree";
+import { worktreeCreationMatches } from "../../../../shared/workspace/worktree-conversation";
+import { CliWorktreePreparationFailed, prepareCliWorktree } from "./prepare-cli-worktree";
 import type { RestoreWorktreeGit } from "./restore-worktree";
 
 export type CliImportKey = { projectId: string; agent: FixedAgent; sourceSessionId: string };

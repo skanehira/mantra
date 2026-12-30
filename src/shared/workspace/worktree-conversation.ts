@@ -1,11 +1,7 @@
 import { basename, join, resolve } from "node:path";
 import type { Result } from "neverthrow";
-import type {
-  WorktreeActivity,
-  WorktreeActivityLease,
-} from "../../../../shared/workspace/worktree-activity";
-import { defaultWorktreeName } from "../../../../shared/workspace/worktree-creation";
-import { worktreeCreationMatches } from "./prepare-cli-worktree";
+import type { WorktreeActivity, WorktreeActivityLease } from "./worktree-activity";
+import { defaultWorktreeName } from "./worktree-creation";
 
 export type ReservationCreation = {
   directory: string;
@@ -13,6 +9,37 @@ export type ReservationCreation = {
   lockReason?: string;
   checkout?: string;
 };
+
+export function worktreeCreationMatches(input: {
+  creation: ReservationCreation | null;
+  directoryIdentity: string | null;
+  branch: string | null;
+  expectedBranch: string;
+  head: string | null;
+  locked: string | null;
+  creationComplete: boolean;
+  checkoutIdentity: string | null;
+}): boolean {
+  const {
+    creation,
+    directoryIdentity,
+    branch,
+    expectedBranch,
+    head,
+    locked,
+    creationComplete,
+    checkoutIdentity,
+  } = input;
+  if (!creation || directoryIdentity !== creation.directory) return false;
+  if (creation.checkout) return checkoutIdentity !== null && checkoutIdentity === creation.checkout;
+  if (!creation.lockReason) return false;
+  return (
+    branch === expectedBranch &&
+    head === creation.startCommit &&
+    (locked ?? "").trim() === creation.lockReason &&
+    creationComplete
+  );
+}
 
 export type ConversationWorktree = {
   id: string;

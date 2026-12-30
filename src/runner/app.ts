@@ -82,6 +82,9 @@ import type { Logger } from "../shared/log";
 import { agentScriptSchema } from "../shared/agent-script";
 import { createGhRunner } from "../shared/gh/gh-runner";
 import { ConversationRuntime } from "./modules/conversation/usecase/runtime";
+import type { ProjectStopPort } from "./modules/flow/domain/conversation-port";
+import type { ScheduleConversationPort } from "./modules/schedule/domain/conversation-port";
+import type { StockConversationPort } from "./modules/stock/domain/conversation-port";
 import { restoreWorktree } from "./modules/conversation/usecase/restore-worktree";
 import { createWorktreeActivity } from "../shared/workspace/sqlite-worktree-activity";
 import {
@@ -114,18 +117,18 @@ import { spawnCodex } from "./modules/conversation/adapter/codex-rpc";
 import { createImageStore } from "./modules/conversation/adapter/image-store";
 import { ChildProcesses } from "./modules/conversation/adapter/child-processes";
 import { systemClock } from "./modules/conversation/adapter/system-clock";
-import type { AgentHarness, AgentPort } from "./modules/conversation/domain/agent-port";
+import type { AgentHarness, AgentPort } from "../shared/agent-port";
 import { ChangeFeed } from "./modules/conversation/adapter/change-feed";
 import { createIpcRoutes, type IpcExtensions } from "./modules/conversation/adapter/ipc-routes";
 import { reserveRunnerSocket } from "./modules/conversation/adapter/ipc-socket";
-import type { Clock } from "./modules/conversation/domain/clock";
+import type { Clock } from "../shared/clock";
 import { registerAskTool } from "./modules/recap/adapter/ask-tool";
 import { createScheduleRepository } from "./modules/schedule/adapter/schedule-repository";
 import { defaultRetentionLimits, type RetentionLimits } from "./modules/schedule/domain/retention";
 import { createScheduleService } from "./modules/schedule/usecase/schedule-service";
 import { registerScheduleTools } from "./modules/schedule/adapter/schedule-tools";
 import { createScheduleIpcRoutes } from "./modules/schedule/adapter/ipc-routes";
-import { systemTimeZone } from "../shared/schedule/timing";
+import { systemTimeZone } from "../shared/schedule/occurrence";
 import { editConversationInstructions } from "./modules/schedule/domain/edit-conversation";
 import { questionGuidance } from "./modules/recap/domain/question-guidance";
 import { TitleSummaries } from "./modules/conversation/usecase/summarize-title";
@@ -213,6 +216,50 @@ function runnerDatabaseBusy(sqlite: OpenedDatabase["sqlite"]): boolean {
   )
     return true;
   return false;
+}
+
+function createProjectStopPort(runtime: ConversationRuntime): ProjectStopPort {
+  return {
+    store: runtime.store,
+    get closing() {
+      return runtime.closing;
+    },
+    serial: (id, operation, callerCancelled, options) =>
+      runtime.serial(id, operation, callerCancelled, options),
+    turnRunning: (id) => runtime.turnRunning(id),
+    interrupt: (id, intent) => runtime.interrupt(id, intent),
+    record: (id, events, before, unchanged, beforeCommit) =>
+      runtime.record(id, events, before, unchanged, beforeCommit),
+    timers: runtime.timers,
+  };
+}
+
+function createScheduleConversationPort(runtime: ConversationRuntime): ScheduleConversationPort {
+  return {
+    store: runtime.store,
+    send: (id, input) => runtime.send(id, input),
+    start: (input, firstInput) => runtime.start(input, firstInput),
+  };
+}
+
+function createStockConversationPort(runtime: ConversationRuntime): StockConversationPort {
+  return {
+    store: runtime.store,
+    get closing() {
+      return runtime.closing;
+    },
+    releases: runtime.releases,
+    serial: (id, operation, callerCancelled, options) =>
+      runtime.serial(id, operation, callerCancelled, options),
+    record: (id, events, before, unchanged, beforeCommit) =>
+      runtime.record(id, events, before, unchanged, beforeCommit),
+    partsChanged: (id, parts) => runtime.partsChanged(id, parts),
+    restoreWorktree: (id) => runtime.restoreWorktree(id),
+    deliver: (id, input, acceptance, options) => runtime.deliver(id, input, acceptance, options),
+    start: (input, firstInput) => runtime.start(input, firstInput),
+    runOptions: runtime.runOptions,
+    options: runtime.options,
+  };
 }
 
 export async function startRunnerApp(options: {
@@ -416,6 +463,9 @@ export async function startRunnerApp(options: {
         });
       },
     });
+    const projectStopPort = createProjectStopPort(runtime);
+    const scheduleConversationPort = createScheduleConversationPort(runtime);
+    const stockConversationPort = createStockConversationPort(runtime);
     const lessonRepo = createLessonRepository(database, ulid, harnessSource, (id) =>
       runtime.turnRunning(id),
     );
@@ -490,7 +540,7 @@ export async function startRunnerApp(options: {
     const scheduleLog = (message: string, error?: unknown) =>
       log({ level: "warn", component: "runner.schedule", message, error });
     const schedule = createScheduleService({
-      runtime,
+      runtime: scheduleConversationPort,
       repo: createScheduleRepository(database.sqlite, {
         ...defaultRetentionLimits,
         ...options.scheduleRetention,
@@ -1032,10 +1082,11 @@ export async function startRunnerApp(options: {
       { pid: process.pid, started_at: clock.now(), version: "0.0.0" },
       {
         cliImports,
-        sendStock: createStockSender(database.db, runtime),
-        proposeThreadFinish: (id, cancelled) => proposeThreadFinish(runtime, id, cancelled),
-        threadFinishRefusal: (id) => threadFinishRefusal(runtime, id),
-        stopProject: (id, cancelled) => stopProject(runtime, id, cancelled),
+        sendStock: createStockSender(database.db, stockConversationPort),
+        proposeThreadFinish: (id, cancelled) =>
+          proposeThreadFinish(stockConversationPort, id, cancelled),
+        threadFinishRefusal: (id) => threadFinishRefusal(stockConversationPort, id),
+        stopProject: (id, cancelled) => stopProject(projectStopPort, id, cancelled),
         aggregateStats: () => statsAggregate.aggregateNow(),
         improvements: createImprovementHandler({
           operations: improvementOps,

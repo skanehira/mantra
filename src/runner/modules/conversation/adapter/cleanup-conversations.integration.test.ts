@@ -16,7 +16,7 @@ import {
   selectCleanupConversationIds,
 } from "./cleanup-conversations";
 import { startCleanupSchedule } from "../usecase/cleanup-schedule";
-import type { Clock } from "../domain/clock";
+import type { Clock } from "../../../../shared/clock";
 
 function fixture() {
   const home = createTempHome();

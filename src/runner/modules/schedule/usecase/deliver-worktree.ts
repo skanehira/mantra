@@ -1,8 +1,9 @@
 import { resolve } from "node:path";
 import { err, ok, type Result } from "neverthrow";
 import type { Agent, ApiProvider } from "../../../../shared/agent";
+import type { SendInput } from "../../../../shared/conversation/operation";
 import { worktreeFetchNotice } from "../../../../shared/workspace/worktree-preparation";
-import type { ConversationRuntime, SendInput } from "../../conversation/usecase/runtime";
+import type { ScheduleConversationPort } from "../domain/conversation-port";
 import {
   chooseWorktree,
   cleanupPrepared,
@@ -15,7 +16,7 @@ import {
   type ReservationCreation,
   type WorktreePreparationDependencies,
   type WorktreeReservationOps,
-} from "../../conversation/usecase/worktree-conversation";
+} from "../../../../shared/workspace/worktree-conversation";
 import type { TargetProject } from "./deliver";
 
 export type ScheduleWorktreeReservation = {
@@ -228,7 +229,7 @@ export async function prepareScheduleWorktree(
 }
 
 export type LaunchScheduleConversationInput = {
-  runtime: ConversationRuntime;
+  runtime: ScheduleConversationPort;
   repo: ScheduleWorktreeRepository;
   taskId: string;
   project: TargetProject;

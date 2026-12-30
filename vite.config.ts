@@ -6,8 +6,10 @@ import { availableParallelism } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite-plus";
+import type { OxlintOverride } from "vite-plus/lint";
 import { normalizePath, type Plugin, type ViteDevServer } from "vite";
 import { launchDevRunner } from "./scripts/dev-runner";
+import { sharedNodeBoundaryPatterns } from "./scripts/shared-node-boundary";
 import {
   allowsRequestAuthority,
   restrictNetworkAccess,
@@ -163,6 +165,189 @@ const buildOutDirs = {
 const testCpuShare = 0.5;
 const expectedConcurrentTestRuns = 3;
 
+const testExcludeFiles = [
+  "**/*.test.ts",
+  "**/*.test.tsx",
+  "**/*test-support*.ts",
+  "**/*test-fixture*.ts",
+  "**/test/**",
+];
+
+const frameworkImportGroup = [
+  "hono",
+  "hono/*",
+  "@hono/*",
+  "drizzle-orm",
+  "drizzle-orm/*",
+  "better-sqlite3",
+  "react",
+  "react/*",
+  "react-dom",
+  "react-dom/*",
+  "react-router",
+  "react-router/*",
+  "swr",
+  "swr/*",
+];
+
+const domainFrameworkPaths = [
+  {
+    name: "ws",
+    message:
+      "Clean Architecture 違反: domain 層はフレームワーク・IO ライブラリに依存できない。IO は関数注入 (DI) で外側から渡す。",
+  },
+];
+const usecaseFrameworkPaths = [
+  {
+    name: "ws",
+    message:
+      "Clean Architecture 違反: usecase 層はフレームワーク・IO ライブラリに依存できない。IO は関数注入 (DI) で外側から渡す。",
+  },
+];
+
+const domainLayerPatterns = [
+  {
+    group: [
+      "**/adapter/**",
+      "**/adapters/**",
+      "**/infrastructure/**",
+      "**/infra/**",
+      "**/presentation/**",
+      "**/middleware/**",
+      "**/routes/**",
+      "**/db/**",
+      "**/usecase/**",
+      "**/usecases/**",
+      "**/application/**",
+      "**/front/**",
+      "**/server/**",
+      "**/runner/**",
+    ],
+    message:
+      "Clean Architecture 違反: domain 層は外側のレイヤに依存できない。domain に Port (interface) を定義し、外側に Adapter 実装を置いて DI で繋ぐ。",
+  },
+  {
+    group: frameworkImportGroup,
+    message:
+      "Clean Architecture 違反: domain 層はフレームワーク・IO ライブラリに依存できない。IO は関数注入 (DI) で外側から渡す。",
+  },
+];
+
+const usecaseLayerPatterns = [
+  {
+    group: [
+      "**/adapter/**",
+      "**/adapters/**",
+      "**/infrastructure/**",
+      "**/infra/**",
+      "**/presentation/**",
+      "**/middleware/**",
+      "**/routes/**",
+      "**/db/**",
+      "**/front/**",
+      "**/server/**",
+      "**/runner/**",
+    ],
+    message:
+      "Clean Architecture 違反: usecase 層は外側のレイヤに依存できない。domain の Port (interface) を介して DI で受け取る。",
+  },
+  {
+    group: frameworkImportGroup,
+    message:
+      "Clean Architecture 違反: usecase 層はフレームワーク・IO ライブラリに依存できない。IO は関数注入 (DI) で外側から渡す。",
+  },
+];
+
+const adapterBoundaryPattern = {
+  group: ["**/adapter/**"],
+  message:
+    "コンテキスト境界違反: 他のコンテキストの adapter を import できない。共有する契約は src/shared に置く。",
+};
+
+const runnerContexts = [
+  "conversation",
+  "flow",
+  "pull-request",
+  "recap",
+  "schedule",
+  "settings",
+  "stock",
+];
+const serverContexts = [
+  "conversation",
+  "flow",
+  "ime",
+  "inbox",
+  "recap",
+  "schedule",
+  "settings",
+  "stock",
+  "workspace",
+];
+
+const runnerProcessBoundaryPattern = {
+  group: ["**/server/**"],
+  message:
+    "プロセス境界違反: ランナーは画面のサーバーを import できない。共有する型と規則は src/shared に置く。",
+};
+const serverProcessBoundaryPattern = {
+  group: ["**/runner/**"],
+  message:
+    "プロセス境界違反: 画面のサーバーはランナーを import できない。共有する型と規則は src/shared に置く。",
+};
+
+function contextBoundaryOverrides(
+  processName: string,
+  baseDir: string,
+  contexts: readonly string[],
+  processBoundaryPattern: { group: string[]; message: string },
+): OxlintOverride[] {
+  return contexts.flatMap((context) => {
+    const crossContextPattern = {
+      group: contexts.filter((other) => other !== context).map((other) => `../../${other}/**`),
+      message: `依存の向き違反: ${processName}の ${context} は他のコンテキストに依存できない。共有する型・Port・規則は src/shared に置き、組み立ては app.ts で行う。`,
+    };
+    return [
+      {
+        files: [`${baseDir}/${context}/domain/**`],
+        excludeFiles: testExcludeFiles,
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: domainFrameworkPaths,
+              patterns: [processBoundaryPattern, crossContextPattern, ...domainLayerPatterns],
+            },
+          ],
+        },
+      },
+      {
+        files: [`${baseDir}/${context}/usecase/**`],
+        excludeFiles: testExcludeFiles,
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: usecaseFrameworkPaths,
+              patterns: [processBoundaryPattern, crossContextPattern, ...usecaseLayerPatterns],
+            },
+          ],
+        },
+      },
+      {
+        files: [`${baseDir}/${context}/adapter/**`],
+        excludeFiles: testExcludeFiles,
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            { patterns: [processBoundaryPattern, crossContextPattern, adapterBoundaryPattern] },
+          ],
+        },
+      },
+    ];
+  });
+}
+
 export default defineConfig({
   cacheDir: "node_modules/.vite-dev",
 
@@ -281,6 +466,11 @@ export default defineConfig({
                   message:
                     "境界違反: src/front は src/server と src/runner を import できない。通信は HTTP と WebSocket で行い、共有する型は src/shared に置く。",
                 },
+                {
+                  group: [...sharedNodeBoundaryPatterns],
+                  message:
+                    "境界違反: src/front は Node 専用の共有モジュールを import できない。ブラウザで動く型と関数は src/shared のブラウザ向けのモジュールに置く。",
+                },
               ],
             },
           ],
@@ -291,51 +481,7 @@ export default defineConfig({
         rules: {
           "no-restricted-imports": [
             "error",
-            {
-              patterns: [
-                {
-                  group: [
-                    "**/adapter/**",
-                    "**/adapters/**",
-                    "**/infrastructure/**",
-                    "**/infra/**",
-                    "**/presentation/**",
-                    "**/middleware/**",
-                    "**/routes/**",
-                    "**/db/**",
-                    "**/usecase/**",
-                    "**/usecases/**",
-                    "**/application/**",
-                    "**/front/**",
-                    "**/server/**",
-                    "**/runner/**",
-                  ],
-                  message:
-                    "Clean Architecture 違反: domain 層は外側のレイヤに依存できない。domain に Port (interface) を定義し、外側に Adapter 実装を置いて DI で繋ぐ。",
-                },
-                {
-                  group: [
-                    "hono",
-                    "hono/*",
-                    "@hono/*",
-                    "drizzle-orm",
-                    "drizzle-orm/*",
-                    "better-sqlite3",
-                    "ws",
-                    "react",
-                    "react/*",
-                    "react-dom",
-                    "react-dom/*",
-                    "react-router",
-                    "react-router/*",
-                    "swr",
-                    "swr/*",
-                  ],
-                  message:
-                    "Clean Architecture 違反: domain 層はフレームワーク・IO ライブラリに依存できない。IO は関数注入 (DI) で外側から渡す。",
-                },
-              ],
-            },
+            { paths: domainFrameworkPaths, patterns: domainLayerPatterns },
           ],
         },
       },
@@ -344,48 +490,7 @@ export default defineConfig({
         rules: {
           "no-restricted-imports": [
             "error",
-            {
-              patterns: [
-                {
-                  group: [
-                    "**/adapter/**",
-                    "**/adapters/**",
-                    "**/infrastructure/**",
-                    "**/infra/**",
-                    "**/presentation/**",
-                    "**/middleware/**",
-                    "**/routes/**",
-                    "**/db/**",
-                    "**/front/**",
-                    "**/server/**",
-                    "**/runner/**",
-                  ],
-                  message:
-                    "Clean Architecture 違反: usecase 層は外側のレイヤに依存できない。domain の Port (interface) を介して DI で受け取る。",
-                },
-                {
-                  group: [
-                    "hono",
-                    "hono/*",
-                    "@hono/*",
-                    "drizzle-orm",
-                    "drizzle-orm/*",
-                    "better-sqlite3",
-                    "ws",
-                    "react",
-                    "react/*",
-                    "react-dom",
-                    "react-dom/*",
-                    "react-router",
-                    "react-router/*",
-                    "swr",
-                    "swr/*",
-                  ],
-                  message:
-                    "Clean Architecture 違反: usecase 層はフレームワーク・IO ライブラリに依存できない。IO は関数注入 (DI) で外側から渡す。",
-                },
-              ],
-            },
+            { paths: usecaseFrameworkPaths, patterns: usecaseLayerPatterns },
           ],
         },
       },
@@ -399,18 +504,7 @@ export default defineConfig({
           "**/test/**",
         ],
         rules: {
-          "no-restricted-imports": [
-            "error",
-            {
-              patterns: [
-                {
-                  group: ["**/runner/**"],
-                  message:
-                    "プロセス境界違反: 画面のサーバーはランナーを import できない。共有する型と規則は src/shared に置く。",
-                },
-              ],
-            },
-          ],
+          "no-restricted-imports": ["error", { patterns: [serverProcessBoundaryPattern] }],
         },
       },
       {
@@ -423,18 +517,7 @@ export default defineConfig({
           "**/test/**",
         ],
         rules: {
-          "no-restricted-imports": [
-            "error",
-            {
-              patterns: [
-                {
-                  group: ["**/server/**"],
-                  message:
-                    "プロセス境界違反: ランナーは画面のサーバーを import できない。共有する型と規則は src/shared に置く。",
-                },
-              ],
-            },
-          ],
+          "no-restricted-imports": ["error", { patterns: [runnerProcessBoundaryPattern] }],
         },
       },
       {
@@ -509,65 +592,18 @@ export default defineConfig({
           ],
         },
       },
-      {
-        files: ["src/runner/modules/conversation/**"],
-        excludeFiles: [
-          "**/*.test.ts",
-          "**/*.test.tsx",
-          "**/*test-support*.ts",
-          "**/*test-fixture*.ts",
-          "**/test/**",
-        ],
-        rules: {
-          "no-restricted-imports": [
-            "error",
-            {
-              patterns: [
-                {
-                  group: [
-                    "../../stock/**",
-                    "../../flow/**",
-                    "../../pull-request/**",
-                    "../../recap/**",
-                    "../../settings/**",
-                    "../../workspace/**",
-                  ],
-                  message:
-                    "依存の向き違反: conversation は他のコンテキストに依存できない。組み立ては src/runner/app.ts で注入する。",
-                },
-              ],
-            },
-          ],
-        },
-      },
-      {
-        files: [
-          "src/server/modules/workspace/**",
-          "src/server/modules/inbox/**",
-          "src/server/modules/stock/**",
-        ],
-        excludeFiles: [
-          "**/*.test.ts",
-          "**/*.test.tsx",
-          "**/*test-support*.ts",
-          "**/*test-fixture*.ts",
-          "**/test/**",
-        ],
-        rules: {
-          "no-restricted-imports": [
-            "error",
-            {
-              patterns: [
-                {
-                  group: ["../../conversation/**"],
-                  message:
-                    "依存の向き違反: このコンテキストは conversation に依存できない。共有する規則は src/shared に置く。",
-                },
-              ],
-            },
-          ],
-        },
-      },
+      ...contextBoundaryOverrides(
+        "ランナー",
+        "src/runner/modules",
+        runnerContexts,
+        runnerProcessBoundaryPattern,
+      ),
+      ...contextBoundaryOverrides(
+        "画面のサーバー",
+        "src/server/modules",
+        serverContexts,
+        serverProcessBoundaryPattern,
+      ),
     ],
   },
 

@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import type { BackgroundTaskEntry } from "./agent-port";
+import type { BackgroundTaskEntry } from "../../../../shared/agent-port";
 import {
   backgroundTaskCount,
   backgroundTasksRecord,

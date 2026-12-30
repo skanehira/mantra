@@ -1,6 +1,6 @@
 import type { ServerMessage } from "../../../shared/ws";
 import type { ScheduleTaskView } from "../../../shared/schedule/api";
-import { systemTimeZone } from "../../../shared/schedule/timing";
+import { systemTimeZone } from "../../../shared/schedule/occurrence";
 import type { ScheduleApi } from "./api";
 
 export type ScheduleListState = {

@@ -2,7 +2,8 @@ import { useRef, useState, useSyncExternalStore } from "react";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: ポップオーバーの外を押したことと Esc を画面全体で受ける
 import { useEffect } from "react";
 import type { ScheduleTaskSummary } from "../../../shared/schedule/task";
-import { formatLocalShort, systemTimeZone } from "../../../shared/schedule/timing";
+import { systemTimeZone } from "../../../shared/schedule/occurrence";
+import { formatLocalShort } from "../../../shared/schedule/timing-format";
 import { NfIcon } from "../NfIcon";
 
 export function sortScheduleTasks(tasks: readonly ScheduleTaskSummary[]): ScheduleTaskSummary[] {

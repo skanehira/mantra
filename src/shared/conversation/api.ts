@@ -4,7 +4,10 @@ import {
   agentRevisionSchema,
   agentSchema,
   type Agent,
+  modelIdSchema,
 } from "../agent";
+import { mergeStatusSchema } from "./merge-status";
+import { prMergeStatusSchema } from "./pr-merge-status";
 import { backgroundWaitKinds, type WaitTaskView } from "../activity/background-wait";
 import { publicStatusLineSchema, type PublicStatusLine } from "../status-line";
 import { z } from "zod";
@@ -49,10 +52,10 @@ export const restoreConversationDraftSchema = z
   );
 export type RestoreConversationDraft = z.infer<typeof restoreConversationDraftSchema>;
 
-const modelOverrideSchema = z
-  .string()
-  .regex(/^[A-Za-z0-9._:-]{1,100}$/)
-  .nullable();
+export const conversationKindSchema = z.enum(["chat", "thread"]);
+export type ConversationKind = z.infer<typeof conversationKindSchema>;
+
+const modelOverrideSchema = modelIdSchema.nullable();
 export const switchConversationAgentSchema = z
   .strictObject({
     agent: agentSchema,
@@ -393,6 +396,8 @@ export const conversationSnapshotSchema = z
   .object({
     conversation: publicConversationSchema,
     currentStage: z.enum(conversationStageEventStages).nullable().optional(),
+    merge: mergeStatusSchema.nullable().catch(null),
+    prMerge: prMergeStatusSchema.nullable().catch(null),
     relatedConversations: z.array(relatedConversationSchema).optional(),
     agentSwitchPreview: z.object({ handoff: z.boolean(), discardsAnswers: z.boolean() }).optional(),
     draft: draftReceiptSchema.nullable(),

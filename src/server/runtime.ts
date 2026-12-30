@@ -39,6 +39,7 @@ import {
 import type { TerminalDependencies } from "./modules/workspace/domain/terminal-ports";
 import { connectTerminal } from "./modules/workspace/adapter/terminal-ws";
 import { WorktreePreparationRunner } from "./modules/workspace/adapter/worktree-preparation-runner";
+import { createConversationWorkspacePort } from "./modules/workspace/adapter/conversation-workspace-port";
 
 export type UpgradeHandler = (request: IncomingMessage, socket: Duplex, head: Buffer) => void;
 
@@ -460,18 +461,20 @@ export function getLifecycleDependencies(): LifecycleDependencies {
   lifecycleDependencies ??= createLifecycleDependencies({
     database: getDatabase,
     runner: getRunnerLink(),
-    worktrees: createWorktreeDependencies(getDatabase, {
-      ...(worktreeGit && { git: worktreeGit }),
-      terminals: terminalSessions,
-      inboxChanged: (projectIds) => getWsHub().inbox([], projectIds, false),
-      log: (message, error) =>
-        writeRuntimeLog({
-          level: "warn",
-          component: "server.worktree",
-          message,
-          ...(error === undefined ? {} : { error }),
-        }),
-    }),
+    workspace: createConversationWorkspacePort(
+      createWorktreeDependencies(getDatabase, {
+        ...(worktreeGit && { git: worktreeGit }),
+        terminals: terminalSessions,
+        inboxChanged: (projectIds) => getWsHub().inbox([], projectIds, false),
+        log: (message, error) =>
+          writeRuntimeLog({
+            level: "warn",
+            component: "server.worktree",
+            message,
+            ...(error === undefined ? {} : { error }),
+          }),
+      }),
+    ),
     log: writeRuntimeLog,
     now,
     withdraw: (target) => getWsHub().withdrawNotifications(target),

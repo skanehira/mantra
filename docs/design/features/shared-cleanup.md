@@ -127,6 +127,7 @@ mantra の共有のコードの契約と境界を機械で守れる形に整え�
 | `RunOptions` と配達の型・`prepareAcceptance` | `runner/modules/conversation/usecase/run-options.ts` | `src/shared/conversation/run-options.ts` | stock、conversation |
 | `OperationError`・`DeliveryError`・`SendInput`・`InputAcceptance`・`DeliveryOptions`・`activeStates`・`conflict`・`InputRefused`・`withConversationAdmission` を移し、`start` の入力の型を `StartInput` として切り出す | `runner/modules/conversation/usecase/runtime.ts`、`runner/modules/conversation/usecase/start.ts` | `src/shared/conversation/operation.ts` | flow、stock、conversation |
 | `EndWorktreeTarget` | `server/modules/workspace/domain/worktree-ports.ts` | `src/shared/workspace/end-worktree-target.ts` | conversation、workspace |
+| worktree の作成予約と照合、作成、片付け、予約の再開の規則 (`worktree-conversation.ts`) | `runner/modules/conversation/usecase/worktree-conversation.ts` | `src/shared/workspace/worktree-conversation.ts` | conversation、schedule |
 | `workspaceNotFound` | `server/modules/workspace/usecase/workspaces.ts` | `src/shared/api/workspaces.ts` | conversation、workspace |
 
 #### 組み立てで注入する操作
@@ -134,7 +135,7 @@ mantra の共有のコードの契約と境界を機械で守れる形に整え�
 | コンテキスト | Port の置き場所 | 注入する操作 | 組み立てる場所 |
 | --- | --- | --- | --- |
 | ランナー flow | `src/runner/modules/flow/domain/conversation-port.ts` | 会話の実行を止める操作: 会話の読み出し、実行中かの確認、`closing` の状態、直列化 (更新中の操作を許す指定を含む)、停止、割り込み、記録、タイマーの取り消し (`ProjectStopPort`) | `src/runner/app.ts` |
-| ランナー schedule | `src/runner/modules/schedule/domain/conversation-port.ts` | 既存の会話へ送る・新しい会話を始める (`ScheduleConversationPort`) | `src/runner/app.ts` |
+| ランナー schedule | `src/runner/modules/schedule/domain/conversation-port.ts` | 会話を読む (`store`)・既存の会話へ送る・新しい会話を始める (`ScheduleConversationPort`) | `src/runner/app.ts` |
 | ランナー stock | `src/runner/modules/stock/domain/conversation-port.ts` | ストックが使う会話の操作: 会話の読み書き (`store`)、`closing`、`releases`、直列化 (`serial`)、`record`、`partsChanged`、`restoreWorktree`、配達 (`deliver`)、開始 (`start`)、`RunOptions` への登録と配達の準備 (`runOptions`)、時計・ID・ログ・画像・AI の実行の Port (`options`) (`StockConversationPort`) | `src/runner/app.ts` |
 | 画面のサーバー conversation | `src/server/modules/conversation/domain/workspace-port.ts` | worktree の予約・予約の取り消し・読み出し・作成中の確認と、終わった会話の worktree とマージの片付け (`ConversationWorkspacePort`) | `src/server/runtime.ts`、`src/server/main.ts`、`src/server/dev.ts`、`src/server/app.ts` |
 | 画面のサーバー stock | 新しい Port は作らない | `readFile` が受け取る共有の型 `WorkspaceReadDependencies` に合わせる | `src/server/main.ts`、`src/server/dev.ts` |
@@ -207,13 +208,13 @@ mantra の共有のコードの契約と境界を機械で守れる形に整え�
 | worktree の片付けの対象の型 | 共有 | `src/shared/workspace/end-worktree-target.ts` | 作る |
 | ワークスペースが見つからないときのエラー | 共有 | `src/shared/api/workspaces.ts` | 足す |
 | 会話の実行を止める操作の Port | ドメイン | `src/runner/modules/flow/domain/conversation-port.ts` | 作る |
-| 定期タスクが会話を送る・始める操作の Port | ドメイン | `src/runner/modules/schedule/domain/conversation-port.ts` | 作る |
+| 定期タスクが会話を読む・送る・始める操作の Port | ドメイン | `src/runner/modules/schedule/domain/conversation-port.ts` | 作る |
 | ストックが会話を扱う操作の Port | ドメイン | `src/runner/modules/stock/domain/conversation-port.ts` | 作る |
 | 画面のサーバーの会話が worktree とマージの片付けを頼む Port | ドメイン | `src/server/modules/conversation/domain/workspace-port.ts` | 作る |
 | ランナーの Port の組み立てと注入 | 組み立て | `src/runner/app.ts` | 足す |
 | 画面のサーバーの Port の組み立てと注入 | 組み立て | `src/server/runtime.ts`、`src/server/main.ts`、`src/server/dev.ts`、`src/server/app.ts` | 足す |
 | 止める会話の Port を使う | ユースケース | `src/runner/modules/flow/usecase/stop-project.ts` | 足す |
-| 送る・始める Port を使う | ユースケース | `src/runner/modules/schedule/usecase/deliver.ts` | 足す |
+| 会話を読む・送る・始める Port を使う | ユースケース | `src/runner/modules/schedule/usecase/deliver.ts`、`src/runner/modules/schedule/usecase/deliver-worktree.ts` | 足す |
 | 会話を扱う Port を使う | ユースケース | `src/runner/modules/stock/usecase/send-stock.ts`、`src/runner/modules/stock/usecase/start-stock-thread.ts`、`src/runner/modules/stock/usecase/propose-thread-finish.ts`、`src/runner/modules/stock/usecase/stock-send-refused.ts` | 足す |
 | 会話を扱う Port を使う | アダプター | `src/runner/modules/stock/adapter/dependencies.ts` | 足す |
 | worktree とマージの片付けの Port を使う | アダプター | `src/server/modules/conversation/adapter/lifecycle-dependencies.ts`、`src/server/modules/conversation/adapter/worktrees.ts` | 足す |

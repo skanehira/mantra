@@ -13,7 +13,7 @@ import {
   type TargetKind,
   type TaskStatus,
 } from "../../../../shared/schedule/task";
-import { publicTiming, storedTimingSchema } from "../../../../shared/schedule/timing";
+import { publicTiming, storedTimingSchema } from "../../../../shared/schedule/timing-schema";
 import { conversationEndedSql } from "../../../../shared/activity/stage-sql";
 import {
   defaultRetentionLimits,
@@ -21,8 +21,8 @@ import {
   type DeliveryStamp,
   type RetentionLimits,
 } from "../domain/retention";
-import type { ReservationCreation } from "../../conversation/usecase/worktree-conversation";
-import type { ConversationWorktree } from "../../conversation/usecase/worktree-conversation";
+import type { ReservationCreation } from "../../../../shared/workspace/worktree-conversation";
+import type { ConversationWorktree } from "../../../../shared/workspace/worktree-conversation";
 import type { ScheduleWorktreeReservation } from "../usecase/deliver-worktree";
 
 type TaskRow = {

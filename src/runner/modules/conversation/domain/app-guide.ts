@@ -1,4 +1,4 @@
-import type { Conversation } from "./conversation-store";
+import type { Conversation } from "../../../../shared/conversation/store";
 
 export const appGuideText = `このアプリ (mantra) の機能の説明です。尋ねられたらこの説明で答え、頼まれたら対応するツールを使ってください。
 

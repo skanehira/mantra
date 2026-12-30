@@ -7,7 +7,7 @@ import type {
   CompleteError,
   Completion,
   OpenParams,
-} from "../runner/modules/conversation/domain/agent-port";
+} from "../shared/agent-port";
 import type { ScriptedAgent } from "../runner/modules/conversation/adapter/scripted-agent";
 import { turnEnd } from "../runner/modules/conversation/adapter/scripted-agent";
 

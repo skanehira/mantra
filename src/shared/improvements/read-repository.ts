@@ -95,14 +95,25 @@ const messageView = (row: {
   createdAt: row.createdAt,
 });
 
-export function createImprovementReader(database: () => OpenedDatabase) {
-  function readImprovement(opened: OpenedDatabase, row: Row): Improvement {
+type LessonRow = ReturnType<typeof readLessons>[number];
+
+function readSetting(opened: OpenedDatabase, key: string): string {
+  const value = opened.db.select().from(settings).where(eq(settings.key, key)).get()?.value;
+  return typeof value === "string" ? value : "";
+}
+
+export function createImprovementReader(
+  database: () => OpenedDatabase,
+  dependencies: { readLessons?: typeof readLessons } = {},
+) {
+  const loadLessons = dependencies.readLessons ?? readLessons;
+  function readImprovement(
+    opened: OpenedDatabase,
+    row: Row,
+    allLessons: ReadonlyMap<string, LessonRow>,
+    personalRepository: string,
+  ): Improvement {
     const { db } = opened;
-    const allLessons = new Map(readLessons(opened).map((lesson) => [lesson.id, lesson]));
-    const setting = (key: string) => {
-      const value = db.select().from(settings).where(eq(settings.key, key)).get()?.value;
-      return typeof value === "string" ? value : "";
-    };
     const project =
       row.projectId === null
         ? null
@@ -118,7 +129,7 @@ export function createImprovementReader(database: () => OpenedDatabase) {
       row.target === "project"
         ? (project?.name ?? "")
         : row.target === "personal"
-          ? setting("personal_repository")
+          ? personalRepository
           : row.repositoryPath
             ? basename(row.repositoryPath)
             : "";
@@ -275,7 +286,10 @@ export function createImprovementReader(database: () => OpenedDatabase) {
         .orderBy(asc(improvements.createdAt))
         .all()
         .sort((a, b) => b.createdAt - a.createdAt);
-      return rows.map((row) => readImprovement(opened, row));
+      if (rows.length === 0) return [];
+      const allLessons = new Map(loadLessons(opened).map((lesson) => [lesson.id, lesson]));
+      const personalRepository = readSetting(opened, "personal_repository");
+      return rows.map((row) => readImprovement(opened, row, allLessons, personalRepository));
     },
     lastApply(): LastApply | null {
       return readLastApply(database());
@@ -284,7 +298,9 @@ export function createImprovementReader(database: () => OpenedDatabase) {
       const opened = database();
       const row = opened.db.select().from(improvements).where(eq(improvements.id, id)).get();
       if (!row) return null;
-      return readImprovement(opened, row);
+      const allLessons = new Map(loadLessons(opened).map((lesson) => [lesson.id, lesson]));
+      const personalRepository = readSetting(opened, "personal_repository");
+      return readImprovement(opened, row, allLessons, personalRepository);
     },
     async file(itemId: string): Promise<ImprovementFileResult> {
       const opened = database();

@@ -32,7 +32,7 @@ import type {
   CompleteParams,
   UsageWindowsAnswer,
   SubagentHistory,
-} from "../domain/agent-port";
+} from "../../../../shared/agent-port";
 
 export type ShellCommand = (
   command: string,
@@ -86,7 +86,7 @@ export class ScriptedAgent implements AgentPort {
   readonly refusedQuestions: { requestId: string; message: string }[] = [];
   readonly permissionDecisions: {
     requestId: string;
-    decision: import("../domain/agent-port").PermissionDecision;
+    decision: import("../../../../shared/agent-port").PermissionDecision;
   }[] = [];
   readonly sent: { sessionId: string; text: string; additionalContext?: string }[] = [];
   readonly stoppedTasks: string[] = [];

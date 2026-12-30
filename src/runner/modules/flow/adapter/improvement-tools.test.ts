@@ -11,7 +11,7 @@ import {
   improvementThreadRefusal,
 } from "../../../../shared/improvements/tools";
 import { updateGateMessage } from "../../../../shared/settings/update-gate";
-import { AppToolRegistry } from "../../conversation/usecase/app-tool-registry";
+import { AppToolRegistry } from "../../../../shared/agent-tools";
 import { createImprovementActions } from "../usecase/improvement-actions";
 import type { ImprovementOperationError } from "../usecase/improvement-items";
 import { registerImprovementTools } from "./improvement-tools";

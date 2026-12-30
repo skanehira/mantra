@@ -21,7 +21,7 @@ import {
   type ScheduleDeliveryView,
   type ScheduleTaskView,
 } from "../../../shared/schedule/api";
-import { systemTimeZone } from "../../../shared/schedule/timing";
+import { systemTimeZone } from "../../../shared/schedule/occurrence";
 import type { CreateScheduleTaskBody, PatchScheduleTaskBody } from "../../../shared/schedule/api";
 
 const problem = z.object({

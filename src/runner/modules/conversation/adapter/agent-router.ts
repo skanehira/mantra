@@ -1,7 +1,7 @@
 import { err, ok } from "neverthrow";
 import type { Agent, AgentModels, ApiProvider } from "../../../../shared/agent";
-import type { AgentPort, CompleteParams, OpenParams } from "../domain/agent-port";
-import type { Clock } from "../domain/clock";
+import type { AgentPort, CompleteParams, OpenParams } from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
 import { systemClock } from "./system-clock";
 
 const modelCacheMs = 10 * 60_000;

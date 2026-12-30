@@ -2,7 +2,7 @@ import type { ChildProcess, ChildProcessWithoutNullStreams } from "node:child_pr
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type { z } from "zod";
-import type { Clock } from "../domain/clock";
+import type { Clock } from "../../../../shared/clock";
 import { readChildOutput } from "./child-output";
 import { codexProtocol } from "./codex-protocol";
 

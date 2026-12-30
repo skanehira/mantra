@@ -1,7 +1,8 @@
 import { err, ok, type Result } from "neverthrow";
-import type { ConversationRuntime, OperationError } from "./runtime";
-import type { PermissionDecision } from "../domain/agent-port";
-import { conflict } from "./runtime";
+import type { ConversationRuntime } from "./runtime";
+import { type OperationError } from "../../../../shared/conversation/operation";
+import type { PermissionDecision } from "../../../../shared/agent-port";
+import { conflict } from "../../../../shared/conversation/operation";
 export function permission(
   this: ConversationRuntime,
   id: string,

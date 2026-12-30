@@ -10,7 +10,7 @@ import type {
 } from "../usecase/get-stats";
 import type { RunnerLink } from "../../../runner-link";
 import { unavailableRunnerError } from "../../../../shared/ipc";
-import { workspaceNotFound } from "../../workspace/usecase/workspaces";
+import { workspaceNotFound } from "../../../../shared/api/workspaces";
 
 const aggregateTimeoutMs = 120_000;
 const aggregateMissingRouteMessage = "ランナーを更新してから、もう一度集計してください。";

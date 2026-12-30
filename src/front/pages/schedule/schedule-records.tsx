@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import useSWR from "swr";
 import type { ScheduleDeliveryView } from "../../../shared/schedule/api";
 import type { ServerMessage } from "../../../shared/ws";
-import { formatLocalDateTime } from "../../../shared/schedule/timing";
+import { formatLocalDateTime } from "../../../shared/schedule/timing-format";
 import type { ScheduleApi } from "../../lib/schedule/api";
 import { Skeleton } from "../../shell/loading";
 

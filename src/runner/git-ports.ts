@@ -6,7 +6,7 @@ import type { ImprovementGit } from "./modules/flow/domain/improvement-git-port"
 import type { ImplementationGit } from "./modules/conversation/usecase/start-implementation";
 import { createImplementationGit } from "./modules/conversation/adapter/implementation-git";
 import type { WorktreeChanges } from "./modules/conversation/adapter/worktree-changes";
-import type { MergeGit } from "./modules/conversation/domain/merge-approval";
+import type { MergeGit } from "../shared/conversation/merge-approval";
 
 export type RunnerGitPorts = {
   workspace: RestoreWorktreeGit;

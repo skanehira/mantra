@@ -1471,7 +1471,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 
 | 処理 | 層 | 実装先ファイル | 作る / 足す |
 | --- | --- | --- | --- |
-| 状態の移り変わり、届ける規則、回答の文字列の組み立て (共有する純粋な関数は `src/shared/conversation/` に置く) | ドメイン | `src/runner/modules/conversation/domain/run-state.ts`、`src/runner/modules/conversation/domain/stop-reason.ts`、`src/server/modules/conversation/domain/lifecycle.ts`、`src/shared/conversation/answers.ts` | 足す |
+| 状態の移り変わり、届ける規則、回答の文字列の組み立て (共有する純粋な関数は `src/shared/conversation/` に置く) | ドメイン | `src/runner/modules/conversation/domain/run-state.ts`、`src/shared/conversation/stop-reason.ts`、`src/server/modules/conversation/domain/lifecycle.ts`、`src/shared/conversation/answers.ts` | 足す |
 | 会話を始める → conversations、worktrees、worktree_preparations | ユースケース | `src/server/modules/conversation/usecase/start-conversation.ts` | 足す |
 | 指示を送る・預かった指示を直す・取り消す → queued_instructions、stock_items と drafts (取り消しで戻す) | ユースケース | `src/server/modules/conversation/usecase/send-message.ts`、`src/server/modules/conversation/usecase/edit-queue.ts` | 足す |
 | 書きかけの保存 → drafts | ユースケース | `src/server/modules/conversation/usecase/save-draft.ts` | 足す |
@@ -1480,9 +1480,9 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | 画像の読み出し (`GET /api/conversations/:id/images/:imageId`。スレッドは親の会話も探す) | ユースケース | `src/server/modules/conversation/usecase/read-image.ts` | 作る |
 | 画像の読み出しのルート | API ハンドラ | `src/server/modules/conversation/adapter/http.ts` | 足す |
 | 画像をデータベースから読み書きする口 (`ImageStorage` に読み出しを足し、保存の戻り値を形式とバイト数にする) と、その実物 (`image_blobs` と `conversation_images` を使う) | ドメインの Port とインフラ | `src/server/modules/conversation/domain/ports.ts`、`src/server/modules/conversation/adapter/dependencies.ts`、`src/shared/images/store.ts` | 足す |
-| ツールの結果の画像の取り出し (SDK の結果のブロックから)、`AgentOutput` の型 | インフラとドメイン | `src/runner/modules/conversation/adapter/sdk-message-mapping.ts`、`src/runner/modules/conversation/domain/agent-port.ts` | 足す |
+| ツールの結果の画像の取り出し (SDK の結果のブロックから)、`AgentOutput` の型 | インフラとドメイン | `src/runner/modules/conversation/adapter/sdk-message-mapping.ts`、`src/shared/agent-port.ts` | 足す |
 | ツールの結果の画像の保存と記録 → conversation_events (`tool_result`) | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
-| 画像をデータベースに書く口 (Port に書き込みを足し、保存した形式とバイト数を返す) と、その実物 (`image_blobs` と `conversation_images` に保存する) | ドメインの Port とインフラ | `src/runner/modules/conversation/domain/image-port.ts`、`src/runner/modules/conversation/adapter/image-store.ts` | 足す |
+| 画像をデータベースに書く口 (Port に書き込みを足し、保存した形式とバイト数を返す) と、その実物 (`image_blobs` と `conversation_images` に保存する) | ドメインの Port とインフラ | `src/shared/images/ports.ts`、`src/runner/modules/conversation/adapter/image-store.ts` | 足す |
 | `tool_result` の記録の形 | 共有 | `src/shared/events.ts` | 足す |
 | ツールの結果の本文の API (`GET /api/conversations/:id/events/:seq/content`) と、イベントの応答と配信から `tool_result` の本文を外して行数 (`lines`) を入れること | API ハンドラと共有 | `src/server/modules/conversation/adapter/http.ts`、`src/server/modules/conversation/adapter/repository.ts`、`src/shared/events.ts`、`src/server/ws-hub.ts` | 足す |
 | 偽物の台本の画像付きの結果 | インフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
@@ -1504,7 +1504,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | スマホの質問の表示 (選択肢の記号・名前・説明・推奨の印・選択肢にない自由記述の入力欄) | UI | `src/front/phone/screens/ConversationScreen.tsx` | 足す |
 | 質問の選択肢に `recommended` を足す | 共有 | `src/shared/events.ts` | 足す |
 | `ask_developer` の質問の案内文 (選択肢を構造で渡す書き方) | ドメイン | `src/runner/modules/recap/domain/question-guidance.ts` | 足す |
-| 質問の記録、回答を待つこと、回答の文の組み立て → conversation_events (`question`)、questions、conversations (`run_state`) | ユースケース | `src/runner/modules/conversation/usecase/ask-developer.ts` | 作る |
+| 質問の記録、回答を待つこと、回答の文の組み立て → conversation_events (`question`)、questions、conversations (`run_state`) | ユースケース・共有 | `src/runner/modules/conversation/usecase/ask-developer.ts`、`src/shared/recap/ask-developer.ts` | 作る |
 | ハーネスの質問の規約とスキルの手順 (選択肢を構造で渡す形) | ハーネス | `harness/guidelines/core/questions.md`、`harness/skills/dev-feat-spec/SKILL.md`、`harness/skills/dev-feat-spec/references/templates.md`、`harness/skills/dev-feat-spec/references/sketch-capture.md`、`harness/skills/dev-spec/SKILL.md`、`harness/skills/dev-spec/references/ui-sketch.md`、`harness/skills/dev-spec/references/feasibility-check.md`、`harness/skills/dev-spec/references/issue-template.md`、`harness/skills/dev-spec/references/poc-verification.md`、`harness/skills/dev-spec/references/user-story.md` | 足す |
 | UI スケッチの質問の区画 (PC とスマホ) | 文書 | `docs/design/UI_SKETCH.html` | 足す |
 | 要約の行が持つ記録の `seq` の一覧、位置の記憶で記録の行が無いときにその一覧を持つ行を探すこと | UI (土台) | `src/front/buffer/line.ts`、`src/front/buffer/seq-index.ts` | 足す |
@@ -1539,12 +1539,12 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | スキルとコマンドの一覧の記憶 (取り方は `features/runtime.md`「候補の一覧の取り方」) | インフラ | `src/runner/modules/conversation/adapter/command-cache.ts` | 足す |
 | 仮の題名の切り出しと、要約の題名の整え方 (最初の空でない行だけを残す、囲む引用符と末尾の句点を除く、コードポイントで 40 文字に切る。入出力を持たない関数) | ドメイン | `src/runner/modules/conversation/domain/title.ts` | 作る |
 | 題名の要約 (合図 `inputRecorded` で最初の指示かを問い合わせ、会話の接続先で要約し、整えた題名を書いて `conversation_parts` (`title`) を知らせる。30 秒の時間切れ、止めるときの中断、失敗のログ) | ユースケース | `src/runner/modules/conversation/usecase/summarize-title.ts` | 作る |
-| 仮の題名の書き込みを `title.ts` の切り出しに替える。記録が `chat` の会話の最初の指示かの問い合わせと、仮の題名のときだけ題名を書き換える口 → conversations (`title`) | ドメインの Port とインフラ | `src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
+| 仮の題名の書き込みを `title.ts` の切り出しに替える。記録が `chat` の会話の最初の指示かの問い合わせと、仮の題名のときだけ題名を書き換える口 → conversations (`title`) | ドメインの Port とインフラ | `src/shared/conversation/store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | 題名の要約の組み立て、合図 `inputRecorded` からの呼び出し、止めるときの中断。テストで題名の要約の `complete` を偽物に差し替えるオプション | 組み立て | `src/runner/app.ts` | 足す |
 | 開発者が付ける題名の検査と整え方 (前後の空白を除き、空・100 文字・改行と制御文字を順に調べて理由を返す。入出力を持たない関数) | 共有のドメイン | `src/shared/conversation/title.ts` | 作る |
 | 題名を変える API の要求と応答の Zod のスキーマ、ランナーへの中継の口 | 共有・API ハンドラ | `src/shared/conversation/api.ts`、`src/shared/ipc.ts`、`src/server/modules/conversation/adapter/http.ts`、`src/runner/modules/conversation/adapter/ipc-routes.ts` | 足す |
 | 開発者の題名の変更 (会話の直列処理で題名と変えた時刻を書き、`conversation_parts` (`title`) を知らせる。スレッドなら親の会話に `conversation_parts` (`threads`) も知らせる) | ユースケース | `src/runner/modules/conversation/usecase/rename-title.ts` | 作る |
-| 題名と変えた時刻を書く口。要約の書き換え・仮の題名の書き込み・最初の指示の取り消しで題名を空に戻す処理に、変えた時刻が空であることを条件に足す → conversations (`title`、`title_edited_at`) | ドメインの Port とインフラ | `src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
+| 題名と変えた時刻を書く口。要約の書き換え・仮の題名の書き込み・最初の指示の取り消しで題名を空に戻す処理に、変えた時刻が空であることを条件に足す → conversations (`title`、`title_edited_at`) | ドメインの Port とインフラ | `src/shared/conversation/store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | `conversations.title_edited_at` の列とマイグレーション | インフラ | `src/shared/db/schema.ts` | 足す |
 | 題名の変更のユースケースを会話の実行の操作として持たせ、`POST /conversations/:id/title` から呼ぶ | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 題名の欄の遷移 (「状態機械: 題名の欄」の表。入出力を持たない関数) | ドメイン | `src/front/lib/conversation/title-field.ts` | 作る |
@@ -1581,21 +1581,21 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | 書きかけの同期と未送信の扱い | UI | `src/front/lib/conversation/draft-sync.ts` | 足す |
 | 送った発言の取り消し (中断、SDK の会話の作り直し、`retracted` の記録、書きかけへの戻し) → conversation_events、conversations、drafts。取り消せるかの判定は記録を受け取る純粋な関数に置く | ユースケースとドメイン | `src/runner/modules/conversation/usecase/retract.ts`、`src/runner/modules/conversation/domain/retract.ts` | 作る |
 | 取り消せる発言の `retract` の記録と、同じ `client_id` の送り直しを断る判定 | ユースケース | `src/runner/modules/conversation/usecase/send.ts` | 足す |
-| `AgentSession.send` の `uuid`、`OpenParams.resumeAt`、`AgentOutput` の `prompt_started` の型と、偽物の Agent SDK | ドメイン (Port) | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
+| `AgentSession.send` の `uuid`、`OpenParams.resumeAt`、`AgentOutput` の `prompt_started` の型と、偽物の Agent SDK | ドメイン (Port) | `src/shared/agent-port.ts` | 足す |
 | `AgentSession.send` の `uuid`、`OpenParams.resumeAt` と `initializationResult()` の確認、`prompt_started` の写し | インフラ | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | 記録の種類 `retracted` と `user_message` の `retract` | 共有 | `src/shared/events.ts` | 足す |
 | 画面の API の工場関数に取り消しを足す | インフラ | `src/front/lib/conversation/api.ts` | 足す |
 | 取り消しの API ハンドラと、ランナーへの操作 | API ハンドラ | `src/server/modules/conversation/adapter/message-routes.ts` | 足す |
 | PC の会話の u で直前の発言を取り消し、`retracted` の発言を出さない。u は、送った発言・届く前の指示の dd・ストックの印の dd のうち、最後に行った操作に働く | UI | `src/front/lib/conversation/session.ts`、`src/front/lib/conversation/keymap.ts`、`src/front/lib/conversation/conversation-store.ts`、`src/front/buffer/controller.ts`、`src/front/lib/stock/workspace.tsx` | 足す |
-| 会話の種類ごとに渡すツールの組 (「会話の種類ごとに渡すツール」) と、渡していないツールの呼び出しを断ること | ユースケース (ツールの口) | `src/runner/modules/conversation/usecase/app-tool-registry.ts` | 足す |
+| 会話の種類ごとに渡すツールの組 (「会話の種類ごとに渡すツール」) と、渡していないツールの呼び出しを断ること | ユースケース (ツールの口) | `src/shared/agent-tools.ts` | 足す |
 | AI が新しい会話に送った最初の指示 (`origin` が `delegation`) を「mantra」の札で出す | UI | `src/front/lib/conversation/lines.ts` | 足す |
-| 仮の題名を書くのを、最初の指示 (`inputRecorded` を出す発言) のときだけにする → conversations (`title`) | ドメインの Port とインフラ | `src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
+| 仮の題名を書くのを、最初の指示 (`inputRecorded` を出す発言) のときだけにする → conversations (`title`) | ドメインの Port とインフラ | `src/shared/conversation/store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | 最初の指示の出どころ `delegation` と、記録の形 | 共有 | `src/shared/events.ts` | 足す |
-| 計画の組み立ての指示の文 (issue ごとの木の立て方と止まったときの記録) と、それを計画ツールを渡す会話の追加の指示に足すこと | ドメイン・配線 | `src/runner/modules/conversation/domain/timeline-instructions.ts`, `src/runner/modules/conversation/usecase/run-options.ts` | 足す |
+| 計画の組み立ての指示の文 (issue ごとの木の立て方と止まったときの記録) と、それを計画ツールを渡す会話の追加の指示に足すこと | ドメイン・配線 | `src/runner/modules/conversation/domain/timeline-instructions.ts`, `src/shared/conversation/run-options.ts` | 足す |
 | 履歴ツールの入力の検査と発言の取得 | アダプター | `src/runner/modules/conversation/adapter/history-tools.ts` | 足す |
 | 発言の検索と抜粋、履歴の読み方を AI に伝える指示 | ドメイン | `src/runner/modules/conversation/domain/history.ts`、`src/runner/modules/conversation/domain/history-instructions.ts` | 足す |
 | 履歴ツールと追加の指示の登録 | 配線 | `src/runner/app.ts` | 足す |
-| 質問のキャンセルの停止の記録 (`stopped` の `question_cancelled`) と停止の意図 | ドメインと共有 | `src/shared/events.ts`、`src/runner/modules/conversation/domain/stop-reason.ts` | 足す |
+| 質問のキャンセルの停止の記録 (`stopped` の `question_cancelled`) と停止の意図 | ドメインと共有 | `src/shared/events.ts`、`src/shared/conversation/stop-reason.ts` | 足す |
 | 質問のキャンセル (保留を「開発者が質問をキャンセルしました」で解く、送る前の回答の消去、質問の回答済み、停止) | ユースケース | `src/runner/modules/conversation/usecase/answers.ts`、`src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 質問のキャンセルのランナーの口と画面のサーバーのルート | API ハンドラ | `src/runner/modules/conversation/adapter/ipc-routes.ts`、`src/server/modules/conversation/adapter/http.ts` | 足す |
 | 質問のキャンセルの API クライアント、操作、画面の操作の登録 | UI | `src/front/lib/conversation/api.ts`、`src/front/lib/conversation/types.ts`、`src/front/lib/conversation/actions.ts`、`src/front/lib/conversation/keymap.ts`、`src/front/lib/conversation/session.ts` | 足す |

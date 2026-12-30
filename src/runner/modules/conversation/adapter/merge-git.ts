@@ -7,7 +7,7 @@ import { runCommand, type CommandResult } from "../../../../shared/command";
 import type { GitRunner } from "../../../../shared/workspace/git-cli";
 import { gitMessage, isolatedMergeTree } from "../../../../shared/workspace/isolated-merge-tree";
 import { createWorktreeChanges } from "./worktree-changes";
-import type { MergeGit } from "../domain/merge-approval";
+import type { MergeGit } from "../../../../shared/conversation/merge-approval";
 
 const outputLineLimit = 20;
 const outputCharLimit = 2000;

@@ -1,7 +1,7 @@
-import type { UsageWindowsAnswer } from "../domain/agent-port";
+import type { UsageWindowsAnswer } from "../../../../shared/agent-port";
 import type { Agent } from "../../../../shared/agent";
-import type { ConversationStore } from "../domain/conversation-store";
-import type { RateLimit } from "../domain/stop-reason";
+import type { ConversationStore } from "../../../../shared/conversation/store";
+import type { RateLimit } from "../../../../shared/conversation/stop-reason";
 import { answeredWindow, updateUsageWindows, type UsageWindowsDeps } from "./usage-windows";
 export function recordRateLimit(store: ConversationStore, rate: RateLimit, now: number): void {
   store.saveRateLimit({

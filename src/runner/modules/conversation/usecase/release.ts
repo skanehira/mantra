@@ -1,7 +1,8 @@
 import { err, ok, type Result } from "neverthrow";
-import type { ConversationRuntime, OperationError } from "./runtime";
+import type { ConversationRuntime } from "./runtime";
+import { type OperationError } from "../../../../shared/conversation/operation";
 import type { RunState } from "../../../../shared/events";
-import { activeStates } from "./runtime";
+import { activeStates } from "../../../../shared/conversation/operation";
 export function release(
   this: ConversationRuntime,
   id: string,

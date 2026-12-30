@@ -203,8 +203,8 @@ Codex は、サブエージェントの定義に TOML の設定ファイルを�
 | ランナーがアプリのリポジトリの場所を求め、ハーネスの置き場所に使う。`MANTRA_APP_REPOSITORY` をランナーが読む | インフラ・共有 | `src/runner/main.ts`、`src/shared/env.ts` | 足す |
 | 教訓の目次を、ハーネスの原本の読み出しから作る | アダプター | `src/runner/modules/flow/adapter/lesson-repository.ts` | 足す |
 | 実装スキルの名前の付け方を、ハーネスの原本から判定する | インフラ | `src/runner/app.ts` | 足す |
-| 実行を開くたびに、`OpenParams.harness` にハーネスのディレクトリを入れ、会話の実行に追加の指示を渡す | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts`、`src/runner/modules/conversation/usecase/runtime.ts` | 足す |
-| `OpenParams.harness` の型 (ハーネスのディレクトリ) | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
+| 実行を開くたびに、`OpenParams.harness` にハーネスのディレクトリを入れ、会話の実行に追加の指示を渡す | ユースケース | `src/shared/conversation/run-options.ts`、`src/runner/modules/conversation/usecase/runtime.ts` | 足す |
+| `OpenParams.harness` の型 (ハーネスのディレクトリ) | ドメイン | `src/shared/agent-port.ts` | 足す |
 | 会話の実行と一覧だけを取る呼び出しに `options.plugins` を渡す | アダプター | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | Codex に、ハーネスのサブエージェントの TOML (`harness/codex-agents/<名前>.toml`) の上書きと `skills/extraRoots/set` を渡す (`features/agent.md`「ハーネスの渡し方」) | アダプター・インフラ | `src/runner/modules/conversation/adapter/codex-app-server.ts`、`src/runner/app.ts` | 足す |
 | 追加の指示の文を返す (プラグインの名前は `harness` に固定) | ドメイン | `src/runner/modules/settings/domain/harness-instructions.ts` | 足す |

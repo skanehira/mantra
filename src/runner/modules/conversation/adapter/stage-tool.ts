@@ -7,7 +7,7 @@ import {
   type StageApprovalInput,
   type StageReportResult,
 } from "../../../../shared/activity/stage";
-import type { AppToolRegistry } from "../usecase/app-tool-registry";
+import type { AppToolRegistry } from "../../../../shared/agent-tools";
 import type { WorktreeChanges } from "./worktree-changes";
 
 const input = {

@@ -2,9 +2,9 @@ import type { TimelineEntry } from "../../../../shared/progress/schema";
 import { replayTaskSpans } from "../../../../shared/progress/timeline-replay";
 import type { Agent, ApiProvider } from "../../../../shared/agent";
 import type { TaskCategory } from "../../../../shared/stats/categories";
-import type { AgentPort } from "../domain/agent-port";
-import type { Clock } from "../domain/clock";
-import type { ConversationKind } from "../domain/conversation-store";
+import type { AgentPort } from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
+import type { ConversationKind } from "../../../../shared/conversation/api";
 import { updateGateRetryMs, type UpdateGate } from "../../../../shared/settings/update-gate";
 import {
   readCategoryPairs,

@@ -630,21 +630,21 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 | --- | --- | --- | --- |
 | エージェントの値の Zod のスキーマと画面の名前 | 共有 | `src/shared/agent.ts` | 作る |
 | `projects.agent` は null を許し、列の既定も null にする。`conversations.agent` は `claude` を既定にして、null を許さない (SQL は `src/shared/db/migrations/` に Drizzle Kit が作る) → projects, conversations | 共有 | `src/shared/db/schema.ts` | 足す |
-| `AgentPort` の呼び出しに `agent` を足す。`models()` を足す。`OpenParams.model` を文字列にする。`turn_end` に実行時のモデル別の内訳を渡せるようにする。`prompt_started` と `resumeAt` に番の ID を足す。`OpenParams` に `readOnlyTools` (`roots`) と `effort` を足す | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
+| `AgentPort` の呼び出しに `agent` を足す。`models()` を足す。`OpenParams.model` を文字列にする。`turn_end` に実行時のモデル別の内訳を渡せるようにする。`prompt_started` と `resumeAt` に番の ID を足す。`OpenParams` に `readOnlyTools` (`roots`) と `effort` を足す | ドメイン | `src/shared/agent-port.ts` | 足す |
 | Claude Code の改善案の AI のセッション (`tools` に `Read`・`Grep`・`Glob`、`allowDangerouslySkipPermissions: true`、`roots` の外を断る `PreToolUse` のフック、`settingSources` と `settings.enabledPlugins`、`options.effort`) と、1 回きりの呼び出しのシステムプロンプトと `maxTurns: 2` | アダプター | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | Codex の改善案の AI のセッション (`approvalPolicy: "never"`、`sandbox: "read-only"`、機能の無効化、`turn/start` の `effort`) と、1 回きりの呼び出しのシステムプロンプト | アダプター | `src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
 | 読み取り専用のセッションの開き方と `roots` の外のパスの拒否、1 回きりの呼び出しのシステムプロンプトと `maxTurns` のテスト | テスト | `src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts`、`src/runner/modules/conversation/adapter/codex-app-server.test.ts` | 足す |
 | 呼び出しの `agent` で実物を選ぶ `AgentPort` | アダプター | `src/runner/modules/conversation/adapter/agent-router.ts` | 作る |
-| 会話の行を作るときの `agent` の決め方と、実行を開くときのモデルの決め方 (「エージェントとモデルの選び方」) | ユースケース | `src/runner/modules/conversation/usecase/start.ts`、`src/runner/modules/conversation/usecase/run-options.ts`、`src/runner/modules/conversation/usecase/fork.ts` | 足す |
-| 会話の `agent` の読み書き → conversations | アダプター | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/runner/modules/conversation/domain/conversation-store.ts` | 足す |
+| 会話の行を作るときの `agent` の決め方と、実行を開くときのモデルの決め方 (「エージェントとモデルの選び方」) | ユースケース | `src/runner/modules/conversation/usecase/start.ts`、`src/shared/conversation/run-options.ts`、`src/runner/modules/conversation/usecase/fork.ts` | 足す |
+| 会話の `agent` の読み書き → conversations | アダプター | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/shared/conversation/store.ts` | 足す |
 | 会話の設定の API、入力の検査、画面とランナー間の中継 | 共有・API ハンドラ | `src/shared/conversation/api.ts`、`src/shared/ipc.ts`、`src/server/modules/conversation/adapter/http.ts`、`src/runner/modules/conversation/adapter/ipc-routes.ts` | 足す |
 | エージェント変更の直列処理と履歴から作る引き継ぎ | ユースケース | `src/runner/modules/conversation/usecase/switch-agent.ts` | 作る |
 | 引き継ぎと履歴ツールに使う発言の抽出、質問と回答の整形、引き継ぐ本文の文字数の制限 | 共有 | `src/shared/conversation/sqlite-agent-switch.ts`、`src/shared/conversation/answers.ts`、`src/shared/conversation/agent-handoff.ts` | 足す |
 | 引き継ぐ引用と今回の指示を区別し、Codex に渡す指示だけのツール名を変換する | ユースケース・アダプター | `src/runner/modules/conversation/usecase/switch-agent.ts`、`src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
-| 変更の番号の読み出し、会話と区切りの保存、公開する変更条件 | インフラ | `src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/shared/conversation/sqlite-public-conversation.ts`、`src/shared/events.ts` | 足す |
+| 変更の番号の読み出し、会話と区切りの保存、公開する変更条件 | インフラ | `src/shared/conversation/store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/shared/conversation/sqlite-public-conversation.ts`、`src/shared/events.ts` | 足す |
 | 変更前の未回答の質問と許可の確認を閉じる。古い要求は断る | 共有・API ハンドラ・ユースケース | `src/shared/conversation/sqlite-question.ts`、`src/server/modules/conversation/adapter/message-routes.ts`、`src/runner/modules/conversation/usecase/answers.ts` | 足す |
 | 変更番号つきの指示とストックの送信、競合時の再取得 | 共有・API ハンドラ・ユースケース | `src/shared/conversation/api.ts`、`src/shared/ipc.ts`、`src/server/modules/conversation/adapter/message-routes.ts`、`src/runner/modules/conversation/adapter/ipc-routes.ts`、`src/runner/modules/stock/usecase/send-stock.ts` | 足す |
-| 開いている Codex の実行に裏の端末が残っていないか調べる | Port とアダプター | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
+| 開いている Codex の実行に裏の端末が残っていないか調べる | Port とアダプター | `src/shared/agent-port.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
 | エージェント変更後の利用量と状況の表示 | ユースケース・API ハンドラ | `src/runner/modules/conversation/usecase/status-line.ts`、`src/server/modules/conversation/adapter/usage-routes.ts` | 足す |
 | 最初の入力の組み立てと、区切りを越える再開点・取り消し・分岐の制限 | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/usecase/retract.ts`、`src/runner/modules/conversation/usecase/fork.ts`、`src/runner/modules/stock/usecase/start-stock-thread.ts` | 足す |
 | PC とスマホが共用する設定フォーム。引き継ぎの案内には本文を切り詰める処理と同じ上限を使う | UI | `src/front/components/conversation/ConversationSettings.tsx` | 足す |
@@ -689,7 +689,7 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 | 偽物の台本のキー `fireworks_available` (省略時は真) で Fireworks の利用可否を指定できるようにする。Ollama Cloud の `ollama_available` と同じ扱いにする | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | Fireworks の番と単発生成のトークンを、利用量の画面の「Fireworks」の行に数える (API の `provider` に `fireworks` を足す) | ドメイン・共有・UI | `src/server/modules/conversation/domain/usage.ts`、`src/shared/api/usage.ts`、`src/front/pages/usage.tsx` | 足す |
 | モデル指定の保存・取得、変更の番号 → conversations, conversation_events | 共有、ユースケース | `src/shared/events.ts`、`src/shared/ipc.ts`、`src/shared/conversation/api.ts`、`src/shared/conversation/sqlite-agent-switch.ts`、`src/runner/modules/conversation/usecase/switch-agent.ts` | 足す |
-| 実行の開き直しと候補 → conversations | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts`、`src/runner/modules/conversation/usecase/runtime.ts`、`src/shared/conversation/agent-switch.ts` | 足す |
+| 実行の開き直しと候補 → conversations | ユースケース | `src/shared/conversation/run-options.ts`、`src/runner/modules/conversation/usecase/runtime.ts`、`src/shared/conversation/agent-switch.ts` | 足す |
 | 会話ごとの接続先・モデル選択、古い表示からの誤送信防止 | UI | `src/front/components/conversation/ConversationSettings.tsx`、`src/front/lib/conversation/conversation-store.ts`、`src/front/lib/conversation/api.ts`、`src/front/lib/conversation/lines.ts` | 足す |
 | 会話の設定の選択欄をボタンと候補の一覧にし、PC のダイアログのキー操作 (j / k・Enter・Esc・Tab) を扱う。候補の一覧の開閉とフォーカスの移動 | UI | `src/front/components/conversation/ConversationSettings.tsx` | 足す |
 

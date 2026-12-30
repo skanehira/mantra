@@ -5,7 +5,10 @@ import type {
   WorktreeActivity,
   WorktreeActivityLease,
 } from "../../../../shared/workspace/worktree-activity";
-import type { WorktreeRestoreStore, WorktreeRestoreTarget } from "../domain/conversation-store";
+import type {
+  WorktreeRestoreStore,
+  WorktreeRestoreTarget,
+} from "../../../../shared/conversation/store";
 import {
   existingWorktreeAction,
   restoreDecision,

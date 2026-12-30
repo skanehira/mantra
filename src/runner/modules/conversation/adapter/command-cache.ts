@@ -1,5 +1,5 @@
 import type { Agent, ApiProvider } from "../../../../shared/agent";
-import type { Command } from "../domain/agent-port";
+import type { Command } from "../../../../shared/agent-port";
 type CommandKey = {
   projectId: string;
   agent: Agent;

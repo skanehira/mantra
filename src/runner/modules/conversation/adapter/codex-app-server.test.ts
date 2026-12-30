@@ -15,7 +15,7 @@ import { replayTimeline } from "../../../../shared/progress/timeline-replay";
 import { createTimelineMcp, timelineMcpTokenKey } from "./timeline-mcp";
 import { expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
-import type { AgentOutput, AppTool, OpenParams } from "../domain/agent-port";
+import type { AgentOutput, AppTool, OpenParams } from "../../../../shared/agent-port";
 import { codexProtocol } from "./codex-protocol";
 import { CodexAppServer } from "./codex-app-server";
 import type { CodexConnection, CodexRpcEvents } from "./codex-rpc";

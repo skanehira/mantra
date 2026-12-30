@@ -1,4 +1,4 @@
-import type { AgentPort } from "../../../../runner/modules/conversation/domain/agent-port";
+import type { AgentPort } from "../../../../shared/agent-port";
 import { err } from "neverthrow";
 import { WsHub, type HubClient } from "../../../ws-hub";
 import type { ServerMessage } from "../../../../shared/ws";

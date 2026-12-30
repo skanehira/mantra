@@ -13,8 +13,8 @@ import type {
   MergeApprovalStore,
   MergeApprovalWorktree,
   MergeQueueRow,
-} from "../domain/merge-approval";
-import { mergeInterruptedMessage } from "../domain/merge-approval";
+} from "../../../../shared/conversation/merge-approval";
+import { mergeInterruptedMessage } from "../../../../shared/conversation/merge-approval";
 import type { MergePhase } from "../../../../shared/conversation/merge-status";
 import { backgroundWaitSchema } from "../../../../shared/activity/background-wait";
 

@@ -7,8 +7,8 @@ import {
 } from "../../../../shared/db/test-helpers";
 import { hashImageBytes } from "../../../../shared/images/store";
 import type { AgentScript } from "../../../../shared/agent-script";
-import type { AppToolResult } from "../domain/agent-port";
-import type { Clock } from "../domain/clock";
+import type { AppToolResult } from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
 import { ScriptedAgent } from "./scripted-agent";
 import { SqliteConversationStore } from "./sqlite-conversation-store";
 import { createImageStore } from "./image-store";

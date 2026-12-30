@@ -6,12 +6,8 @@ import {
   ClaudeAgentSdk,
   type SdkApi,
 } from "../../../../runner/modules/conversation/adapter/claude-agent-sdk";
-import type {
-  AgentPort,
-  AgentSession,
-  OpenParams,
-} from "../../../../runner/modules/conversation/domain/agent-port";
-import type { Clock } from "../../../../runner/modules/conversation/domain/clock";
+import type { AgentPort, AgentSession, OpenParams } from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
 
 export class WorkspaceClock implements Clock {
   time = 1000;

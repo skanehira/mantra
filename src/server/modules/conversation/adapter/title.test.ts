@@ -10,10 +10,7 @@ import { inboxResponseSchema, projectsResponseSchema } from "../../../../shared/
 import type { LogEntry } from "../../../../shared/log";
 import { serverMessageSchema, type ServerMessage } from "../../../../shared/ws";
 import type { RunnerNotice } from "../../../../shared/ipc";
-import type {
-  AgentPort,
-  CompleteParams,
-} from "../../../../runner/modules/conversation/domain/agent-port";
+import type { AgentPort, CompleteParams } from "../../../../shared/agent-port";
 import { ScriptedAgent } from "../../../../runner/modules/conversation/adapter/scripted-agent";
 import { startRunnerApp } from "../../../../runner/app";
 import { ManualClock } from "../../../../test/manual-clock";

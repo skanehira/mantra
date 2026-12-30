@@ -3,7 +3,7 @@ import {
   isTaskCategory,
   type TaskCategory,
 } from "../../../../shared/stats/categories";
-import type { ConversationKind } from "./conversation-store";
+import type { ConversationKind } from "../../../../shared/conversation/api";
 
 export type CategoryRequestTask = {
   number: number;

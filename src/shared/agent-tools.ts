@@ -1,5 +1,5 @@
-import type { ConversationKind } from "../domain/conversation-store";
-import type { AppTool } from "../domain/agent-port";
+import type { ConversationKind } from "./conversation/api";
+import type { AppTool } from "./agent-port";
 export class AppToolRegistry {
   private tools = new Map<string, { tool: AppTool; kinds?: ConversationKind[] }>();
   register(tool: AppTool, kinds?: ConversationKind[]): void {

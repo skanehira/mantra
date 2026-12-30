@@ -1,7 +1,7 @@
 import { err, ok, type Result } from "neverthrow";
 import { z } from "zod";
-import type { AgentPort } from "../../conversation/domain/agent-port";
-import type { Clock } from "../../conversation/domain/clock";
+import type { AgentPort } from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
 import type { LessonRepository } from "../domain/lessons";
 
 const system = `mantra 専用のハーネスに反映する直前の Git 差分を検査する。

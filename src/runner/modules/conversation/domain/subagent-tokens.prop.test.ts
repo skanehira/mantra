@@ -1,7 +1,7 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
 import { subagentTokensFromHistory } from "./subagent-tokens";
-import type { SavedSubagentMessage } from "./agent-port";
+import type { SavedSubagentMessage } from "../../../../shared/agent-port";
 
 const model = fc.constantFrom<string | null>("m-a", "m-b", null);
 const count = fc.integer({ min: 0, max: 500 });

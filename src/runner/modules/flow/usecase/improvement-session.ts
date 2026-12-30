@@ -11,9 +11,9 @@ import type {
   AgentSession,
   CompleteError,
   TokenUsage,
-} from "../../conversation/domain/agent-port";
-import type { Clock } from "../../conversation/domain/clock";
-import { classifyStop, type RateLimit } from "../../conversation/domain/stop-reason";
+} from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
+import { classifyStop, type RateLimit } from "../../../../shared/conversation/stop-reason";
 import { improvementSystem } from "../domain/improvements";
 
 export type ImprovementPurpose =

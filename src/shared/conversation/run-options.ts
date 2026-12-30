@@ -1,20 +1,16 @@
-import {
-  conversationModelFor,
-  effectiveApiProvider,
-  type ApiProvider,
-} from "../../../../shared/agent";
-import type { SendResult } from "../domain/conversation-store";
-import type { AppToolRegistry } from "./app-tool-registry";
+import { conversationModelFor, effectiveApiProvider, type ApiProvider } from "../agent";
+import type { SendResult } from "./store";
+import type { AppToolRegistry } from "../agent-tools";
 import { err, ok, type Result } from "neverthrow";
-import type { Conversation, ConversationStore } from "../domain/conversation-store";
-import type { AgentHarness, OpenParams } from "../domain/agent-port";
+import type { Conversation, ConversationStore } from "./store";
+import type { AgentHarness, OpenParams } from "../agent-port";
 import {
   conflict,
   type DeliveryError,
   type InputAcceptance,
   type OperationError,
   type SendInput,
-} from "./runtime";
+} from "./operation";
 export type PreparedDelivery = {
   input: SendInput;
   prefix?: string;

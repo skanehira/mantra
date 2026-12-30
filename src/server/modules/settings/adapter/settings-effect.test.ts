@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { beforeEach, expect, it } from "vite-plus/test";
 import { z } from "zod";
-import type { AgentPort } from "../../../../runner/modules/conversation/domain/agent-port";
+import type { AgentPort } from "../../../../shared/agent-port";
 import { err, ok } from "neverthrow";
 import { conversations, projects, workspaces } from "../../../../shared/db/schema";
 import type { ServerMessage } from "../../../../shared/ws";

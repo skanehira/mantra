@@ -19,7 +19,7 @@ import {
   type TargetKind,
   type TaskStatus,
 } from "../../../../shared/schedule/task";
-import { publicTiming, storedTimingSchema } from "../../../../shared/schedule/timing";
+import { publicTiming, storedTimingSchema } from "../../../../shared/schedule/timing-schema";
 import { conversationEndedSql } from "../../../../shared/activity/stage-sql";
 
 type TaskRow = {

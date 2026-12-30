@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { AppToolRegistry } from "../usecase/app-tool-registry";
+import { AppToolRegistry } from "../../../../shared/agent-tools";
 import { registerHistoryTools } from "./history-tools";
 
 const context = { conversationId: "chat", projectId: "p" };

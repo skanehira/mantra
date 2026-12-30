@@ -5,7 +5,7 @@ import { formatElapsed } from "../../../shared/inbox/elapsed";
 import { mergeElapsed, mergePhaseText } from "../../../shared/conversation/merge-status";
 import type { CardSign, ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
 import { MarkdownInline } from "../../items/MarkdownBlock";
-import { systemTimeZone } from "../../../shared/schedule/timing";
+import { systemTimeZone } from "../../../shared/schedule/occurrence";
 import { NfIcon } from "../NfIcon";
 import { scheduleTaskLine, sortScheduleTasks } from "../conversation/ScheduleClock";
 import { WorkingMark, type MotionPreference, type Schedule } from "../working-line";

@@ -24,7 +24,7 @@ import { redactLessonText } from "../../../../shared/api/lessons";
 import { decompressEventContent } from "../../../../shared/conversation/event-storage";
 import { readLessons } from "../../../../shared/lessons/lesson-read-repository";
 import type { HarnessSource } from "../../../../shared/lessons/harness-source";
-import { activeStates } from "../../conversation/usecase/runtime";
+import { activeStates } from "../../../../shared/conversation/operation";
 import { completedForLessons, type LessonRepository } from "../domain/lessons";
 import { chatCompletedSql } from "../../../../shared/activity/stage-sql";
 

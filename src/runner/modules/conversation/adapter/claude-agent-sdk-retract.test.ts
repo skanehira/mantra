@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { ClaudeAgentSdk, type QueryLike } from "./claude-agent-sdk";
 import { AsyncQueue } from "../../../../shared/async-queue";
 import type { Options, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { AgentOutput, OpenParams } from "../domain/agent-port";
+import type { AgentOutput, OpenParams } from "../../../../shared/agent-port";
 
 function open(
   overrides: Partial<OpenParams>,

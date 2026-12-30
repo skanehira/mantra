@@ -8,7 +8,7 @@ import {
 } from "../../../../shared/conversation/cli-session";
 import type { CliSessionImports } from "../usecase/import-cli-session";
 import { answersChanged } from "../../../../shared/conversation/answers";
-import { withConversationAdmission } from "../usecase/start";
+import { withConversationAdmission } from "../../../../shared/conversation/operation";
 import { agentNames, agentSchema, apiProviderSchema } from "../../../../shared/agent";
 import { Hono } from "hono";
 import type { Result } from "neverthrow";
@@ -31,7 +31,8 @@ import {
 } from "../../../../shared/ipc";
 import type { StockSendResponse } from "../../../../shared/stock";
 import type { Logger } from "../../../../shared/log";
-import type { ConversationRuntime, DeliveryError, OperationError } from "../usecase/runtime";
+import type { ConversationRuntime } from "../usecase/runtime";
+import { type DeliveryError, type OperationError } from "../../../../shared/conversation/operation";
 import { allowedDuringUpdate } from "../../../../shared/settings/update-gate";
 
 function wireResult(value: unknown): unknown {

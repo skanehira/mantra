@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { MonthlyWindow } from "../../../../shared/status-line";
-import type { UsageWindowsAnswer, UsageWindowsError } from "../domain/agent-port";
-import type { Clock } from "../domain/clock";
+import type { UsageWindowsAnswer, UsageWindowsError } from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
 import { systemClock } from "./system-clock";
 import { err, ok, type Result } from "neverthrow";
 import {

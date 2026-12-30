@@ -1,4 +1,4 @@
-import { conflict, type OperationError } from "../../conversation/usecase/runtime";
+import { conflict, type OperationError } from "../../../../shared/conversation/operation";
 
 export const stockChanged = conflict(
   "質問・指示の状態が変わりました。一覧を読み直してから、もう一度操作してください。",

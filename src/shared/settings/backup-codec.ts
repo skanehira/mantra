@@ -1,8 +1,7 @@
 import { createReadStream, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import zlib from "node:zlib";
-
-export const backupCompressionLevel = 9;
+import { backupCompressionLevel } from "./backup-chunks";
 
 export async function compressBackupFile(source: string, destination: string): Promise<void> {
   await pipeline(

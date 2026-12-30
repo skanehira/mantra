@@ -2,7 +2,7 @@ import { err, ok } from "neverthrow";
 import { unavailableRunnerError } from "../../../../shared/ipc";
 import { emptyConversationStatusLine } from "../../../../shared/status-line";
 import { capHandoff, hasHandoffMessage } from "../../../../shared/conversation/agent-handoff";
-import type { Conversation } from "../domain/conversation-store";
+import type { Conversation } from "../../../../shared/conversation/store";
 import {
   apiProviderKeyMissingMessage,
   apiProviderNames,
@@ -19,7 +19,8 @@ import {
   agentSwitchEnded,
   staleAgentMessage,
 } from "../../../../shared/conversation/agent-switch";
-import { conflict, InputRefused, type ConversationRuntime } from "./runtime";
+import { type ConversationRuntime } from "./runtime";
+import { conflict, InputRefused } from "../../../../shared/conversation/operation";
 
 function validateModelChoice(
   agent: Agent,

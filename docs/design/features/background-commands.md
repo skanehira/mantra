@@ -269,7 +269,7 @@ AI が裏で動かしているコマンドを一覧で見て、状態と出力�
 | 新しい記録を番の始まりに数えず、未読にしない | 共有・ドメイン | `src/shared/activity/turn-origin.ts`、`src/server/modules/inbox/domain/conversation.ts` | 足す |
 | 未読とスレッドの未読を数える問い合わせから新しい記録を除く | インフラ (Repository) | `src/server/modules/inbox/adapter/inbox-repository.ts`、`src/server/modules/stock/adapter/stock-repository.ts` | 足す |
 | タスクを 1 件止まった扱いにする入力、`tool_use_id` を記録に含め、起動のツールの ID が届いたときも記録を書き直す | ドメイン | `src/runner/modules/conversation/domain/background-tasks.ts` | 足す |
-| コマンドを 1 件止める口と、出力を読む口 | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
+| コマンドを 1 件止める口と、出力を読む口 | ドメイン | `src/shared/agent-port.ts` | 足す |
 | 1 件の停止と出力の読み取り (Claude Agent SDK の `stopTask`、`getTaskOutput`。出力を読むメソッドが無いときは失敗) | アダプター | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | 偽物のコマンド停止と出力、台本のバックグラウンドの段の指定。止めても番を始めない (実物の SDK と同じ) | アダプター | `src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | 台本に、ツールの実行の ID、バックグラウンドのコマンドの `tool_use_id`・`description`・`output` を書けるようにする | 共有 | `src/shared/agent-script.ts` | 足す |
@@ -278,7 +278,7 @@ AI が裏で動かしているコマンドを一覧で見て、状態と出力�
 | コマンドを止めたあとの知らせの判定と送信 (会話の状態ごとの送り方、届く前の指示への預け方、判断待ちの質問の確認) | ユースケース | `src/runner/modules/conversation/usecase/background-commands.ts`、`src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 判断待ちの質問を確かめる口の結び付け | 配線 | `src/runner/app.ts` | 足す |
 | `origin` の `command_stopped` | 共有 | `src/shared/events.ts` | 足す |
-| 届く前の指示の `origin` に `command_stopped` を保ち、別の `user_message` として届ける | ユースケース、インフラ | `src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/shared/db/schema.ts` | 足す |
+| 届く前の指示の `origin` に `command_stopped` を保ち、別の `user_message` として届ける | ユースケース、インフラ | `src/shared/conversation/store.ts`、`src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/shared/db/schema.ts` | 足す |
 | 届く前の指示の一覧と数から `command_stopped` を除く | インフラ、ユースケース | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/runner/modules/conversation/adapter/conversation-creation-store.ts`、`src/runner/modules/conversation/adapter/implementation-store.ts`、`src/shared/conversation/sqlite-public-conversation.ts`、`src/server/modules/conversation/adapter/repository.ts`、`src/server/modules/conversation/adapter/message-repository.ts` | 足す |
 | 止めたことを伝える発言の行 (「mantra」の札と本文) | UI | `src/front/lib/conversation/lines.ts` | 足す |
 | 教訓の資料で、止めたことを伝える発言を mantra の発言として扱う | ドメイン | `src/runner/modules/flow/domain/lessons.ts` | 足す |

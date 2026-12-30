@@ -1,6 +1,6 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
-import type { BackgroundTaskEntry } from "./agent-port";
+import type { BackgroundTaskEntry } from "../../../../shared/agent-port";
 import {
   backgroundTaskCount,
   countedTaskIds,

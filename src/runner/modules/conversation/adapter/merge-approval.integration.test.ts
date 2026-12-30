@@ -31,7 +31,7 @@ import { createMergeGit } from "./merge-git";
 import { createMergeApprovalStore } from "./merge-approval-store";
 import { createMergeApproval } from "../usecase/merge-approval";
 import type { ConversationRuntime } from "../usecase/runtime";
-import type { GhIssues, MergeGit } from "../domain/merge-approval";
+import type { GhIssues, MergeGit } from "../../../../shared/conversation/merge-approval";
 import { createGitCli } from "../../../../shared/workspace/git-cli";
 import { createRunnerGitPorts } from "../../../git-ports";
 

@@ -5,7 +5,7 @@ import { createGhPullRequests } from "../../../../runner/modules/pull-request/ad
 import { createSqlitePullRequestStore } from "../../../../runner/modules/pull-request/adapter/sqlite-pull-request-store";
 import { createWatchPullRequests } from "../../../../runner/modules/pull-request/usecase/watch-pull-requests";
 import { ScriptedGh } from "../../../../shared/gh/scripted-gh";
-import { AppToolRegistry } from "../../../../runner/modules/conversation/usecase/app-tool-registry";
+import { AppToolRegistry } from "../../../../shared/agent-tools";
 import { openDatabase, type OpenedDatabase } from "../../../../shared/db/open";
 import {
   createTempHome,

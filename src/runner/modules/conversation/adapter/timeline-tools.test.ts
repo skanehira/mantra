@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ConversationStore } from "../domain/conversation-store";
-import { AppToolRegistry } from "../usecase/app-tool-registry";
+import type { ConversationStore } from "../../../../shared/conversation/store";
+import { AppToolRegistry } from "../../../../shared/agent-tools";
 import { registerTimelineTools } from "./timeline-tools";
 
 const context = { conversationId: "c1", projectId: "p1" };

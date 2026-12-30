@@ -1,6 +1,6 @@
 import type { ConversationEvent } from "../../../../shared/events";
 import { reviewFindingToolName } from "../../../../shared/api/lessons";
-import type { AgentOutput, TokenUsage } from "./agent-port";
+import type { AgentOutput, TokenUsage } from "../../../../shared/agent-port";
 function cut(text: string, limit: number): string {
   const encoded = new TextEncoder().encode(text);
   if (encoded.length <= limit) return text;

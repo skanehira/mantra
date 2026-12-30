@@ -1,11 +1,12 @@
-import type { MonthlyWindow } from "../../../../shared/status-line";
-import type { FinishedTool } from "./timeline-reminders";
+import type { MonthlyWindow } from "./status-line";
 import type { Result } from "neverthrow";
 import type { z } from "zod";
-import type { questionsSchema } from "../../../../shared/events";
+import type { questionsSchema } from "./events";
 
-import type { Agent, AgentModels, ApiProvider } from "../../../../shared/agent";
-import type { CompletionFinishReason } from "../../../../shared/api/lessons";
+import type { Agent, AgentModels, ApiProvider } from "./agent";
+import type { CompletionFinishReason } from "./api/lessons";
+
+export type FinishedTool = { name: string; callId: string; succeeded: boolean };
 
 export type AgentError = { message: string };
 export type CompleteError = AgentError & {

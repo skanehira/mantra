@@ -257,8 +257,8 @@ AI が `ask_developer` の質問と選択肢に添えた画像を、質問の区
 | 自由記述の行の説明に出す文の組み立て (`writtenAnswerText`。前後の空白を除き、改行を空白 1 つに置き換え、空か空白だけなら空の文字を返す) | 共有 | `src/shared/conversation/answers.ts` | 足す |
 | 回答の保存と送信の検査 (画像を添えられる質問か、画像を数える) | ユースケース | `src/server/modules/conversation/usecase/answers.ts` | 足す |
 | 質問の出どころと、回答の画像を読み、ツールの戻りに渡す処理 | ユースケース | `src/runner/modules/conversation/usecase/ask-developer.ts`、`src/runner/modules/conversation/usecase/answers.ts` | 足す |
-| アプリのツールの戻りの内容ブロック (文字と画像) の型 | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
-| `ask_developer` の結果の内容ブロックの組み立て | インフラ (ツールの口) | `src/runner/modules/recap/adapter/ask-tool.ts` | 足す |
+| アプリのツールの戻りの内容ブロック (文字と画像) の型 | ドメイン | `src/shared/agent-port.ts` | 足す |
+| `ask_developer` の結果の内容ブロックの組み立て | インフラ (ツールの口)・共有 | `src/runner/modules/recap/adapter/ask-tool.ts`、`src/shared/recap/ask-developer.ts` | 足す |
 | Claude Code のアプリのツールの結果に画像の内容ブロックを渡す | インフラ | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | Codex の dynamic tool の結果に `inputImage` の内容項目を渡す | インフラ | `src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
 | タイムラインの中継の MCP の結果に画像の内容ブロックを渡す | インフラ | `src/runner/modules/conversation/adapter/timeline-mcp.ts` | 足す |

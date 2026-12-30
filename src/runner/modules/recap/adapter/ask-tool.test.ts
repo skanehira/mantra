@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { AppToolRegistry } from "../../conversation/usecase/app-tool-registry";
+import { AppToolRegistry } from "../../../../shared/agent-tools";
 import { registerAskTool, type AskToolDependencies } from "./ask-tool";
 
 const context = { conversationId: "c", projectId: "p" };

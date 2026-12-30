@@ -14,7 +14,7 @@ import {
   type DesignSkill,
   type ImplementRequest,
 } from "../domain/implementation-request";
-import type { Conversation } from "../domain/conversation-store";
+import type { Conversation } from "../../../../shared/conversation/store";
 import type { ConversationRuntime } from "./runtime";
 import { turnChangedAfter } from "../domain/turn-change";
 import {
@@ -30,9 +30,9 @@ import {
   type WorktreeGit,
   type WorktreeGitTree,
   type WorktreeReservationOps,
-} from "./worktree-conversation";
+} from "../../../../shared/workspace/worktree-conversation";
 
-export type { ReservationCreation } from "./worktree-conversation";
+export type { ReservationCreation } from "../../../../shared/workspace/worktree-conversation";
 export type ImplementationWorktree = ConversationWorktree;
 export type ImplementationGitTree = WorktreeGitTree;
 export type ImplementationGit = WorktreeGit;

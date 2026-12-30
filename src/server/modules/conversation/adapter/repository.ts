@@ -35,11 +35,8 @@ import { commentsFromAnchors, timelineAnchorSchema } from "../../../../shared/pr
 import { timelineInputCommentSchema } from "../../../../shared/progress/schema";
 import { mergeStatusFromRow, type MergePhase } from "../../../../shared/conversation/merge-status";
 import { prMergeStatusFromRow } from "../../../../shared/conversation/pr-merge-status";
-import {
-  frequencyLabel,
-  publicTiming,
-  storedTimingSchema,
-} from "../../../../shared/schedule/timing";
+import { publicTiming, storedTimingSchema } from "../../../../shared/schedule/timing-schema";
+import { frequencyLabel } from "../../../../shared/schedule/timing-format";
 import { sortSummaries, type ScheduleTaskSummary } from "../../../../shared/schedule/task";
 export function createConversationRepository(sqlite: Database.Database): ConversationRepository {
   const secretDrafts = new Map<string, PendingAnswerDraft>();

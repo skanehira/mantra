@@ -1,5 +1,5 @@
 import { createConversationInputShape } from "../domain/conversation-creation";
-import type { AppToolRegistry } from "../usecase/app-tool-registry";
+import type { AppToolRegistry } from "../../../../shared/agent-tools";
 import {
   createConversation,
   type ConversationCreationDependencies,

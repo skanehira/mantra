@@ -19,6 +19,7 @@ import { RunnerLink } from "../../../runner-link";
 import { incomingWith } from "../../identity/test-support";
 import { createWorkspaceAgent } from "../../workspace/adapter/worktree-conversation-test-support";
 import { createWorktreeDependencies } from "../../workspace/adapter/worktree-dependencies";
+import { createConversationWorkspacePort } from "../../workspace/adapter/conversation-workspace-port";
 import { WorktreePreparationRunner } from "../../workspace/adapter/worktree-preparation-runner";
 import { createConversationDependencies } from "./dependencies";
 import { createLifecycleDependencies } from "./lifecycle-dependencies";
@@ -111,7 +112,7 @@ async function fixture() {
       },
     },
     git: fake.closingPort(),
-    worktrees,
+    workspace: createConversationWorkspacePort(worktrees),
     log: (entry) => logs.push({ conversationId: entry.conversation_id, message: entry.message }),
     withdraw: async () => {},
     changed: (projectId, ids) => lifecycleChanged.push({ projectId, conversationIds: ids }),

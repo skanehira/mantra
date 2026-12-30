@@ -7,7 +7,7 @@ import type {
   DiffOutput,
   TokenUsage,
   UsageWindowsAnswer,
-} from "../domain/agent-port";
+} from "../../../../shared/agent-port";
 import type {
   CodexFileChange,
   CodexItem,

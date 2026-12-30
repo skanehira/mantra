@@ -1,4 +1,4 @@
-import type { SavedSubagentMessage } from "./agent-port";
+import type { SavedSubagentMessage } from "../../../../shared/agent-port";
 import type { ModelTokens } from "../../../../shared/events";
 
 const empty = () => ({

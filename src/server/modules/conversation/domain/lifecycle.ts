@@ -16,8 +16,7 @@ import {
   type StagePullRequest,
 } from "../../../../shared/activity/stage";
 import type { RunState } from "../../../../shared/events";
-import type { EndWorktreeTarget } from "../../workspace/domain/worktree-ports";
-export type { EndWorktreeTarget };
+import type { EndWorktreeTarget } from "../../../../shared/workspace/end-worktree-target";
 
 export const lifecycleMissing = { code: "not_found" as const, message: "会話が見つかりません。" };
 export const lifecycleConflict = {

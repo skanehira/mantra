@@ -31,11 +31,8 @@ import {
   boardColumnsSettingKey,
   normalizeBoardColumns,
 } from "../../../../shared/settings/board-columns";
-import {
-  frequencyLabel,
-  publicTiming,
-  storedTimingSchema,
-} from "../../../../shared/schedule/timing";
+import { publicTiming, storedTimingSchema } from "../../../../shared/schedule/timing-schema";
+import { frequencyLabel } from "../../../../shared/schedule/timing-format";
 import type { ScheduleTaskSummary } from "../../../../shared/schedule/task";
 
 type Sqlite = OpenedDatabase["sqlite"];

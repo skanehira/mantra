@@ -14,7 +14,7 @@ import { ollamaCloudEnvironment } from "../../../../shared/env";
 import { contextWindow } from "../usecase/status-line";
 import { OllamaCloud } from "./ollama-cloud";
 import { Fireworks } from "./fireworks";
-import type { SubagentHistory, SavedSubagentMessage } from "../domain/agent-port";
+import type { SubagentHistory, SavedSubagentMessage } from "../../../../shared/agent-port";
 import {
   query,
   forkSession,
@@ -52,9 +52,9 @@ import type {
   CompleteParams,
   Completion,
   UsageWindowAnswer,
-} from "../domain/agent-port";
-import type { Clock } from "../domain/clock";
-import { classifyStop, type RateLimit } from "../domain/stop-reason";
+} from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
+import { classifyStop, type RateLimit } from "../../../../shared/conversation/stop-reason";
 import { systemClock } from "./system-clock";
 import { createTurnUsageTracker, mapSdkMessage, sdkResultDetails } from "./sdk-message-mapping";
 import type { CliMessage } from "../../../../shared/conversation/cli-session";

@@ -2,10 +2,15 @@ import {
   releaseCleanupFailure,
   type ConversationStore,
   type ReleaseCleanupFailure,
-} from "../domain/conversation-store";
+} from "../../../../shared/conversation/store";
 import { err, ok, type Result } from "neverthrow";
 import { completeWhileWorkingMessage } from "../../../../shared/lifecycle";
-import { activeStates, conflict, type ConversationRuntime, type OperationError } from "./runtime";
+import { type ConversationRuntime } from "./runtime";
+import {
+  activeStates,
+  conflict,
+  type OperationError,
+} from "../../../../shared/conversation/operation";
 import { releaseUnlocked } from "./release";
 const clearRetryMs = 250;
 

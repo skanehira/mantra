@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AppToolRegistry } from "../../conversation/usecase/app-tool-registry";
+import type { AppToolRegistry } from "../../../../shared/agent-tools";
 import type { WatchPullRequests } from "../usecase/watch-pull-requests";
 
 const input = { url: z.string() };

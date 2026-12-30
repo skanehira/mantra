@@ -1,16 +1,25 @@
 import { formatAnswer, formatAnswerMessage } from "../../../../shared/conversation/answers";
 import { err, ok, type Result } from "neverthrow";
-import type { ConversationRuntime, DeliveryError, InputAcceptance } from "./runtime";
+import type { ConversationRuntime } from "./runtime";
+import {
+  type DeliveryError,
+  type InputAcceptance,
+} from "../../../../shared/conversation/operation";
 import {
   answersChanged,
   publicAnswers,
   sameAnswers,
 } from "../../../../shared/conversation/answers";
 import type { Answers, ConversationEvent, RunState } from "../../../../shared/events";
-import type { ImageReadError, LoadedImage } from "../domain/image-port";
-import { callerInputAcceptance, conflict, InputRefused, type OperationError } from "./runtime";
+import type { ImageReadError, LoadedImage } from "../../../../shared/images/ports";
+import { callerInputAcceptance } from "./runtime";
+import {
+  conflict,
+  InputRefused,
+  type OperationError,
+} from "../../../../shared/conversation/operation";
 import { sendUnlocked } from "./send";
-import type { AskDeveloperImage } from "./ask-developer";
+import type { AskDeveloperImage } from "../../../../shared/recap/ask-developer";
 type AnswerOutcome = { result: "answered" | "delivered" | "queued"; seq?: number };
 type AnswerError = DeliveryError | typeof answersChanged;
 const savedAnswersConflict = { code: "conflict", message: answersChanged.message } as const;

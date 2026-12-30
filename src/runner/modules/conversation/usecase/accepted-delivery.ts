@@ -9,8 +9,8 @@ import {
   type QueueDeliveryContext,
 } from "../../../../shared/conversation/api";
 import { joinDraftContent, queueDraftContent } from "../../../../shared/progress/draft";
-import type { AcceptedInstruction, QueuedInstruction } from "../domain/conversation-store";
-import type { SendInput } from "./runtime";
+import type { AcceptedInstruction, QueuedInstruction } from "../../../../shared/conversation/store";
+import { type SendInput } from "../../../../shared/conversation/operation";
 
 const emptyContent = (): ConversationContent => ({ text: "", images: [] });
 

@@ -21,12 +21,13 @@ import type {
   ImprovementTarget,
 } from "../api/improvements";
 import type { RoundStep } from "../settings/improvement";
-import type { TurnAgent } from "../events";
+import type { RunState, StopReason, TurnAgent } from "../events";
+import type { ConversationKind } from "../conversation/api";
 import type { TimelineEntry } from "../progress/schema";
 import type { Agent, ApiProvider, LegacyAgent } from "../agent";
 import type { StatsSavedCall } from "../stats/aggregate";
 import type { QueueDeliveryContext } from "../conversation/api";
-import type { StoredTiming } from "../schedule/timing";
+import type { StoredTiming } from "../schedule/timing-schema";
 import type { TargetKind, TaskStatus } from "../schedule/task";
 import type { TimelineAnchor } from "../progress/draft";
 import { sql } from "drizzle-orm";
@@ -58,22 +59,8 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-type ConversationKind = "chat" | "thread";
-type ConversationRunState =
-  | "idle"
-  | "working"
-  | "waiting_answer"
-  | "waiting_permission"
-  | "stopped"
-  | "failed"
-  | "usage_limited";
-type ConversationStopReason =
-  | "user"
-  | "restarted"
-  | "api_error"
-  | "error"
-  | "credits_required"
-  | "usage_limit";
+type ConversationRunState = RunState;
+type ConversationStopReason = StopReason;
 type StockKind = "question" | "instruction";
 type StockState = "stocked" | "sent" | "cancelled";
 type QuestionKind = "choice" | "text";

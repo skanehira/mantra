@@ -1,5 +1,5 @@
 import type { RunnerNotice } from "../../../../shared/ipc";
-import type { Clock } from "../domain/clock";
+import type { Clock } from "../../../../shared/clock";
 import { decodeMaterial, type DecodeState } from "../domain/output-tokens";
 
 export class ChangeFeed {

@@ -22,8 +22,8 @@ import type {
   CompleteParams,
   OpenParams,
   PermissionRequest,
-} from "../domain/agent-port";
-import type { Clock } from "../domain/clock";
+} from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
 import {
   CodexAccountLimits,
   codexLimitFailure,

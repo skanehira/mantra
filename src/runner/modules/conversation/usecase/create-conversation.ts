@@ -1,7 +1,7 @@
 import { basename, resolve } from "node:path";
 import { ok } from "neverthrow";
 import type { WorktreeActivity } from "../../../../shared/workspace/worktree-activity";
-import type { Conversation } from "../domain/conversation-store";
+import type { Conversation } from "../../../../shared/conversation/store";
 import {
   conversationCreationRequestHash,
   parseCreateConversationInput,
@@ -21,7 +21,7 @@ import {
   type ReservationCreation,
   type WorktreeGit,
   type WorktreeReservationOps,
-} from "./worktree-conversation";
+} from "../../../../shared/workspace/worktree-conversation";
 
 export type ConversationCreationRow = {
   sourceId: string;

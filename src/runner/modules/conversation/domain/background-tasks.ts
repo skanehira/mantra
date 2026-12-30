@@ -4,7 +4,7 @@ import type {
 } from "../../../../shared/activity/background-wait";
 import type { Agent } from "../../../../shared/agent";
 import type { BackgroundTaskCounted, StoredEvent } from "../../../../shared/events";
-import type { BackgroundTaskEntry } from "./agent-port";
+import type { BackgroundTaskEntry } from "../../../../shared/agent-port";
 
 export const finishedTasksWaitMs = 60_000;
 export const unresponsiveSubagentMs = 15 * 60_000;

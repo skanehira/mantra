@@ -1,9 +1,21 @@
 import { err, ok, type Result } from "neverthrow";
 import { unavailableRunnerError } from "../../../../shared/ipc";
-import { ProjectRunBlocked, ProjectRunBusy, type Conversation } from "../domain/conversation-store";
-import type { ConversationRuntime, DeliveryError, OperationError, SendInput } from "./runtime";
-import { prepareAcceptance, type PreparedDelivery } from "./run-options";
-import { conflict } from "./runtime";
+import {
+  ProjectRunBlocked,
+  ProjectRunBusy,
+  type Conversation,
+} from "../../../../shared/conversation/store";
+import type { ConversationRuntime } from "./runtime";
+import {
+  type DeliveryError,
+  type OperationError,
+  type SendInput,
+} from "../../../../shared/conversation/operation";
+import {
+  prepareAcceptance,
+  type PreparedDelivery,
+} from "../../../../shared/conversation/run-options";
+import { conflict } from "../../../../shared/conversation/operation";
 import { withBackgroundTasksNote } from "../domain/background-tasks";
 
 type ResumeSource = "developer" | "usage_limit" | "flow";

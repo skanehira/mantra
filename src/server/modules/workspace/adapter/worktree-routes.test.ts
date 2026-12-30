@@ -1,6 +1,6 @@
 import { createImageStore } from "../../../../runner/modules/conversation/adapter/image-store";
-import type { AgentPort } from "../../../../runner/modules/conversation/domain/agent-port";
-import type { Clock } from "../../../../runner/modules/conversation/domain/clock";
+import type { AgentPort } from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
 import { createWorkspaceAgent, WorkspaceClock } from "./worktree-conversation-test-support";
 import { openDatabase } from "../../../../shared/db/open";
 import { createWorktreeActivity } from "../../../../shared/workspace/sqlite-worktree-activity";

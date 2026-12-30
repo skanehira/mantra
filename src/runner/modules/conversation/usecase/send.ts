@@ -1,17 +1,18 @@
 import { joinDraftContent } from "../../../../shared/progress/draft";
 import { inputContent, withSuffix } from "./accepted-delivery";
-import { prepareAcceptance } from "./run-options";
+import { prepareAcceptance } from "../../../../shared/conversation/run-options";
 import { sameDraftReceipt } from "../../../../shared/conversation/api";
 import { err, ok, type Result } from "neverthrow";
-import type {
-  ConversationRuntime,
-  DeliveryError,
-  InputAcceptance,
-  OperationError,
-} from "./runtime";
-import type { ProjectRunReservation, SendResult } from "../domain/conversation-store";
-import type { SendInput } from "./runtime";
-import { activeStates, callerInputAcceptance, conflict, InputRefused } from "./runtime";
+import type { ConversationRuntime } from "./runtime";
+import {
+  type DeliveryError,
+  type InputAcceptance,
+  type OperationError,
+} from "../../../../shared/conversation/operation";
+import type { ProjectRunReservation, SendResult } from "../../../../shared/conversation/store";
+import { type SendInput } from "../../../../shared/conversation/operation";
+import { callerInputAcceptance } from "./runtime";
+import { activeStates, conflict, InputRefused } from "../../../../shared/conversation/operation";
 import {
   agentFirstPromptMessage,
   staleAgentMessage,

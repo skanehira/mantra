@@ -9,7 +9,7 @@ import type {
   AgentPort,
   AgentSession,
   OpenParams,
-} from "../../conversation/domain/agent-port";
+} from "../../../../shared/agent-port";
 import {
   createImprovementSession,
   type ImprovementSessionRun,

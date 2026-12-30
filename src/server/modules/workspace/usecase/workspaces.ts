@@ -3,6 +3,7 @@ import {
   allWorkspacesId,
   allWorkspacesName,
   workspaceInUseMessage,
+  workspaceNotFound,
   type Workspace,
   type WorkspaceProject,
   type WorkspaceTarget,
@@ -13,10 +14,6 @@ import type {
   WorkspaceChange,
 } from "../domain/project-settings";
 
-export const workspaceNotFound: ProjectError = {
-  code: "not_found",
-  message: "ワークスペースが見つかりません。選び直してください。",
-};
 export function createWorkspace(
   name: string,
   deps: ProjectDependencies,

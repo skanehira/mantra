@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import { AgentRouter } from "./agent-router";
 import { ScriptedAgent } from "./scripted-agent";
-import type { OpenParams } from "../domain/agent-port";
+import type { OpenParams } from "../../../../shared/agent-port";
 
 const params: OpenParams = {
   apiProvider: null,

@@ -18,7 +18,7 @@ import {
   settings,
   projects,
 } from "../../../shared/db/schema";
-import type { CompleteError, CompleteParams, Completion } from "../conversation/domain/agent-port";
+import type { CompleteError, CompleteParams, Completion } from "../../../shared/agent-port";
 import { ScriptedAgent } from "../conversation/adapter/scripted-agent";
 import {
   installSessionMock,

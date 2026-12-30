@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { Worker } from "node:worker_threads";
 import { AsyncQueue } from "../../../../shared/async-queue";
-import type { AgentOutput } from "../../../../runner/modules/conversation/domain/agent-port";
+import type { AgentOutput } from "../../../../shared/agent-port";
 import {
   initOutput,
   noUsageWindows,

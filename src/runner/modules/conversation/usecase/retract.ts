@@ -8,7 +8,8 @@ import {
   type RetractRecord,
   type UserMessageRecord,
 } from "../domain/retract";
-import { conflict, type ConversationRuntime, type OperationError } from "./runtime";
+import { type ConversationRuntime } from "./runtime";
+import { conflict, type OperationError } from "../../../../shared/conversation/operation";
 
 const imageIdOf = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
 

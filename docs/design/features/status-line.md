@@ -322,7 +322,7 @@ UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例
 | ターミナルの入力のモードで、見出しに Normal へ戻るキーを出す (`features/worktree-terminal.md`) | UI | `src/front/pages/terminal/terminal-page.tsx` | 足す |
 | ヘルプの行に動作の名前の桁を足し、先頭の `note` の行に `:map` の使い方を書く (`features/operations.md`「ヘルプの画面」) | UI | `src/front/buffer/help-lines.ts`、`src/front/pages/help.tsx` | 足す |
 | ステータス行の保存値と API で返す値の型 → conversations (`status_line`)、settings (`usage.windows.fireworks`)。`monthlyWindowSchema` の上限 (100) を外し、`percent` の範囲は schema で絞らない。`fireworks` の識別子と `usage.windows.fireworks` を足し、`windows.fireworks` を `nullish()` にする | 共有、インフラ | `src/shared/status-line.ts`、`src/shared/db/schema.ts` | 足す |
-| Port の型 (`AgentOutput` の `init`・`context_usage`・`effort`・`rate_limit`・`turn_end`、`AgentSession.usageWindows()`、`UsageWindowsError` の `clearWindows`) | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
+| Port の型 (`AgentOutput` の `init`・`context_usage`・`effort`・`rate_limit`・`turn_end`、`AgentSession.usageWindows()`、`UsageWindowsError` の `clearWindows`) | ドメイン | `src/shared/agent-port.ts` | 足す |
 | モデルの表示名・思考の設定を `init` で読み、Stop のフックで effort を受け、利用枠と上限の取得先を接続先で選ぶ | インフラ (Agent SDK の Port) | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | `init`・`assistant`・`result`・`rate_limit_event` から値を写す (`model`、`message.usage`、`duration_api_ms`、`modelUsage`、`fast_mode_state`、`rateLimitType`、`utilization`) | インフラ | `src/runner/modules/conversation/adapter/sdk-message-mapping.ts` | 足す |
 | 偽物の台本の `session`・`end` の `values`・`rate_limit` の使用率・`usage_windows` (`features/runtime.md`「偽物 (`ScriptedAgent`)」) | インフラ (テスト用の偽物) | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
@@ -336,7 +336,7 @@ UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例
 | スマホで会話とスレッドの接続先を状況の行とシートへ渡す | UI | `src/front/phone/screens/ConversationScreen.tsx` | 足す |
 | 出力から会話の値を組み立てて保存し、番の終わりに利用量の問い合わせを頼む | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 会話の値を `conversations.status_line` に書き、`conversation_parts` (`status_line`) を知らせる → conversations | ユースケース | `src/runner/modules/conversation/usecase/status-line.ts` | 足す |
-| `conversations.status_line` と `settings` の接続先別の利用枠の読み書き → conversations, settings | インフラ (Repository) | `src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
+| `conversations.status_line` と `settings` の接続先別の利用枠の読み書き → conversations, settings | インフラ (Repository) | `src/shared/conversation/store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | 接続先別の利用枠の問い合わせと保存、`usage_windows` の知らせ → settings。Fireworks の 5 時間の窓と月枠の保存、片方だけの更新、`clearWindows` による消去、`Retry-After` の扱い | ユースケース | `src/runner/modules/conversation/usecase/usage-windows.ts` | 足す |
 | 利用枠のイベントの使用率をエージェント別に保存する → settings | ユースケース | `src/runner/modules/conversation/usecase/record-rate-limit.ts` | 足す |
 | ランナーの知らせの型 (`conversation_parts` の `status_line`、`usage_windows`) | インフラ | `src/shared/ipc.ts` | 足す |

@@ -4,16 +4,18 @@ import {
   isCloudApiProvider,
   type ResolvedAgent,
 } from "../../../../shared/agent";
-import type { Clock } from "../../conversation/domain/clock";
-import type { AgentPort } from "../../conversation/domain/agent-port";
-import type { ConversationRuntime } from "../../conversation/usecase/runtime";
+import type { Clock } from "../../../../shared/clock";
+import type { AgentPort } from "../../../../shared/agent-port";
+import type { DeliveryError } from "../../../../shared/conversation/operation";
+import type { SendResult } from "../../../../shared/conversation/store";
+import type { ScheduleConversationPort } from "../domain/conversation-port";
 import {
   deliveryAgentProvider,
   deliveryMessage,
   newConversationAgentGroup,
   type StoredTask,
 } from "../../../../shared/schedule/task";
-import { formatLocalDateTime } from "../../../../shared/schedule/timing";
+import { formatLocalDateTime } from "../../../../shared/schedule/timing-format";
 import {
   launchScheduleConversation,
   prepareScheduleWorktree,
@@ -75,7 +77,7 @@ export function checkDeliveryTarget(
 }
 
 export type DeliverDependencies = {
-  runtime: ConversationRuntime;
+  runtime: ScheduleConversationPort;
   repo: DeliveryRepository & ScheduleWorktreeRepository;
   models: AgentPort["models"];
   clock: Clock;
@@ -115,7 +117,7 @@ export async function deliverTaskInstruction(
   };
   if (target.kind === "conversation") {
     const conversation = deps.repo.conversation(target.conversationId);
-    let sent: Awaited<ReturnType<ConversationRuntime["send"]>>;
+    let sent: Result<SendResult, DeliveryError>;
     try {
       sent = await deps.runtime.send(target.conversationId, {
         text,

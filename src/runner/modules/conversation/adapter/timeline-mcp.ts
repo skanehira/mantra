@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Hono } from "hono";
-import type { OpenParams } from "../domain/agent-port";
+import type { OpenParams } from "../../../../shared/agent-port";
 import { isTimelineTool } from "./timeline-tools";
 import { historyToolSchema } from "./history-tools";
 import { scheduleToolNames } from "../../../../shared/schedule/task";

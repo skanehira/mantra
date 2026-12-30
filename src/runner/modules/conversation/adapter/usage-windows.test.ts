@@ -10,7 +10,7 @@ import { ManualClock } from "../../../../test/manual-clock";
 import { Fireworks } from "./fireworks";
 import { OllamaCloud } from "./ollama-cloud";
 import { SqliteConversationStore } from "./sqlite-conversation-store";
-import type { AgentError, UsageWindowsAnswer } from "../domain/agent-port";
+import type { AgentError, UsageWindowsAnswer } from "../../../../shared/agent-port";
 import { recordRateLimitWindow, recordUsageWindowsEvent } from "../usecase/record-rate-limit";
 import { UsageWindowsQuery } from "../usecase/usage-windows";
 

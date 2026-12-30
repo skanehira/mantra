@@ -1,6 +1,7 @@
 import { err, ok } from "neverthrow";
 import { validateTitle } from "../../../../shared/conversation/title";
-import type { ConversationRuntime, OperationError } from "./runtime";
+import type { ConversationRuntime } from "./runtime";
+import { type OperationError } from "../../../../shared/conversation/operation";
 
 export function renameTitle(
   this: ConversationRuntime,

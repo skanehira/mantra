@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "neverthrow";
 import type { ProjectWorkspaceMove } from "../../../../shared/api/workspaces";
-import { workspaceNotFound } from "./workspaces";
+import { workspaceNotFound } from "../../../../shared/api/workspaces";
 import {
   agentModelsSchema,
   agentNames,

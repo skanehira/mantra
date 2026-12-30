@@ -97,7 +97,7 @@ import {
 } from "../../lib/recap/read-tracking";
 import { formatStatusLine, statusLineElements } from "../../lib/status-line/format";
 import { scheduleTaskLine, sortScheduleTasks } from "../../components/conversation/ScheduleClock";
-import { systemTimeZone } from "../../../shared/schedule/timing";
+import { systemTimeZone } from "../../../shared/schedule/occurrence";
 import type { ScheduleApi } from "../../lib/schedule/api";
 import type { StatusLineSource, StatusLineValues } from "../../lib/status-line/use-status-line";
 import type { EndedWorktree } from "../../../shared/lifecycle";

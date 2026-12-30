@@ -203,17 +203,17 @@ API は、`lib/` の下にある `fetch` を呼ぶだけの関数から呼ぶ。
 
 | ファイル | 役割 |
 | --- | --- |
-| `domain/agent-port.ts` | AI の実行の Port。会話を開く、指示を送る、止める、分岐する、1 回だけ問い合わせる |
+| `src/shared/agent-port.ts` | AI の実行の Port。会話を開く、指示を送る、止める、分岐する、1 回だけ問い合わせる |
 | `adapter/claude-agent-sdk.ts` | Port の実物。Agent SDK で Claude Code の子プロセスを動かす |
 | `adapter/scripted-agent.ts` | Port の偽物。台本に従って出力を流す |
 | `domain/event-mapping.ts`、`adapter/sdk-message-mapping.ts` | Agent SDK のメッセージを会話の記録に写す |
 | `adapter/sqlite-conversation-store.ts` | 記録と会話の状態を SQLite に書く |
-| `usecase/run-options.ts` | 会話を開くときの作業ディレクトリ、最初の指示、アプリのツールを、ほかのコンテキストが登録する口 |
-| `usecase/app-tool-registry.ts` | アプリのツールを、会話の種類 (開発者が始めた会話、スレッド) ごとに登録する |
+| `src/shared/conversation/run-options.ts` | 会話を開くときの作業ディレクトリ、最初の指示、アプリのツールを、ほかのコンテキストが登録する口 |
+| `src/shared/agent-tools.ts` | アプリのツールを、会話の種類 (開発者が始めた会話、スレッド) ごとに登録する |
 
 偽物を使うのは、環境変数 `MANTRA_AGENT=fake` を渡したときである。`gh` も同じ形で、`MANTRA_GH` を渡すと偽物の実行器になる。本番 (`NODE_ENV=production`) でこれらを渡すと、起動を失敗させる。台本の形は `features/runtime.md`「偽物 (`ScriptedAgent`)」にある。
 
-アプリのツールは、会話ごとに `mantra` という名前の MCP サーバーとして Agent SDK に渡す。AI からは `mcp__mantra__<ツールの名前>` に見える。ツールの口は `modules/conversation/usecase/app-tool-registry.ts` が持ち、計画のツールは `timeline-tools.ts`、履歴のツールは `history-tools.ts`、工程と PR のツールは `stage-tool.ts` と `pull-request-tool.ts` が登録する (`features/conversation.md`「AI に渡すツール」)。
+アプリのツールは、会話ごとに `mantra` という名前の MCP サーバーとして Agent SDK に渡す。AI からは `mcp__mantra__<ツールの名前>` に見える。ツールの口は `src/shared/agent-tools.ts` が持ち、計画のツールは `timeline-tools.ts`、履歴のツールは `history-tools.ts`、工程と PR のツールは `stage-tool.ts` と `pull-request-tool.ts` が登録する (`features/conversation.md`「AI に渡すツール」)。
 
 ### PR の確認
 

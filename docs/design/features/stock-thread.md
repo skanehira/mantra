@@ -954,8 +954,8 @@ DESIGN.md「API 一覧」のうち、本機能の 7 本を持つ。エラーの�
 | スレッドの最初の指示と作業中の注記の組み立て | ドメイン | `src/runner/modules/stock/domain/message-format.ts` | 足す |
 | スレッドの AI への指示の文 | ドメイン | `src/runner/modules/stock/domain/thread-guidance.ts` | 作る |
 | スレッドの AI への指示を追加の指示に加える | 配線 | `src/runner/app.ts` | 足す |
-| スレッドの実行に、システムプロンプトを記録せず要求ごとに作り直す指定を渡す | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts` | 足す |
-| 実行を開く指定に、システムプロンプトを記録せず要求ごとに作り直す指定を足す | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
+| スレッドの実行に、システムプロンプトを記録せず要求ごとに作り直す指定を渡す | ユースケース | `src/shared/conversation/run-options.ts` | 足す |
+| 実行を開く指定に、システムプロンプトを記録せず要求ごとに作り直す指定を足す | ドメイン | `src/shared/agent-port.ts` | 足す |
 | システムプロンプトを要求ごとに作り直す指定を Claude Code の実行に渡す | アダプター | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | 引用の行と本文のあいだに空行を置く (指示の文の 1 項目、預けるときの 1 件、スレッドの最初の指示で共有する 1 件の組み立て) | 共有 | `src/shared/stock-message.ts` | 足す |
 | 指示の文、スレッドの最初の指示、作業中の注記の組み立て | ドメイン | `src/runner/modules/stock/domain/message-format.ts` | 足す |
@@ -963,7 +963,7 @@ DESIGN.md「API 一覧」のうち、本機能の 7 本を持つ。エラーの�
 | 確定事項の案を求める → conversation_events | ユースケース (ランナー) | `src/runner/modules/stock/usecase/propose-thread-finish.ts` | 足す |
 | 終了保存までの実行の予約 → settings (`runner-release:<会話の id>`) | ユースケース (ランナー) | `src/runner/modules/conversation/usecase/release-reservations.ts` | 足す |
 | ストックを送る → stock_items、conversations (終了した会話の工程を応答に戻す)、queued_instructions、conversation_events、settings | ユースケース | `src/runner/modules/stock/usecase/send-stock.ts` | 足す |
-| 送る件の画像を読む。見つからない画像がある件を除き、`failedInstructions` を返す。画像をまとめた 1 通・預ける指示・スレッドの最初の指示へ入れる | ユースケース | `src/runner/modules/stock/usecase/send-stock.ts`、`src/runner/modules/conversation/usecase/run-options.ts` | 足す |
+| 送る件の画像を読む。見つからない画像がある件を除き、`failedInstructions` を返す。画像をまとめた 1 通・預ける指示・スレッドの最初の指示へ入れる | ユースケース | `src/runner/modules/stock/usecase/send-stock.ts`、`src/shared/conversation/run-options.ts` | 足す |
 | 画像の読み取りの口 (`ImagePort.read`) を、送る処理に渡す。`ConversationRuntime` の `images` から渡す | ユースケースの口と組み立て | `src/runner/modules/stock/adapter/dependencies.ts` | 足す |
 | ストックの件の画像を一覧・追加・直すで読む (`stock_items.images`) | インフラ (Repository) | `src/server/modules/stock/adapter/stock-repository.ts` | 足す |
 | 追加・直すで `images` を受け取り、件の画像を保存する | ユースケース | `src/server/modules/stock/usecase/add.ts`、`src/server/modules/stock/usecase/edit.ts`、`src/server/modules/stock/usecase/change.ts` | 足す |

@@ -1,4 +1,4 @@
-import type { Clock } from "../../conversation/domain/clock";
+import type { Clock } from "../../../../shared/clock";
 import type { ImprovementGit } from "../domain/improvement-git-port";
 import type { ImprovementGitHub } from "../domain/improvement-github-port";
 import {

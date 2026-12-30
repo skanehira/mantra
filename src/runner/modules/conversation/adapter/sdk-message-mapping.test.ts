@@ -15,7 +15,7 @@ it("モデル利用のない Claude のローカルコマンドを通常の成�
     mapSdkMessage({ ...result, usage: { ...result.usage, cache_read_input_tokens: 12 } })[0],
   ).not.toHaveProperty("localOnly");
 });
-import { classifyStop } from "../domain/stop-reason";
+import { classifyStop } from "../../../../shared/conversation/stop-reason";
 
 const usage = {
   input_tokens: 10,

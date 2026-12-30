@@ -227,7 +227,7 @@
 | 編集の会話の紐付けの読み書き、会話を消したときの解除、残っていない紐付けの読み出し → scheduled_tasks | インフラ (Repository) | `src/runner/modules/schedule/adapter/schedule-repository.ts` | 足す |
 | 会話の作成と紐付け、作成の本文の `edit_conversation_id` の検査と紐付け、会話を消したときの解除と起動時の修復、`schedule_create` で作ったタスクの編集の会話の設定 | ユースケース | `src/runner/modules/schedule/usecase/schedule-service.ts` | 足す |
 | 通常会話の作成の口を、タスクの更新を同じ取引で書けるように広げる | ユースケース | `src/runner/modules/conversation/usecase/start.ts` | 足す |
-| 編集の会話では、システムプロンプトの記録を使わず要求ごとに作り直す | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts` | 足す |
+| 編集の会話では、システムプロンプトの記録を使わず要求ごとに作り直す | ユースケース | `src/shared/conversation/run-options.ts` | 足す |
 | `StoredTask` に `editConversationId` を足す | 共有 | `src/shared/schedule/task.ts` | 足す |
 | システムプロンプトの追記に編集の会話の 1 文を足す | 組み立て | `src/runner/app.ts` | 足す |
 | ランナーの口のルーティング | アダプター | `src/runner/modules/schedule/adapter/ipc-routes.ts` | 足す |
@@ -276,7 +276,7 @@
     - タスクの形に `editConversationId` を足す。`features/scheduled-tasks.md`「タスクの持ち方」「API」と、既存の画面のテストの完全一致の期待値 (`src/front/pages/schedule/schedule-page.test.tsx`、`src/server/modules/schedule/adapter/schedule-routes.test.ts` など) を合わせる
     - `schedule_create` のツールで作ったタスクの `edit_conversation_id` を、呼んだ会話にする。`features/scheduled-tasks.md`「AI に渡すツール」と `src/runner/modules/schedule/adapter/schedule-tools.ts` の説明とテストを合わせる
     - 作成の本文に `edit_conversation_id` を足す (`features/scheduled-tasks.md`「POST /api/schedule/tasks」、`src/shared/schedule/api.ts`、`src/shared/schedule/task.ts` の `StoredTask`)。終了している会話は受け付けない
-    - 編集の会話のシステムプロンプトを要求ごとに作り直す (`src/runner/modules/conversation/usecase/run-options.ts`、`features/runtime.md`「Claude Code の実行でタイムラインを渡す」の `snapshot: false` の記述、`features/stock-thread.md`「スレッドの AI への指示」)。`src/shared/db/schema.test.ts` の列の一覧に `edit_conversation_id` を足す
+    - 編集の会話のシステムプロンプトを要求ごとに作り直す (`src/shared/conversation/run-options.ts`、`features/runtime.md`「Claude Code の実行でタイムラインを渡す」の `snapshot: false` の記述、`features/stock-thread.md`「スレッドの AI への指示」)。`src/shared/db/schema.test.ts` の列の一覧に `edit_conversation_id` を足す
     - 会話の削除による紐付けの解除に、`edit_conversation_id` を空にすることを足す (`features/scheduled-tasks.md`「会話の削除による紐付けの解除」、`src/runner/modules/schedule/usecase/schedule-service.ts`、`src/server/modules/conversation/usecase/delete.ts`)
     - 結び付いたタスクの 4 つ目に編集の会話を足す。`features/scheduled-tasks.md`「会話の見出しの時計と印」、`features/inbox.md`、`features/switcher.md`、`features/conversation-lifecycle.md` と、件数を数える問い合わせ (`src/server/modules/inbox/adapter/inbox-repository.ts`、`src/server/modules/conversation/adapter/lifecycle-repository.ts`、`src/server/modules/conversation/adapter/repository.ts`) を合わせる
     - 会話の画面に `schedule_new=1` の扱いを足す (`features/conversation.md`、`features/phone.md`、`src/front/pages/conversation/ConversationPage.tsx`、`src/front/phone/screens/ConversationScreen.tsx`)

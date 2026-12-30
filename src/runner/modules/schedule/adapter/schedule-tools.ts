@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AppToolRegistry } from "../../conversation/usecase/app-tool-registry";
+import type { AppToolRegistry } from "../../../../shared/agent-tools";
 import { agentSchema, apiProviderSchema } from "../../../../shared/agent";
 import type { ScheduleApiError } from "../../../../shared/schedule/api";
 import {
@@ -8,7 +8,7 @@ import {
   toolTask,
   type ScheduleToolTarget,
 } from "../../../../shared/schedule/task";
-import { timingInputSchema } from "../../../../shared/schedule/timing";
+import { timingInputSchema } from "../../../../shared/schedule/timing-schema";
 import type { ScheduleService } from "../usecase/schedule-service";
 
 const accepted = (text: string) => ({ text, isError: false });

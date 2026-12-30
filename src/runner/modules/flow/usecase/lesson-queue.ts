@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "neverthrow";
-import type { AgentPort, CompleteError, Completion } from "../../conversation/domain/agent-port";
-import type { Clock } from "../../conversation/domain/clock";
+import type { AgentPort, CompleteError, Completion } from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
 import type { CompletionFinishReason, LessonFailureKind } from "../../../../shared/api/lessons";
 import type { ImprovementRoundEventKind } from "../../../../shared/api/improvements";
 import type { RoundStep } from "../../../../shared/settings/improvement";

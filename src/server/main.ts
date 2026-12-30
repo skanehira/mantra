@@ -39,6 +39,7 @@ import { createStockDependencies } from "./modules/stock/adapter/dependencies";
 
 import { createProjectDependencies } from "./modules/workspace/adapter/project-dependencies";
 import { createWorktreeDependencies } from "./modules/workspace/adapter/worktree-dependencies";
+import { createConversationWorkspacePort } from "./modules/workspace/adapter/conversation-workspace-port";
 import { createWorkspaceDependencies } from "./modules/workspace/adapter/dependencies";
 import { createShellCandidatesDependencies } from "./modules/workspace/adapter/shell-candidates";
 
@@ -91,6 +92,10 @@ const refreshHostnames = setInterval(() => {
 }, 30_000);
 refreshHostnames.unref();
 const workspace = createWorkspaceDependencies(() => getDatabase().db);
+const worktrees = createWorktreeDependencies(getDatabase, {
+  terminals: getPtySessions(),
+  inboxChanged: (projectIds) => getWsHub().inbox([], projectIds, false),
+});
 const server = serve(
   {
     fetch: createApp({
@@ -159,10 +164,8 @@ const server = serve(
           abortProject: (projectId) => getWorktreePreparationRunner().abortProject(projectId),
         },
       }),
-      worktrees: createWorktreeDependencies(getDatabase, {
-        terminals: getPtySessions(),
-        inboxChanged: (projectIds) => getWsHub().inbox([], projectIds, false),
-      }),
+      worktrees,
+      conversationWorkspace: createConversationWorkspacePort(worktrees),
       worktreePreparation: getWorktreePreparationRunner(),
       recap: createRecapDependencies(
         () => getDatabase().db,

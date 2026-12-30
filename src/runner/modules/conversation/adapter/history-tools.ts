@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type { HandoffMessage } from "../../../../shared/conversation/agent-handoff";
-import type { ConversationStore } from "../domain/conversation-store";
+import type { ConversationStore } from "../../../../shared/conversation/store";
 import { historyExcerpt, searchHistory } from "../domain/history";
-import type { AppToolRegistry } from "../usecase/app-tool-registry";
+import type { AppToolRegistry } from "../../../../shared/agent-tools";
 
 const queryError =
   "query には空白だけでない検索語を UTF-16 で 200 コード単位以内にして指定してください。";

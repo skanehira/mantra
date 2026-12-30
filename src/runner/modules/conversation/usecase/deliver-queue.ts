@@ -1,12 +1,11 @@
-import { prepareAcceptance } from "./run-options";
+import { prepareAcceptance } from "../../../../shared/conversation/run-options";
 import { err, ok, type Result } from "neverthrow";
+import { callerInputAcceptance, type ConversationRuntime } from "./runtime";
 import {
   activeStates,
-  callerInputAcceptance,
   conflict,
-  type ConversationRuntime,
   type DeliveryError,
-} from "./runtime";
+} from "../../../../shared/conversation/operation";
 import { worktreePreparationBlockedMessage } from "../../../../shared/workspace/worktree-preparation";
 
 export function deliverQueue(

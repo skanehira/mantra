@@ -1,12 +1,12 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import type { ScheduleTaskView } from "../../../shared/schedule/api";
+import { parseOnceAt } from "../../../shared/schedule/timing-schema";
 import {
   formatLocalDateTime,
   formatLocalShort,
   formatRelativeUntil,
   frequencyLabel,
-  parseOnceAt,
-} from "../../../shared/schedule/timing";
+} from "../../../shared/schedule/timing-format";
 import type { BufferController } from "../../buffer/controller";
 import { usePageKeys } from "../../buffer/page-keys";
 import { useTicks, type Schedule } from "../../components/working-line";

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { expect, it } from "vite-plus/test";
 import { createTimelineMcp, timelineMcpTokenKey } from "./timeline-mcp";
-import type { AppTool, OpenParams } from "../domain/agent-port";
+import type { AppTool, OpenParams } from "../../../../shared/agent-port";
 
 it("中継のトークンは実行元の会話の計画にだけ使え、実行を閉じると失効する", async () => {
   const app = new Hono();

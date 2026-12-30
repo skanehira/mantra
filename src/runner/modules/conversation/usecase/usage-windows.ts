@@ -6,9 +6,13 @@ import type {
   UsageProvider,
   MonthlyWindow,
 } from "../../../../shared/status-line";
-import type { AgentSession, UsageWindowAnswer, UsageWindowsError } from "../domain/agent-port";
-import type { Clock } from "../domain/clock";
-import type { ConversationStore } from "../domain/conversation-store";
+import type {
+  AgentSession,
+  UsageWindowAnswer,
+  UsageWindowsError,
+} from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
+import type { ConversationStore } from "../../../../shared/conversation/store";
 
 export const USAGE_QUERY_INTERVAL_MS = 60_000;
 export type UsageWindowsDeps = {

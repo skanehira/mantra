@@ -34,3 +34,8 @@ export function workspaceInUseMessage({ name, projectIds }: Workspace): string {
   return `「${name}」には登録中のプロジェクトが ${projectIds.length} 件あります。ほかのワークスペースへ移すか、登録を解除してから削除してください。`;
 }
 export type WorkspaceTarget = z.infer<typeof workspaceTargetSchema>;
+
+export const workspaceNotFound = {
+  code: "not_found" as const,
+  message: "ワークスペースが見つかりません。選び直してください。",
+};

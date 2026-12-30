@@ -1,15 +1,9 @@
-import type { QuestionRequest } from "../domain/agent-port";
-import { answerMessagePrefix } from "../../../../shared/recap/tool-questions";
+import type { QuestionRequest } from "../../../../shared/agent-port";
 import type { ConversationRuntime, Execution } from "./runtime";
+import type { AskDeveloperResult } from "../../../../shared/recap/ask-developer";
 
 export const waitingQuestionMessage =
   "回答を待っている質問があります。答えてから渡し直してください";
-
-export type AskDeveloperImage = { mediaType: string; data: Buffer };
-export type AskDeveloperResult = {
-  answers: Record<string, string>;
-  images: Record<string, AskDeveloperImage[]>;
-};
 
 export function question(
   this: ConversationRuntime,
@@ -75,16 +69,4 @@ export function askDeveloper(
     .finally(() => {
       if (execution) delete execution.asking;
     });
-}
-
-export function formatAskDeveloperAnswer(
-  questions: readonly { text: string }[],
-  answers: Readonly<Record<string, string>>,
-): string {
-  const blocks = questions.map((item, index) => answerBlock(item, answers[String(index)]));
-  return `${answerMessagePrefix}\n${blocks.join("\n\n")}`;
-}
-
-export function answerBlock(question: { text: string }, answer: string | undefined): string {
-  return `Q: ${question.text}\nA: ${answer ?? "(開発者は答えなかった)"}`;
 }

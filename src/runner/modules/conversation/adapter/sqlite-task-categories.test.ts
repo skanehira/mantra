@@ -14,7 +14,7 @@ import {
   timelineEntries,
 } from "../../../../shared/db/schema";
 import { ManualClock } from "../../../../test/manual-clock";
-import type { CompleteParams } from "../domain/agent-port";
+import type { CompleteParams } from "../../../../shared/agent-port";
 import {
   classificationTargets,
   classifyIntervalMs,

@@ -6,6 +6,7 @@ import { createInboxRepository } from "../server/modules/inbox/adapter/inbox-rep
 import { createSettingsDependencies } from "../server/modules/settings/adapter/dependencies";
 import { createProjectDependencies } from "../server/modules/workspace/adapter/project-dependencies";
 import { createWorktreeDependencies } from "../server/modules/workspace/adapter/worktree-dependencies";
+import { createConversationWorkspacePort } from "../server/modules/workspace/adapter/conversation-workspace-port";
 import { createLifecycleDependencies } from "../server/modules/conversation/adapter/lifecycle-dependencies";
 import { createUsageDependencies } from "../server/modules/conversation/adapter/usage-routes";
 import { createConversationDependencies } from "../server/modules/conversation/adapter/dependencies";
@@ -73,7 +74,7 @@ export function workspaceFixture() {
           throw new Error("テストではランナーを呼びません");
         },
       },
-      worktrees,
+      workspace: createConversationWorkspacePort(worktrees),
       log: () => {},
       now: clock.now,
       withdraw: async () => {},

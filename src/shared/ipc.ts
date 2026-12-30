@@ -1,4 +1,4 @@
-import { apiProviderSchema, agentRevisionSchema, agentSchema } from "./agent";
+import { apiProviderSchema, agentRevisionSchema, agentSchema, modelIdSchema } from "./agent";
 import { stockSendSchema } from "./stock";
 import { applyImprovementsSchema, type ApplyImprovementsInput } from "./api/improvements";
 import { z } from "zod";
@@ -6,12 +6,13 @@ import { answersSchema, originSchema, runStateSchema } from "./events";
 import { timelineInputCommentSchema } from "./progress/schema";
 import { timelineAnchorSchema, validTimelineAnchors } from "./progress/draft";
 import {
+  conversationKindSchema,
   mergeConversationResultSchema,
   prMergeConversationResultSchema,
   restoreConversationDraftSchema,
 } from "./conversation/api";
 import { usageWindowsSchema } from "./status-line";
-import { outputDecodeSchema } from "./ws";
+import { conversationPartsSchema, outputDecodeSchema } from "./ws";
 import {
   clearEndedScheduleTasksBodySchema,
   createScheduleTaskBodySchema,
@@ -52,7 +53,7 @@ export type RunnerApplyImprovementsOutput = { runId: string; state: "applying" }
 
 export const startConversationSchema = z.object({
   project_id: z.string().min(1),
-  kind: z.enum(["chat", "thread"]),
+  kind: conversationKindSchema,
   cwd: z.string().min(1),
   title: z.string(),
   message: z.string().optional(),
@@ -64,10 +65,7 @@ export const switchAgentIpcSchema = z
   .strictObject({
     agent: agentSchema,
     api_provider: apiProviderSchema.nullable(),
-    model_override: z
-      .string()
-      .regex(/^[A-Za-z0-9._:-]{1,100}$/)
-      .nullable(),
+    model_override: modelIdSchema.nullable(),
     expected_revision: agentRevisionSchema,
   })
   .refine(({ agent, api_provider, model_override }) =>
@@ -134,24 +132,7 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("conversation_parts"),
     conversation_id: z.string(),
-    parts: z.array(
-      z.enum([
-        "queue",
-        "answers",
-        "draft",
-        "stock",
-        "threads",
-        "background_tasks",
-        "background_wait",
-        "status_line",
-        "title",
-        "stage",
-        "pull_requests",
-        "merge",
-        "timeline",
-        "workspace",
-      ]),
-    ),
+    parts: z.array(conversationPartsSchema),
   }),
   z.object({ kind: z.literal("usage_windows"), windows: usageWindowsSchema }),
   z.object({ kind: z.literal("project"), project_id: z.string() }),

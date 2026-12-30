@@ -17,15 +17,10 @@ import {
   validateTitle,
   type ScheduleTargetInput,
 } from "../../../shared/schedule/task";
-import {
-  formatLocalDateTime,
-  formatOffsetIso,
-  localToEpoch,
-  parseOnceAt,
-  publicTiming,
-  validateTiming,
-  type Timing,
-} from "../../../shared/schedule/timing";
+import { parseOnceAt, publicTiming, type Timing } from "../../../shared/schedule/timing-schema";
+import { localToEpoch } from "../../../shared/schedule/occurrence";
+import { validateTiming } from "../../../shared/schedule/timing-validation";
+import { formatLocalDateTime, formatOffsetIso } from "../../../shared/schedule/timing-format";
 
 export type EditorStatus = "display" | "editing" | "saving" | "failed" | "conflict";
 export type TimingKind =

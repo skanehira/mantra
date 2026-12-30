@@ -1,7 +1,7 @@
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import { readTimelinePlans } from "../../../../shared/progress/sqlite-timeline";
 import { isTaskCategory } from "../../../../shared/stats/categories";
-import type { ConversationKind } from "../domain/conversation-store";
+import type { ConversationKind } from "../../../../shared/conversation/api";
 import type {
   PlannedConversation,
   SavedCategory,

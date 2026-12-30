@@ -1,7 +1,8 @@
 import { err, type Result } from "neverthrow";
-import { conflict, type ConversationRuntime, type DeliveryError } from "./runtime";
+import { type ConversationRuntime } from "./runtime";
+import { conflict, type DeliveryError } from "../../../../shared/conversation/operation";
 import { agentFirstThreadMessage } from "../../../../shared/conversation/agent-switch";
-import { withConversationAdmission } from "./start";
+import { withConversationAdmission } from "../../../../shared/conversation/operation";
 import { worktreePreparationBlockedMessage } from "../../../../shared/workspace/worktree-preparation";
 
 export function fork(

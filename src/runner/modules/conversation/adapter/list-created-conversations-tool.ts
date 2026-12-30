@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { CreatedConversationStatus } from "../domain/conversation-store";
-import type { AppToolRegistry } from "../usecase/app-tool-registry";
+import type { CreatedConversationStatus } from "../../../../shared/conversation/store";
+import type { AppToolRegistry } from "../../../../shared/agent-tools";
 
 const input = {};
 

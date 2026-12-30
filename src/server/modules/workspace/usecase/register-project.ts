@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "neverthrow";
-import { workspaceNotFound } from "./workspaces";
+import { workspaceNotFound } from "../../../../shared/api/workspaces";
 import { basename } from "node:path";
 import type { ProjectRegistered, ProjectRegistration } from "../../../../shared/api/project";
 import {

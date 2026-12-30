@@ -1,4 +1,4 @@
-import type { Clock } from "../domain/clock";
+import type { Clock } from "../../../../shared/clock";
 
 function nextCleanupAt(at: number): number {
   const next = new Date(at);

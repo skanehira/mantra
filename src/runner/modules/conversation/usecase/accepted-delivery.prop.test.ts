@@ -1,6 +1,6 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
-import type { QueuedInstruction } from "../domain/conversation-store";
+import type { QueuedInstruction } from "../../../../shared/conversation/store";
 import { deferredInstruction } from "./accepted-delivery";
 
 function combine(entries: Pick<QueuedInstruction, "text" | "images" | "deliveryContext">[]) {

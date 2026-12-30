@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AppToolRegistry } from "../../conversation/usecase/app-tool-registry";
+import type { AppToolRegistry } from "../../../../shared/agent-tools";
 import { reviewFindingSchema } from "../../../../shared/api/lessons";
 
 const input = { findings: z.array(reviewFindingSchema) };

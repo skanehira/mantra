@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { AppToolRegistry } from "./app-tool-registry";
-import type { Conversation, ConversationStore } from "../domain/conversation-store";
-import { RunOptions } from "./run-options";
+import type { AppToolRegistry } from "../../../../shared/agent-tools";
+import type { Conversation, ConversationStore } from "../../../../shared/conversation/store";
+import { RunOptions } from "../../../../shared/conversation/run-options";
 import { implementationInstructions } from "../domain/implementation-request";
 import { stageInstructions } from "../domain/stage-instructions";
 import { questionGuidance } from "../../recap/domain/question-guidance";

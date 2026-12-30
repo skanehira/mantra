@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import {
   decideConversationStage,
+  developerMessageOrigins,
   type ConversationStage,
   type ConversationStageEventStage,
 } from "../../../../shared/activity/stage";
@@ -140,7 +141,7 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
            WHERE e.conversation_id = ? AND e.seq = ?
              AND ((
                (e.type='user_message'
-                 AND json_extract(e.payload,'$.origin') IN ('developer','queued','interrupt','stock','answer_text'))
+                 AND json_extract(e.payload,'$.origin') IN (${developerMessageOrigins.map(() => "?").join(",")}))
                OR (e.type='answer' AND json_extract(e.payload,'$.as_message')=0)
              ))
              AND ((
@@ -152,7 +153,7 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
                WHERE r.conversation_id=e.conversation_id AND r.type='retracted'
              )) IS NOT TRUE`,
         )
-        .get(sourceId, seq) as
+        .get(sourceId, seq, ...developerMessageOrigins) as
         | { type: "user_message" | "answer"; payload: string; question: string | null }
         | undefined;
       if (!row) return null;

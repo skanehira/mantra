@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { AppToolRegistry } from "../../conversation/usecase/app-tool-registry";
+import { AppToolRegistry } from "../../../../shared/agent-tools";
 import { normalizePullRequestUrl, registerPullRequestTool } from "./pull-request-tool";
 
 describe("report_pull_request の URL の読み取り", () => {

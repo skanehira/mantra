@@ -10,9 +10,9 @@ import {
   answerBlock,
   formatAskDeveloperAnswer,
   type AskDeveloperResult,
-} from "../../conversation/usecase/ask-developer";
-import type { AppToolContent } from "../../conversation/domain/agent-port";
-import type { AppToolRegistry } from "../../conversation/usecase/app-tool-registry";
+} from "../../../../shared/recap/ask-developer";
+import type { AppToolContent } from "../../../../shared/agent-port";
+import type { AppToolRegistry } from "../../../../shared/agent-tools";
 
 export type AskToolDependencies = {
   ask(conversationId: string, questions: QuestionRecordQuestion[]): Promise<AskDeveloperResult>;

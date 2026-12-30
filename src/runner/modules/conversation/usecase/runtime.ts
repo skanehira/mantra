@@ -4,26 +4,20 @@ import { replayTimeline } from "../../../../shared/progress/timeline-replay";
 import { TimelineReports } from "./timeline-reports";
 import { TimelineReminders } from "./timeline-reminders";
 import { usageProvider, type UsageWindows } from "../../../../shared/status-line";
-import {
-  queuedStockIds,
-  type ConversationContent,
-  type QueueDeliveryContext,
-  type RestoreConversationDraft,
-} from "../../../../shared/conversation/api";
-import type { TimelineAnchor } from "../../../../shared/progress/draft";
+import { queuedStockIds } from "../../../../shared/conversation/api";
 import {
   deferredInstruction,
   deliveryQueueIds,
   legacyDeliveryTexts,
   queueReceipts,
 } from "./accepted-delivery";
-import { RunOptions } from "./run-options";
-import type { Command, CommandCache } from "../domain/agent-port";
+import { RunOptions } from "../../../../shared/conversation/run-options";
+import type { Command, CommandCache } from "../../../../shared/agent-port";
 import {
   ConversationWorkspaceChanged,
   ConversationWriteBusy,
   ProjectRunBlocked,
-} from "../domain/conversation-store";
+} from "../../../../shared/conversation/store";
 import { WorktreeActivityBusy } from "../../../../shared/workspace/worktree-activity";
 import { RUNNER_IPC_TIMEOUT_MS, STOCK_SEND_SETTLEMENT_TIMEOUT_MS } from "../../../../shared/ipc";
 import { deliverQueue } from "./deliver-queue";
@@ -35,11 +29,8 @@ import { fork } from "./fork";
 import { retract } from "./retract";
 import { responseStarted } from "../domain/retract";
 import { answer, cancelQuestion } from "./answers";
-import {
-  askDeveloper as askDeveloperUseCase,
-  question as questionUseCase,
-  type AskDeveloperImage,
-} from "./ask-developer";
+import { askDeveloper as askDeveloperUseCase, question as questionUseCase } from "./ask-developer";
+import type { AskDeveloperImage } from "../../../../shared/recap/ask-developer";
 import { permission } from "./permissions";
 import { release } from "./release";
 import { ReleaseReservations } from "./release-reservations";
@@ -52,18 +43,21 @@ import type {
   QuestionRequest,
   PermissionRequest,
   PermissionDecision,
-} from "../domain/agent-port";
-import type { ImagePort, ImageWritePort, LoadedImage } from "../domain/image-port";
-import type { Clock } from "../domain/clock";
+} from "../../../../shared/agent-port";
+import type { ImagePort, ImageWritePort, LoadedImage } from "../../../../shared/images/ports";
+import type { Clock } from "../../../../shared/clock";
 import type {
   AcceptedInstruction,
   Conversation,
   ConversationStore,
-  ProjectRunReservation,
   QueuedInstruction,
   SendResult,
-} from "../domain/conversation-store";
-import { classifyStop, type RateLimit, type StopIntent } from "../domain/stop-reason";
+} from "../../../../shared/conversation/store";
+import {
+  classifyStop,
+  type RateLimit,
+  type StopIntent,
+} from "../../../../shared/conversation/stop-reason";
 import {
   backgroundRecordChanged,
   backgroundTaskCount,
@@ -88,7 +82,19 @@ import {
   type Origin,
   type RunState,
 } from "../../../../shared/events";
-import { AppToolRegistry } from "./app-tool-registry";
+import { AppToolRegistry } from "../../../../shared/agent-tools";
+import {
+  activeStates,
+  conflict,
+  InputRefused,
+  type DeliveryError,
+  type DeliveryOptions,
+  type InputAcceptance,
+  type OperationError,
+  type SendInput,
+} from "../../../../shared/conversation/operation";
+import { conversationPartsSchema } from "../../../../shared/ws";
+import type { z } from "zod";
 import { UsageLimitTimer } from "./usage-limit-timer";
 import {
   updateGateConflict,
@@ -102,7 +108,6 @@ import {
 } from "./record-rate-limit";
 import { recordInitStatusLine, recordTurnStatusLine, type ContextUsage } from "./status-line";
 import { UsageWindowsQuery, type UsageWindowsDeps } from "./usage-windows";
-import type { TimelineInputComment } from "../../../../shared/progress/schema";
 import { unavailableRunnerError } from "../../../../shared/ipc";
 import { countsFromEvent } from "../../../../shared/activity/last-action";
 import { developerMessageOrigins } from "../../../../shared/activity/stage";
@@ -116,11 +121,6 @@ import {
   type OutputTokens,
 } from "../domain/output-tokens";
 
-export type OperationError = {
-  code: "conflict" | "not_found" | "internal" | "invalid_input" | "runner_unavailable";
-  message: string;
-};
-export type DeliveryError = OperationError | { code: "worktree_failed"; message: string };
 export type RuntimeSignal = { conversationId: string } & (
   | { type: "event"; event: StoredEvent }
   | { type: "turnEnded"; startSeq: number; endSeq: number; subtype: string }
@@ -133,20 +133,7 @@ export type RuntimeSignal = { conversationId: string } & (
   | { type: "parts"; parts: ConversationPart[] }
   | { type: "conversationCompleted" }
 );
-type ConversationPart =
-  | "queue"
-  | "answers"
-  | "stock"
-  | "threads"
-  | "draft"
-  | "background_tasks"
-  | "background_wait"
-  | "status_line"
-  | "stage"
-  | "pull_requests"
-  | "merge"
-  | "timeline"
-  | "title";
+type ConversationPart = z.infer<typeof conversationPartsSchema>;
 import { agentPrompt, switchAgent } from "./switch-agent";
 import { renameTitle } from "./rename-title";
 import {
@@ -180,43 +167,6 @@ export type RuntimeOptions = {
     decidedStage(conversationId: string): string;
   };
 };
-export type SendInput = {
-  text: string;
-  images: string[];
-  clientId?: string;
-  expectedAgentRevision?: number;
-  interrupt?: boolean;
-  origin: Origin;
-  timelineComments?: TimelineInputComment[];
-  timelineAnchors?: TimelineAnchor[];
-  restoreDraft?: RestoreConversationDraft;
-  stockIds?: string[];
-  deliveryContext?: QueueDeliveryContext;
-  acceptedHook?: (receipt: { seq?: number; queuedId?: string }) => void;
-};
-type DeliveryOptions = {
-  includeQueued?: boolean;
-  prefix?: string;
-  suffix?: string;
-  checkStage?: "owner" | "accepted";
-  interrupt?: boolean;
-  omitMissingImages?: boolean;
-  reopensAfterAcceptance?: boolean | "stock";
-  projectRun?: ProjectRunReservation;
-  newConversation?: Conversation;
-  recordOpeningFailure?: boolean;
-  afterAcceptance?: boolean;
-  acceptedStockIds?: readonly string[];
-  acceptedOriginal?: ConversationContent;
-  retractable?: boolean;
-};
-export type InputAcceptance = {
-  workspace?: { path: string; id: string };
-  events: ConversationEvent[];
-  before?: () => void;
-  check?: () => OperationError | null;
-  checkBeforeCommit?: () => OperationError | null;
-};
 export function callerInputAcceptance(
   callerCancelled: (() => boolean) | undefined,
   events: ConversationEvent[] = [],
@@ -224,13 +174,6 @@ export function callerInputAcceptance(
   if (!callerCancelled) return undefined;
   const check = () => (callerCancelled() ? unavailableRunnerError : null);
   return { events, check, checkBeforeCommit: check };
-}
-export class InputRefused extends Error {
-  readonly refusal: OperationError;
-  constructor(refusal: OperationError) {
-    super(refusal.message);
-    this.refusal = refusal;
-  }
 }
 type Reopening = { stage: string | null; stageChangedAt: number | null; until: number };
 type BackgroundEntry = {
@@ -341,10 +284,6 @@ function tasksBeforeStop(count: number | null): { background_tasks?: number } {
 function turnHasEnded(execution: Execution): boolean {
   return !execution.turnActive || execution.streamEnded;
 }
-export const activeStates: RunState[] = ["working", "waiting_answer", "waiting_permission"];
-export const conflict = (
-  message = "会話の状態が変わりました。もう一度操作してください。",
-): OperationError => ({ code: "conflict", message });
 export class ConversationRuntime {
   readonly store: ConversationStore;
   readonly tools: AppToolRegistry;

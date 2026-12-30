@@ -1,6 +1,6 @@
 import { err, ok } from "neverthrow";
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { AgentPort, Completion } from "../domain/agent-port";
+import type { AgentPort, Completion } from "../../../../shared/agent-port";
 import {
   recordCompletionUsage,
   recordSessionCompletionUsage,

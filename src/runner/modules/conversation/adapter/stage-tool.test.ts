@@ -7,7 +7,7 @@ import {
   openMigratedDatabase,
   removeTempHome,
 } from "../../../../shared/db/test-helpers";
-import { AppToolRegistry } from "../usecase/app-tool-registry";
+import { AppToolRegistry } from "../../../../shared/agent-tools";
 import { SqliteConversationStore } from "./sqlite-conversation-store";
 import { registerStageTool } from "./stage-tool";
 

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { Conversation } from "./conversation-store";
+import type { Conversation } from "../../../../shared/conversation/store";
 
 export const completeDesignModes = ["design_only", "implement"] as const;
 export type CompleteDesignMode = (typeof completeDesignModes)[number];

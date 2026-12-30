@@ -1,5 +1,5 @@
 import type { GhRunner } from "../../../../shared/gh/gh-runner";
-import type { GhIssues } from "../../conversation/domain/merge-approval";
+import type { GhIssues } from "../../../../shared/conversation/merge-approval";
 
 export type { GhIssues };
 

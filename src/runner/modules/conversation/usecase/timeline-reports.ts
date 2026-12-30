@@ -10,9 +10,9 @@ import { formatTimelinePlan } from "../../../../shared/progress/timeline-format"
 import { readRecapReply } from "../../../../shared/progress/timeline-recap";
 import { formatAnswerMessage } from "../../../../shared/conversation/answers";
 import { questionCallDisplay } from "../../../../shared/recap/tool-questions";
-import type { AgentPort } from "../domain/agent-port";
-import type { Clock } from "../domain/clock";
-import type { ConversationStore } from "../domain/conversation-store";
+import type { AgentPort } from "../../../../shared/agent-port";
+import type { Clock } from "../../../../shared/clock";
+import type { ConversationStore } from "../../../../shared/conversation/store";
 import { updateGateRetryMs, type UpdateGate } from "../../../../shared/settings/update-gate";
 
 const interval = 3 * 60_000;

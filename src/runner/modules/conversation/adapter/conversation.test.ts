@@ -9,12 +9,12 @@ import {
 } from "../../../../shared/db/test-helpers";
 import { SqliteConversationStore } from "../adapter/sqlite-conversation-store";
 import { AsyncQueue } from "../../../../shared/async-queue";
-import type { AgentOutput, AgentSession, OpenParams } from "../domain/agent-port";
+import type { AgentOutput, AgentSession, OpenParams } from "../../../../shared/agent-port";
 import { err, ok } from "neverthrow";
 import { initOutput, noUsageWindows, turnEnd, ScriptedAgent } from "../adapter/scripted-agent";
 import { ConversationRuntime, type RuntimeSignal } from "../usecase/runtime";
 import type { AgentScript } from "../../../../shared/agent-script";
-import type { Clock } from "../domain/clock";
+import type { Clock } from "../../../../shared/clock";
 import { recover } from "../usecase/recover";
 import { createIpcRoutes } from "./ipc-routes";
 import { createWorktreeActivity } from "../../../../shared/workspace/sqlite-worktree-activity";

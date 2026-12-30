@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { legacyAgentSchema, legacyApiProviderSchema } from "./agent";
 import { timelineInputCommentSchema } from "./progress/schema";
+import { answerMessagePrefix } from "./recap/tool-questions";
 
 export const turnAgentSchema = z.object({
   agent: legacyAgentSchema,
@@ -391,7 +392,7 @@ export function publicToolResultPayload(payload: Record<string, unknown>): Recor
         ? rest.lines
         : 0;
   const questionAnswer =
-    typeof content === "string" && content.startsWith("開発者の回答:") ? true : undefined;
+    typeof content === "string" && content.startsWith(answerMessagePrefix) ? true : undefined;
   return { ...rest, lines, ...(questionAnswer ? { question_answer: true } : {}) };
 }
 

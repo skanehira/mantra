@@ -16,7 +16,7 @@ import type {
   AgentSession,
   Command,
   OpenParams,
-} from "../domain/agent-port";
+} from "../../../../shared/agent-port";
 import type { ConversationRuntime } from "../usecase/runtime";
 
 class ControlledAgent extends ScriptedAgent {

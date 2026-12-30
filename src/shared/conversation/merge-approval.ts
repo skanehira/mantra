@@ -1,10 +1,7 @@
 import type { Result } from "neverthrow";
-import type {
-  ConversationStage,
-  ConversationStageEventStage,
-} from "../../../../shared/activity/stage";
-import type { MergePhase } from "../../../../shared/conversation/merge-status";
-export { mergeInterruptedMessage } from "../../../../shared/conversation/merge-status";
+import type { ConversationStage, ConversationStageEventStage } from "../activity/stage";
+import type { MergePhase } from "./merge-status";
+export { mergeInterruptedMessage } from "./merge-status";
 
 export type MergeApprovalRow = {
   conversationId: string;
@@ -179,6 +176,6 @@ export type GhIssues = {
   ): Promise<{ closed: number[]; failed: number[] }>;
 };
 
-export type { StageApprovalInput } from "../../../../shared/activity/stage";
+export type { StageApprovalInput } from "../activity/stage";
 
 export type MergeApprovalEventStage = ConversationStageEventStage;

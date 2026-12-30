@@ -6,9 +6,9 @@ import {
   type MergePhase,
 } from "../../../../shared/conversation/merge-status";
 import { prMergeActiveMessage } from "../../../../shared/conversation/pr-merge-status";
-import type { OperationError } from "./runtime";
+import { type OperationError } from "../../../../shared/conversation/operation";
 import type { ConversationRuntime } from "./runtime";
-import type { Clock } from "../domain/clock";
+import type { Clock } from "../../../../shared/clock";
 import {
   updateGateMessage,
   updateGateRetryMs,
@@ -20,7 +20,7 @@ import type {
   MergeApprovalRow,
   MergeApprovalStore,
   MergeGit,
-} from "../domain/merge-approval";
+} from "../../../../shared/conversation/merge-approval";
 
 export type MergeQueueResult = { result: "queued"; position: number };
 

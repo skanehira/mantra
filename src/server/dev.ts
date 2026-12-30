@@ -12,6 +12,7 @@ import { createApp } from "./app";
 import { buildId } from "./build-id";
 import { createProjectDependencies } from "./modules/workspace/adapter/project-dependencies";
 import { createWorktreeDependencies } from "./modules/workspace/adapter/worktree-dependencies";
+import { createConversationWorkspacePort } from "./modules/workspace/adapter/conversation-workspace-port";
 import { createWorkspaceDependencies } from "./modules/workspace/adapter/dependencies";
 import { createShellCandidatesDependencies } from "./modules/workspace/adapter/shell-candidates";
 import { ulid } from "ulid";
@@ -43,6 +44,10 @@ function createDevApp({
   writeRuntimeLog,
 }: Runtime) {
   const workspace = createWorkspaceDependencies(() => getDatabase().db);
+  const worktrees = createWorktreeDependencies(getDatabase, {
+    terminals: getPtySessions(),
+    inboxChanged: (projectIds) => getWsHub().inbox([], projectIds, false),
+  });
 
   return createApp({
     build: buildId,
@@ -105,10 +110,8 @@ function createDevApp({
         abortProject: (projectId) => getWorktreePreparationRunner().abortProject(projectId),
       },
     }),
-    worktrees: createWorktreeDependencies(getDatabase, {
-      terminals: getPtySessions(),
-      inboxChanged: (projectIds) => getWsHub().inbox([], projectIds, false),
-    }),
+    worktrees,
+    conversationWorkspace: createConversationWorkspacePort(worktrees),
     worktreePreparation: getWorktreePreparationRunner(),
     recap: createRecapDependencies(
       () => getDatabase().db,

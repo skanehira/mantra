@@ -3,6 +3,23 @@ import { runStateSchema, stopReasonSchema, eventSchema } from "./events";
 import { usageWindowsResponseSchema } from "./status-line";
 import { notificationItemSchema } from "./inbox/notification";
 
+export const conversationPartsSchema = z.enum([
+  "queue",
+  "answers",
+  "draft",
+  "stock",
+  "threads",
+  "timeline",
+  "background_tasks",
+  "background_wait",
+  "status_line",
+  "title",
+  "stage",
+  "pull_requests",
+  "merge",
+  "workspace",
+]);
+
 export const outputDecodeSchema = z.object({
   tokens: z.number().int().nonnegative(),
   ms: z.number().nonnegative(),
@@ -59,26 +76,7 @@ export const serverMessageSchema = z
       z.object({
         type: z.literal("changed"),
         payload: z.object({
-          parts: z
-            .array(
-              z.enum([
-                "queue",
-                "answers",
-                "draft",
-                "stock",
-                "threads",
-                "timeline",
-                "background_tasks",
-                "background_wait",
-                "status_line",
-                "title",
-                "stage",
-                "pull_requests",
-                "merge",
-                "workspace",
-              ]),
-            )
-            .optional(),
+          parts: z.array(conversationPartsSchema).optional(),
           conversation_ids: z.array(z.string()).optional(),
           project_ids: z.array(z.string()).optional(),
           improvement_ids: z.array(z.string()).optional(),

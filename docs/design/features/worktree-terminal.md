@@ -487,7 +487,7 @@ HTTP と同じ接続範囲を適用する。オリジンの照合に通らなけ
 | 作り直すかの判定と、作り直すブランチの名前 (`-<k>`) を決める (「消した worktree を作り直す」)。入出力を持たない関数 | ドメイン | `src/runner/modules/conversation/domain/restore-worktree.ts` | 作る |
 | 指示を届ける前に worktree を作り直し、会話を戻す (手順 1〜6) | ユースケース | `src/runner/modules/conversation/usecase/restore-worktree.ts` | 作る |
 | 配達の前に、上のユースケースを呼ぶ (`deliver` の中で、プロジェクトの登録を確かめたあと、作業場所を確かめる前) | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
-| 作り直した worktree の行の追加と、会話をまとめて戻す更新 → worktrees、conversations | ドメイン (Port)、インフラ (Repository) | `src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
+| 作り直した worktree の行の追加と、会話をまとめて戻す更新 → worktrees、conversations | ドメイン (Port)、インフラ (Repository) | `src/shared/conversation/store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | 作り直しには、ランナーがすでに持つ worktree の git の口 (`createWorktreeGit` の `list`・`exists`・`branchExists`・`exclude`・`fetch`・`add`) を使う。リモートのブランチの有無を読む口と、取得を打ち切る指定を足す。5 秒の上限はユースケースが渡す | インフラ | `src/server/modules/workspace/domain/worktree-ports.ts`、`src/shared/workspace/git-cli.ts`、`src/runner/app.ts` | 足す |
 | git の偽物に、ブランチの先端で未 push を数える口、先端を条件にブランチを消す口、既定ブランチに入っていないコミットを数える口、origin があるかを読む口、リモートのブランチの先端を読む口、先端を条件にリモートのブランチを消す口を足す | テストの土台 | `src/test/fake-git.ts` | 足す |
 | 印のある会話からスレッドを分岐する前に、元の会話の 1 列の処理で作り直す。作り直せなければ、元の会話の `removed_worktree_id` をスレッドの行に写す | ユースケース | `src/runner/modules/conversation/usecase/fork.ts`、`src/runner/modules/stock/usecase/send-stock.ts`、`src/runner/modules/stock/usecase/start-stock-thread.ts`、`src/runner/modules/conversation/usecase/start.ts` | 足す |

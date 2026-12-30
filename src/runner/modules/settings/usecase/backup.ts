@@ -1,5 +1,5 @@
 import { backupDay } from "../../../../shared/settings/backup-paths";
-import type { Clock } from "../../conversation/domain/clock";
+import type { Clock } from "../../../../shared/clock";
 
 type BackupFiles = {
   prepare(): void;

@@ -81,7 +81,7 @@ import {
   createUnconsumedConversationsStore,
 } from "../lib/improvements-api";
 import { createScheduleApi } from "../lib/schedule/api";
-import { systemTimeZone } from "../../shared/schedule/timing";
+import { systemTimeZone } from "../../shared/schedule/occurrence";
 import {
   ScheduleDetailScreen,
   ScheduleListScreen,

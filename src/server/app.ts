@@ -11,8 +11,7 @@ import {
 } from "./modules/schedule/adapter/http";
 import type { StatsDependencies } from "./modules/conversation/usecase/get-stats";
 import type { UsageDependencies } from "./modules/conversation/usecase/get-usage";
-import { workspaceIdSchema } from "../shared/api/workspaces";
-import { workspaceNotFound } from "./modules/workspace/usecase/workspaces";
+import { workspaceIdSchema, workspaceNotFound } from "../shared/api/workspaces";
 import { createProjectRoutes } from "./modules/workspace/adapter/project-routes";
 import type { ProjectDependencies } from "./modules/workspace/domain/project-settings";
 import { createLifecycleRoutes } from "./modules/conversation/adapter/lifecycle-http";
@@ -56,6 +55,8 @@ import type { StockDependencies } from "./modules/stock/domain/ports";
 
 import { createWorktreeRoutes } from "./modules/workspace/adapter/worktree-routes";
 import type { WorktreeDependencies } from "./modules/workspace/domain/worktree-ports";
+import { createConversationWorkspacePort } from "./modules/workspace/adapter/conversation-workspace-port";
+import type { ConversationWorkspacePort } from "./modules/conversation/domain/workspace-port";
 import { createShellRoutes } from "./modules/workspace/adapter/shell-routes";
 import type { ShellCandidatesDependencies } from "./modules/workspace/usecase/shell-candidates";
 import { createRecapRoutes } from "./modules/recap/adapter/http";
@@ -86,6 +87,7 @@ export type AppOptions = {
 
   inbox?: InboxDependencies;
   worktrees?: WorktreeDependencies;
+  conversationWorkspace?: ConversationWorkspacePort;
   worktreePreparation?: ConversationPreparationRunner;
   recap?: RecapDependencies;
   ime?: ImeDependencies;
@@ -158,13 +160,16 @@ export function createApp(options: AppOptions): Hono {
   app.use("/api/conversations/:id/events", compressJson);
   app.use("/api/inbox", compressJson);
   app.use("/api/projects", compressJson);
+  const conversationWorkspace =
+    options.conversationWorkspace ??
+    (options.worktrees ? createConversationWorkspacePort(options.worktrees) : undefined);
   if (options.conversations)
     app.route(
       "/api",
       createConversationRoutes(
         options.conversations,
-        options.worktrees &&
-          createConversationWorktrees(options.worktrees, options.worktreePreparation),
+        conversationWorkspace &&
+          createConversationWorktrees(conversationWorkspace, options.worktreePreparation),
         options.lifecycle,
       ),
     );

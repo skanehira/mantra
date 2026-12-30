@@ -3,7 +3,7 @@ import type {
   ConversationCreationRow,
   ConversationCreationStore,
 } from "../usecase/create-conversation";
-import type { ReservationCreation } from "../usecase/worktree-conversation";
+import type { ReservationCreation } from "../../../../shared/workspace/worktree-conversation";
 
 type RawRow = {
   sourceId: string;

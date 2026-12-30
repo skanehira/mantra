@@ -1,4 +1,5 @@
 import type { LessonFields } from "../api/lessons";
+import type { ConversationKind } from "../conversation/api";
 import {
   decideConversationStage,
   isCompletedStage,
@@ -9,7 +10,7 @@ import { lessonStatus, type LessonProposal } from "./status";
 
 export type CleanupConversation = {
   id: string;
-  kind: "chat" | "thread";
+  kind: ConversationKind;
   parentConversationId: string | null;
   stage: ConversationStage | null;
   stageChangedAt: number | null;

@@ -2,7 +2,7 @@ import { err, ok } from "neverthrow";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { Answers, ConversationEvent } from "../../../../shared/events";
 import { toolResultEvents } from "../domain/event-mapping";
-import type { LoadedImage } from "../domain/image-port";
+import type { LoadedImage } from "../../../../shared/images/ports";
 import {
   answerImageError,
   answerImagesByIndex,

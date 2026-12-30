@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { agentSchema, apiProviderSchema } from "../agent";
 import { scheduleTargetInputSchema, taskStatuses, targetKinds } from "./task";
-import { timingInputSchema } from "./timing";
+import { timingInputSchema } from "./timing-schema";
 
 export const scheduleTimingViewSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("once"), at: z.string() }),

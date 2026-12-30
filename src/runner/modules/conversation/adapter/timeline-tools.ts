@@ -3,9 +3,9 @@ import { taskOpSchema } from "../../../../shared/progress/schema";
 import { taskCategoryKeys } from "../../../../shared/stats/categories";
 import { replayTimeline } from "../../../../shared/progress/timeline-replay";
 import { formatTimelinePlan } from "../../../../shared/progress/timeline-format";
-import type { ConversationStore } from "../domain/conversation-store";
+import type { ConversationStore } from "../../../../shared/conversation/store";
 import { timelineTaskGuidance } from "../domain/timeline-instructions";
-import type { AppToolRegistry } from "../usecase/app-tool-registry";
+import type { AppToolRegistry } from "../../../../shared/agent-tools";
 
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
 const field = (kib: number) =>

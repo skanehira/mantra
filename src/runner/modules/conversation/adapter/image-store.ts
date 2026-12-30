@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import { err, ok } from "neverthrow";
 import { extensionOfMediaType, readImageBlob, saveImage } from "../../../../shared/images/store";
-import type { ImagePort, ImageReadError, ImageWritePort } from "../domain/image-port";
+import type { ImagePort, ImageReadError, ImageWritePort } from "../../../../shared/images/ports";
 
 const missing: ImageReadError = {
   code: "invalid_input",

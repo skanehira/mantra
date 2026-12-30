@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { runStateSchema } from "../events";
 export const worktreeItemSchema = z.object({
   id: z.string().nullable(),
   name: z.string(),
@@ -9,15 +10,7 @@ export const worktreeItemSchema = z.object({
     z.object({
       id: z.string(),
       title: z.string().nullable(),
-      runState: z.enum([
-        "idle",
-        "working",
-        "waiting_answer",
-        "waiting_permission",
-        "stopped",
-        "failed",
-        "usage_limited",
-      ]),
+      runState: runStateSchema,
     }),
   ),
   uncommittedCount: z.number().int().nonnegative(),

@@ -1,5 +1,5 @@
 import { completeDesignInputShape } from "../domain/implementation-request";
-import type { AppToolRegistry } from "../usecase/app-tool-registry";
+import type { AppToolRegistry } from "../../../../shared/agent-tools";
 import { completeDesign, type ImplementationDependencies } from "../usecase/start-implementation";
 
 export function registerImplementationTool(

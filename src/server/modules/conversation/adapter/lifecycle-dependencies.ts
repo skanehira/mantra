@@ -8,8 +8,6 @@ import type { Logger } from "../../../../shared/log";
 import { runnerUnavailable, type RunnerLink } from "../../../runner-link";
 import { createGitCli } from "../../../../shared/workspace/git-cli";
 import { createClosingGitCli } from "./closing-git-cli";
-import type { WorktreeDependencies } from "../../workspace/domain/worktree-ports";
-import { removeClosedWorktree } from "../../workspace/usecase/remove-closed-worktree";
 import {
   lifecycleConflict,
   lifecycleMissing,
@@ -17,14 +15,14 @@ import {
 } from "../domain/lifecycle";
 import { createLifecycleRepository } from "./lifecycle-repository";
 import { createEndCleanup } from "../usecase/end-cleanup";
-import { createMergeCleanup } from "../../workspace/usecase/merge-cleanup";
+import type { ConversationWorkspacePort } from "../domain/workspace-port";
 
 const ipcError = z.object({ error: z.object({ message: z.string() }) });
 
 export function createLifecycleDependencies(options: {
   database: () => OpenedDatabase;
   runner: Pick<RunnerLink, "forward">;
-  worktrees: WorktreeDependencies;
+  workspace: ConversationWorkspacePort;
   git?: LifecycleDependencies["git"];
   log: Logger;
   now: LifecycleDependencies["now"];
@@ -46,7 +44,7 @@ export function createLifecycleDependencies(options: {
       error,
     }),
   );
-  const worktrees = options.worktrees;
+  const workspace = options.workspace;
   const serial: LifecycleDependencies["serial"] = async (id, run) => {
     if (options.serial) return options.serial(id, run);
     const previous = running.get(id);
@@ -58,8 +56,7 @@ export function createLifecycleDependencies(options: {
       if (running.get(id) === task) running.delete(id);
     }
   };
-  const mergeCleanup = createMergeCleanup({
-    worktrees,
+  const mergeCleanup = workspace.mergeCleanup({
     serial,
     now: options.now,
     setTimeout: options.clock
@@ -96,13 +93,10 @@ export function createLifecycleDependencies(options: {
     repository,
     worktree: {
       workspace(conversationId) {
-        const current = worktrees.repository.conversationWorkspace(conversationId);
-        return current.isOk() && current.value
-          ? { worktreeId: current.value.worktreeId, background: current.value.liveBackground }
-          : { worktreeId: null, background: false };
+        return workspace.workspace(conversationId);
       },
       removeEnded: async (target) => {
-        const removed = await removeClosedWorktree(target, worktrees);
+        const removed = await workspace.removeEnded(target);
         return target.kind === "delete"
           ? logKeptBranch(options.log, target.conversationId, removed)
           : removed;

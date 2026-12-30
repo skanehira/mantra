@@ -2,8 +2,8 @@ import {
   emptyConversationStatusLine,
   type ConversationStatusLine,
 } from "../../../../shared/status-line";
-import type { AgentOutput } from "../domain/agent-port";
-import type { ConversationStore } from "../domain/conversation-store";
+import type { AgentOutput } from "../../../../shared/agent-port";
+import type { ConversationStore } from "../../../../shared/conversation/store";
 
 export type StatusLineDeps = {
   store: Pick<ConversationStore, "statusLine" | "saveStatusLine">;

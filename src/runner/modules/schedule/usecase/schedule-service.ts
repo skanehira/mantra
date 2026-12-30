@@ -23,13 +23,9 @@ import {
   type StoredTask,
   type TaskAgentGroup,
 } from "../../../../shared/schedule/task";
-import {
-  latestDueOccurrence,
-  nextOccurrence,
-  validateTiming,
-  withAnchor,
-  type StoredTiming,
-} from "../../../../shared/schedule/timing";
+import { type StoredTiming } from "../../../../shared/schedule/timing-schema";
+import { latestDueOccurrence, nextOccurrence } from "../../../../shared/schedule/occurrence";
+import { validateTiming, withAnchor } from "../../../../shared/schedule/timing-validation";
 import {
   nextRunAfterDelivery,
   runNowNextRunAt,

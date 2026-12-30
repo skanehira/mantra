@@ -12,9 +12,9 @@ import {
   removeTempHome,
 } from "../../../../shared/db/test-helpers";
 import { conversations, projects, workspaces } from "../../../../shared/db/schema";
-import type { AgentPort } from "../../conversation/domain/agent-port";
+import type { AgentPort } from "../../../../shared/agent-port";
 import type { ConversationRuntime } from "../../conversation/usecase/runtime";
-import { AppToolRegistry } from "../../conversation/usecase/app-tool-registry";
+import { AppToolRegistry } from "../../../../shared/agent-tools";
 import { ManualClock } from "../../../../test/manual-clock";
 import { createScheduleRepository } from "./schedule-repository";
 import { createScheduleService } from "../usecase/schedule-service";

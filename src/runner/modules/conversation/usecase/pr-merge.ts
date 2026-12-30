@@ -8,16 +8,16 @@ import {
   prMergeActiveMessage,
   prMergeWaitingReasons,
 } from "../../../../shared/conversation/pr-merge-status";
-import type { OperationError } from "./runtime";
+import { type OperationError } from "../../../../shared/conversation/operation";
 import type { ConversationRuntime } from "./runtime";
-import type { Clock } from "../domain/clock";
+import type { Clock } from "../../../../shared/clock";
 import {
   updateGateMessage,
   updateGateRetryMs,
   type UpdateGate,
 } from "../../../../shared/settings/update-gate";
 import type { GhIssues, PrMergeGh, PrMergeStore } from "../domain/pr-merge";
-import type { MergeGit } from "../domain/merge-approval";
+import type { MergeGit } from "../../../../shared/conversation/merge-approval";
 
 export type PrMergeStartResult = { result: "started" | "resumed" };
 

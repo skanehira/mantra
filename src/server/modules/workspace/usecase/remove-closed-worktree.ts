@@ -1,11 +1,7 @@
 import { basename } from "node:path";
 import type { EndedWorktree } from "../../../../shared/lifecycle";
-import type {
-  EndWorktreeTarget,
-  WorktreeDependencies,
-  WorktreeError,
-  WorktreeRecord,
-} from "../domain/worktree-ports";
+import type { EndWorktreeTarget } from "../../../../shared/workspace/end-worktree-target";
+import type { WorktreeDependencies, WorktreeError, WorktreeRecord } from "../domain/worktree-ports";
 import { removeWorktree } from "./remove-worktree";
 
 const backgroundRetainedMessage = "裏の作業が動いているため消していません";

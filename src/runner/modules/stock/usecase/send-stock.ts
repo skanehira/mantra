@@ -1,19 +1,19 @@
 import { staleAgentMessage } from "../../../../shared/conversation/agent-switch";
-import { prepareAcceptance } from "../../conversation/usecase/run-options";
+import { prepareAcceptance } from "../../../../shared/conversation/run-options";
 import type { StockSendIpcInput } from "../../../../shared/ipc";
 import type { StockSendReceipt } from "../../../../shared/stock-send-receipts";
 import { err, ok, type Result } from "neverthrow";
 import { missingStockImageMessage, type StockSendResponse } from "../../../../shared/stock";
-import type { ImagePort } from "../../conversation/domain/image-port";
+import type { ImagePort } from "../../../../shared/images/ports";
 import {
   activeStates,
   conflict,
-  type ConversationRuntime,
   type DeliveryError,
   type OperationError,
-} from "../../conversation/usecase/runtime";
-import { withConversationAdmission } from "../../conversation/usecase/start";
-import type { Conversation } from "../../conversation/domain/conversation-store";
+} from "../../../../shared/conversation/operation";
+import { withConversationAdmission } from "../../../../shared/conversation/operation";
+import type { Conversation } from "../../../../shared/conversation/store";
+import type { StockConversationPort } from "../domain/conversation-port";
 import { formatStockInstructions, formatStockItem } from "../domain/message-format";
 import type { OutgoingStock, OutgoingStockRepository } from "../domain/ports";
 import { canForkStockHistory, startStockThread } from "./start-stock-thread";
@@ -21,7 +21,7 @@ import { cancelledStockSend, stockChanged, StockSendRefused } from "./stock-send
 import { worktreePreparationBlockedMessage } from "../../../../shared/workspace/worktree-preparation";
 
 export type SendStockDependencies = {
-  runtime: ConversationRuntime;
+  runtime: StockConversationPort;
   repository: OutgoingStockRepository;
   stale(item: OutgoingStock): Promise<boolean>;
   receipt(attemptId: string, conversationId: string): StockSendReceipt;

@@ -1,6 +1,6 @@
 import { timelineWriteTool } from "../../../../shared/progress/timeline-replay";
 
-import type { FinishedTool } from "../domain/timeline-reminders";
+import type { FinishedTool } from "../../../../shared/agent-port";
 
 export class TimelineReminders {
   private lastRequest = 0;

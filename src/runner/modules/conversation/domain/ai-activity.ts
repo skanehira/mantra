@@ -1,4 +1,4 @@
-import type { AgentPort } from "./agent-port";
+import type { AgentPort } from "../../../../shared/agent-port";
 
 export type AiActivity = {
   enter(): () => void;

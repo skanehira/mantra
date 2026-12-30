@@ -1,4 +1,9 @@
-import type { AgentPort, CompleteParams, Completion, TokenUsage } from "../domain/agent-port";
+import type {
+  AgentPort,
+  CompleteParams,
+  Completion,
+  TokenUsage,
+} from "../../../../shared/agent-port";
 
 export type CompletionUsage = TokenUsage &
   Pick<CompleteParams, "agent" | "apiProvider" | "purpose"> &

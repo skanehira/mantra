@@ -1,5 +1,5 @@
-import type { AgentOutput } from "./agent-port";
-import type { RunState, ConversationEvent } from "../../../../shared/events";
+import type { AgentOutput } from "../agent-port";
+import type { RunState, ConversationEvent } from "../events";
 export type RateLimit = Extract<AgentOutput, { kind: "rate_limit" }>;
 export type StopIntent = "user" | "interrupt" | "dependency_withdrawn" | "question_cancel";
 export type StoppedPayload = Extract<ConversationEvent, { type: "stopped" }>["payload"];

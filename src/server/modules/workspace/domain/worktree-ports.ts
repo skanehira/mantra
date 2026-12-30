@@ -100,15 +100,6 @@ export type ConversationWorkspace = {
   worktreeId: string | null;
   liveBackground: boolean;
 };
-export type EndWorktreeTarget =
-  | { kind: "complete"; conversationId: string; background: boolean }
-  | { kind: "withdraw"; conversationId: string; background: boolean }
-  | {
-      kind: "delete";
-      conversationId: string;
-      worktreeId: string | null;
-      background: boolean;
-    };
 export type CleanupRequest = {
   conversationId: string;
   requestedAt: number;

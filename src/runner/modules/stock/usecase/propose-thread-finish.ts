@@ -2,16 +2,16 @@ import { err, ok } from "neverthrow";
 import {
   activeStates,
   conflict,
-  type ConversationRuntime,
   type OperationError,
-} from "../../conversation/usecase/runtime";
+} from "../../../../shared/conversation/operation";
 import { cancelledStockSend } from "./stock-send-refused";
+import type { StockConversationPort } from "../domain/conversation-port";
 
 const proposal =
   "このスレッドで確定した事項を、元の会話の AI への指示として書いてください。出力は指示の文だけにしてください。確定した事項が無ければ『なし』とだけ書いてください。";
 
 export function threadFinishRefusal(
-  runtime: ConversationRuntime,
+  runtime: StockConversationPort,
   id: string,
 ): OperationError | null {
   const thread = runtime.store.get(id);
@@ -24,7 +24,7 @@ export function threadFinishRefusal(
 }
 
 export function proposeThreadFinish(
-  runtime: ConversationRuntime,
+  runtime: StockConversationPort,
   id: string,
   cancelled: () => boolean,
 ) {

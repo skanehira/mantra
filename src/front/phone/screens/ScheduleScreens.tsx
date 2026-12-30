@@ -3,12 +3,9 @@ import { useCallback, useRef, useState } from "react";
 import { useEffect } from "react";
 import useSWR from "swr";
 import type { ScheduleTaskView } from "../../../shared/schedule/api";
-import {
-  formatLocalTimeSeconds,
-  nextOccurrence,
-  storedTimingSchema,
-  type StoredTiming,
-} from "../../../shared/schedule/timing";
+import { storedTimingSchema, type StoredTiming } from "../../../shared/schedule/timing-schema";
+import { nextOccurrence } from "../../../shared/schedule/occurrence";
+import { formatLocalTimeSeconds } from "../../../shared/schedule/timing-format";
 import type { ServerMessage } from "../../../shared/ws";
 import { useTicks, type Schedule } from "../../components/working-line";
 import { ScheduleApiError, type ScheduleApi, type ScheduleProject } from "../../lib/schedule/api";

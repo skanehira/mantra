@@ -1,8 +1,9 @@
 import { err, ok, type Result } from "neverthrow";
 import type { ConversationEvent } from "../../../../shared/events";
 import { collectCommands } from "../../../../shared/conversation/commands";
-import type { BackgroundCommandOutput } from "../domain/agent-port";
-import type { ConversationRuntime, OperationError } from "./runtime";
+import type { BackgroundCommandOutput } from "../../../../shared/agent-port";
+import type { ConversationRuntime } from "./runtime";
+import { type OperationError } from "../../../../shared/conversation/operation";
 
 type CommandEndStatus = "completed" | "failed" | "stopped";
 

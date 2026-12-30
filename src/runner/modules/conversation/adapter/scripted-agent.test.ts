@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initOutput, ScriptedAgent, turnEnd } from "./scripted-agent";
 import { registeredCommands } from "../../../../test/registered-commands";
-import type { OpenParams, AgentOutput } from "../domain/agent-port";
+import type { OpenParams, AgentOutput } from "../../../../shared/agent-port";
 const params: OpenParams = {
   apiProvider: null,
   agent: "claude",
