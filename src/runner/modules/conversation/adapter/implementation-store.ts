@@ -1,10 +1,6 @@
 import type Database from "better-sqlite3";
-import {
-  decideConversationStage,
-  developerMessageOrigins,
-  type ConversationStage,
-  type ConversationStageEventStage,
-} from "../../../../shared/activity/stage";
+import { developerMessageOrigins } from "../../../../shared/activity/stage";
+import { recordStageIfChanged } from "../../../../shared/activity/stage-store";
 import { formatAnswerMessage } from "../../../../shared/conversation/answers";
 import { eventSchema } from "../../../../shared/events";
 import {
@@ -33,69 +29,6 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
       .get(sourceId, approvalSeq) as RawRow | undefined;
     return row ?? null;
   };
-  const recordStageIfChanged = (
-    conversationId: string,
-    trigger: "report" | "pull_request" | "reopen",
-    at: number,
-  ) => {
-    const conversation = sqlite
-      .prepare(
-        `SELECT kind, stage, stage_changed_at AS stageChangedAt,
-                stage_manual AS stageManual
-         FROM conversations WHERE id = ?`,
-      )
-      .get(conversationId) as
-      | {
-          kind: string;
-          stage: ConversationStage | null;
-          stageChangedAt: number | null;
-          stageManual: number;
-        }
-      | undefined;
-    if (!conversation) return;
-    const pullRequests = (
-      sqlite
-        .prepare(
-          "SELECT state, merged_at AS mergedAt FROM conversation_pull_requests WHERE conversation_id = ?",
-        )
-        .all(conversationId) as { state: string | null; mergedAt: number | null }[]
-    ).map((pr) => ({
-      number: 0,
-      state: pr.state,
-      isDraft: false,
-      reviewDecision: "",
-      reviewRequested: false,
-      checks: null,
-      mergedAt: pr.mergedAt,
-      fetchError: "",
-    }));
-    const events = sqlite
-      .prepare(
-        "SELECT stage, at FROM conversation_stage_events WHERE conversation_id = ? ORDER BY seq",
-      )
-      .all(conversationId) as { stage: ConversationStageEventStage; at: number }[];
-    const decided = decideConversationStage({
-      conversation: {
-        kind: conversation.kind,
-        stage: conversation.stage,
-        stageChangedAt: conversation.stageChangedAt,
-        stageManual: conversation.stageManual === 1,
-      },
-      pullRequests,
-    });
-    const last = events.at(-1)?.stage ?? null;
-    if ((last ?? "reply") === decided.stage) return;
-    const next = sqlite
-      .prepare(
-        "SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM conversation_stage_events WHERE conversation_id = ?",
-      )
-      .get(conversationId) as { seq: number };
-    sqlite
-      .prepare(
-        "INSERT INTO conversation_stage_events (conversation_id, seq, stage, trigger, at) VALUES (?, ?, ?, ?, ?)",
-      )
-      .run(conversationId, next.seq, decided.stage, trigger, at);
-  };
   const markDesignCompleted = (sourceId: string, at: number) => {
     sqlite
       .prepare(
@@ -107,7 +40,7 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
         "DELETE FROM conversation_merge_approvals WHERE conversation_id = ? AND merged_at IS NULL",
       )
       .run(sourceId);
-    recordStageIfChanged(sourceId, "report", at);
+    recordStageIfChanged(sqlite, { conversationId: sourceId, trigger: "report", at });
   };
   return {
     transaction: <T>(fn: () => T): T => sqlite.transaction(fn).immediate(),
@@ -283,7 +216,11 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
       sqlite
         .prepare("DELETE FROM conversation_merge_queue WHERE conversation_id = ?")
         .run(input.sourceId);
-      recordStageIfChanged(input.sourceId, "report", input.now);
+      recordStageIfChanged(sqlite, {
+        conversationId: input.sourceId,
+        trigger: "report",
+        at: input.now,
+      });
     },
   };
 }

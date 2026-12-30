@@ -1,5 +1,6 @@
 import { and, eq, inArray, ne, or } from "drizzle-orm";
 import { Result } from "neverthrow";
+import { minimalStagePullRequest } from "../../../../shared/activity/stage";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
   conversationPullRequests,
@@ -91,16 +92,7 @@ export function createWorktreePreparationRepository(
           .from(conversationPullRequests)
           .where(eq(conversationPullRequests.conversationId, id))
           .all()
-          .map((pr) => ({
-            number: 0,
-            state: pr.state,
-            isDraft: false,
-            reviewDecision: "",
-            reviewRequested: false,
-            checks: null,
-            mergedAt: pr.mergedAt,
-            fetchError: "",
-          }));
+          .map(minimalStagePullRequest);
         return { ...row, pullRequests };
       });
     },

@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { minimalStagePullRequest } from "../../../../shared/activity/stage";
 import {
   selectUnconsumedConversations,
   type CleanupCandidate,
@@ -35,16 +36,7 @@ export function readUnconsumedConversationCount(sqlite: Database.Database): numb
   const conversations: CleanupConversation[] = rows.map((row) => ({
     ...row,
     stageManual: row.stageManual === 1,
-    pullRequests: (pullRequestsByConversation.get(row.id) ?? []).map((pr) => ({
-      number: 0,
-      state: pr.state,
-      isDraft: false,
-      reviewDecision: "",
-      reviewRequested: false,
-      checks: null,
-      mergedAt: pr.mergedAt,
-      fetchError: "",
-    })),
+    pullRequests: (pullRequestsByConversation.get(row.id) ?? []).map(minimalStagePullRequest),
   }));
   const scans = sqlite
     .prepare(

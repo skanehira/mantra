@@ -4,6 +4,7 @@ import {
   type ConversationStage,
   type ConversationStageEventStage,
 } from "../../../../shared/activity/stage";
+import { appendStageEvent as insertStageEvent } from "../../../../shared/activity/stage-store";
 import type {
   PullRequestStore,
   PullRequestConversation,
@@ -240,16 +241,7 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
       ).map((row) => row.id);
     },
     appendStageEvent({ conversationId, stage, trigger, at }) {
-      const row = sqlite
-        .prepare(
-          "SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM conversation_stage_events WHERE conversation_id = ?",
-        )
-        .get(conversationId) as { seq: number };
-      sqlite
-        .prepare(
-          "INSERT INTO conversation_stage_events (conversation_id, seq, stage, trigger, at) VALUES (?, ?, ?, ?, ?)",
-        )
-        .run(conversationId, row.seq, stage, trigger, at);
+      insertStageEvent(sqlite, { conversationId, stage, trigger, at });
     },
     duePullRequests() {
       return sqlite

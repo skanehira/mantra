@@ -1,10 +1,6 @@
 import type Database from "better-sqlite3";
-import {
-  decideConversationStage,
-  isEndedStage,
-  type ConversationStage,
-  type StagePullRequest,
-} from "../activity/stage";
+import { decideConversationStage, isEndedStage, type ConversationStage } from "../activity/stage";
+import { readMinimalStagePullRequests } from "../activity/stage-store";
 import { normalizedRecords } from "../activity/work-time";
 import { withReadSnapshot } from "../db/open";
 import type { ProgressEvent } from "./events";
@@ -99,22 +95,7 @@ function endedChat(
   row: ConversationStageRow,
 ): boolean {
   if (row.kind !== "chat") return false;
-  const pullRequests = (
-    sqlite
-      .prepare(
-        "SELECT state, merged_at AS mergedAt FROM conversation_pull_requests WHERE conversation_id = ? ORDER BY number, url",
-      )
-      .all(conversationId) as { state: string | null; mergedAt: number | null }[]
-  ).map((pr): StagePullRequest => ({
-    number: 0,
-    state: pr.state,
-    isDraft: false,
-    reviewDecision: "",
-    reviewRequested: false,
-    checks: null,
-    mergedAt: pr.mergedAt,
-    fetchError: "",
-  }));
+  const pullRequests = readMinimalStagePullRequests(sqlite, conversationId);
   return isEndedStage(
     decideConversationStage({
       conversation: {

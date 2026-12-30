@@ -26,6 +26,10 @@ import {
   type ConversationStatus,
 } from "../../../../shared/activity/stage";
 import {
+  appendStageEvent as insertStageEvent,
+  readMinimalStagePullRequests,
+} from "../../../../shared/activity/stage-store";
+import {
   conversationStatusLineSchema,
   emptyConversationStatusLine,
 } from "../../../../shared/status-line";
@@ -300,22 +304,6 @@ export function createConversationRepository(sqlite: Database.Database): Convers
           }
         | undefined;
       if (!row || row.kind !== "chat") return null;
-      const pullRequests = (
-        sqlite
-          .prepare(
-            "SELECT state, merged_at AS mergedAt FROM conversation_pull_requests WHERE conversation_id = ? ORDER BY number, url",
-          )
-          .all(id) as { state: string | null; mergedAt: number | null }[]
-      ).map((pr) => ({
-        number: 0,
-        state: pr.state,
-        isDraft: false,
-        reviewDecision: "",
-        reviewRequested: false,
-        checks: null,
-        mergedAt: pr.mergedAt,
-        fetchError: "",
-      }));
       return decideConversationStage({
         conversation: {
           kind: row.kind,
@@ -323,7 +311,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
           stageChangedAt: row.stageChangedAt,
           stageManual: row.stageManual === 1,
         },
-        pullRequests,
+        pullRequests: readMinimalStagePullRequests(sqlite, id),
       }).stage as ConversationStageEventStage;
     },
     mergeStatus: (id) => {
@@ -537,16 +525,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
       );
     },
     appendStageEvent: (id, stage, trigger, at) => {
-      const row = sqlite
-        .prepare(
-          "SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM conversation_stage_events WHERE conversation_id = ?",
-        )
-        .get(id) as { seq: number };
-      sqlite
-        .prepare(
-          "INSERT INTO conversation_stage_events (conversation_id, seq, stage, trigger, at) VALUES (?, ?, ?, ?, ?)",
-        )
-        .run(id, row.seq, stage, trigger, at);
+      insertStageEvent(sqlite, { conversationId: id, stage, trigger, at });
     },
   };
 }

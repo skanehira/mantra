@@ -1,7 +1,7 @@
 import { err, ok, type Result } from "neverthrow";
 import {
-  decideConversationStage,
-  nextStageEvent,
+  minimalStagePullRequest,
+  nextRecordedStage,
   type ConversationStageEventStage,
   type ConversationStatus,
 } from "../../../../shared/activity/stage";
@@ -32,18 +32,9 @@ export function setStatus(
           .filter((other) => other !== id);
       const prRemoved = deps.repository.deletePrMerge(id);
       mergeChanged = leftMergeApproval || queueRemoved || prRemoved;
-      const pullRequests = deps.repository.pullRequestState(id).map((pr) => ({
-        number: 0,
-        state: pr.state,
-        isDraft: false,
-        reviewDecision: "",
-        reviewRequested: false,
-        checks: null,
-        mergedAt: pr.mergedAt,
-        fetchError: "",
-      }));
+      const pullRequests = deps.repository.pullRequestState(id).map(minimalStagePullRequest);
       const stageEvents = deps.repository.stageEvents(id);
-      const decided = decideConversationStage({
+      const event = nextRecordedStage({
         conversation: {
           kind: state.kind,
           stage: status,
@@ -51,11 +42,8 @@ export function setStatus(
           stageManual: true,
         },
         pullRequests,
+        lastStage: (stageEvents.at(-1)?.stage ?? null) as ConversationStageEventStage | null,
       });
-      const event = nextStageEvent(
-        (stageEvents.at(-1)?.stage ?? null) as ConversationStageEventStage | null,
-        decided.stage,
-      );
       if (event !== null) deps.repository.appendStageEvent(id, event, "manual", at);
       return ok({ status });
     },

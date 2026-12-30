@@ -14,6 +14,7 @@ import type { StoredEvent } from "../../../../shared/events";
 import type {
   ConversationStageEventStage,
   ConversationStatus,
+  StageTrigger,
 } from "../../../../shared/activity/stage";
 import type { MergeStatus } from "../../../../shared/conversation/merge-status";
 import type { PrMergeStatus } from "../../../../shared/conversation/pr-merge-status";
@@ -94,7 +95,12 @@ export interface ConversationRepository extends MessageRetractionReads {
   prMergeStatus(id: string): PrMergeStatus | null;
   relatedConversations(id: string): RelatedConversation[];
   saveConversationStage(id: string, stage: string, at: number): void;
-  appendStageEvent(id: string, stage: string, trigger: string, at: number): void;
+  appendStageEvent(
+    id: string,
+    stage: ConversationStageEventStage,
+    trigger: StageTrigger,
+    at: number,
+  ): void;
   conversationStageState(id: string): {
     projectId: string;
     kind: string;

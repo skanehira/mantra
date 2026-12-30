@@ -207,6 +207,34 @@ export function nextStageEvent(
   return (previous ?? "reply") === decided ? null : decided;
 }
 
+export function minimalStagePullRequest(row: {
+  state: string | null;
+  mergedAt: number | null;
+}): StagePullRequest {
+  return {
+    number: 0,
+    state: row.state,
+    isDraft: false,
+    reviewDecision: "",
+    reviewRequested: false,
+    checks: null,
+    mergedAt: row.mergedAt,
+    fetchError: "",
+  };
+}
+
+export function nextRecordedStage(input: {
+  conversation: StageConversation;
+  pullRequests: readonly StagePullRequest[];
+  lastStage: ConversationStageEventStage | null;
+}): ConversationStageEventStage | null {
+  const decided = decideConversationStage({
+    conversation: input.conversation,
+    pullRequests: input.pullRequests,
+  });
+  return nextStageEvent(input.lastStage, decided.stage);
+}
+
 export function resolveStage(input: {
   conversation?: {
     stage: ConversationStage | null;

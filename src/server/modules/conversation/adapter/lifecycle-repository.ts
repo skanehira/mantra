@@ -24,9 +24,11 @@ import {
 import type { SearchResult } from "../../../../shared/lifecycle";
 import {
   decideConversationStage,
+  minimalStagePullRequest,
   type ConversationStage,
   type StagePullRequest,
 } from "../../../../shared/activity/stage";
+import { readMinimalStagePullRequests } from "../../../../shared/activity/stage-store";
 import { conversationEndedSql } from "../../../../shared/activity/stage-sql";
 import { recordDoneWork } from "../../../../shared/progress/done-work";
 import type {
@@ -76,28 +78,6 @@ function conversationRow(
   };
 }
 
-function pullRequestsFor(
-  sqlite: OpenedDatabase["sqlite"],
-  conversationId: string,
-): StagePullRequest[] {
-  return (
-    sqlite
-      .prepare(
-        "SELECT state, merged_at AS mergedAt FROM conversation_pull_requests WHERE conversation_id = ? ORDER BY number, url",
-      )
-      .all(conversationId) as { state: string | null; mergedAt: number | null }[]
-  ).map((pr) => ({
-    number: 0,
-    state: pr.state,
-    isDraft: false,
-    reviewDecision: "",
-    reviewRequested: false,
-    checks: null,
-    mergedAt: pr.mergedAt,
-    fetchError: "",
-  }));
-}
-
 export function createLifecycleRepository(
   database: () => OpenedDatabase,
   log?: (conversationId: string, message: string, error: unknown) => void,
@@ -108,7 +88,7 @@ export function createLifecycleRepository(
       .from(conversations)
       .where(eq(conversations.id, id))
       .get();
-    return row && conversationRow(row, pullRequestsFor(database().sqlite, id));
+    return row && conversationRow(row, readMinimalStagePullRequests(database().sqlite, id));
   };
   const transaction = <T>(run: () => T) => database().sqlite.transaction(run).immediate();
   const pendingRecord = (key: string): PendingWithdrawal | null => {
@@ -177,16 +157,7 @@ export function createLifecycleRepository(
         )
         .all(id) as { conversationId: string; state: string | null; mergedAt: number | null }[]) {
         const list = prs.get(row.conversationId) ?? [];
-        list.push({
-          number: 0,
-          state: row.state,
-          isDraft: false,
-          reviewDecision: "",
-          reviewRequested: false,
-          checks: null,
-          mergedAt: row.mergedAt,
-          fetchError: "",
-        });
+        list.push(minimalStagePullRequest(row));
         prs.set(row.conversationId, list);
       }
       return {
@@ -517,16 +488,7 @@ function search(
       mergedAt: number | null;
     }[]) {
       const list = pullRequests.get(row.conversationId) ?? [];
-      list.push({
-        number: 0,
-        state: row.state,
-        isDraft: false,
-        reviewDecision: "",
-        reviewRequested: false,
-        checks: null,
-        mergedAt: row.mergedAt,
-        fetchError: "",
-      });
+      list.push(minimalStagePullRequest(row));
       pullRequests.set(row.conversationId, list);
     }
   }

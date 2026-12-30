@@ -8,6 +8,7 @@ const nodeBuiltins = new Set(builtinModules.flatMap((name) => [name, `node:${nam
 const nodeOnlyPackages = ["better-sqlite3", "sharp", "node-pty", "drizzle-orm"];
 
 export const nodeOnlySharedModules = [
+  "src/shared/activity/stage-store.ts",
   "src/shared/command.ts",
   "src/shared/conversation/event-storage.ts",
   "src/shared/conversation/sqlite-agent-switch.ts",

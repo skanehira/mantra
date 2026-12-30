@@ -2,10 +2,9 @@ import type Database from "better-sqlite3";
 import {
   decideConversationStage,
   isEndedStage,
-  nextStageEvent,
   type ConversationStage,
-  type ConversationStageEventStage,
 } from "../../../../shared/activity/stage";
+import { recordStageIfChanged } from "../../../../shared/activity/stage-store";
 import { countsPullRequest, type StagePullRequest } from "../../../../shared/activity/stage";
 
 import type {
@@ -56,57 +55,6 @@ export function createMergeApprovalStore(sqlite: Database.Database): MergeApprov
       isDraft: row.isDraft === 1,
       reviewRequested: row.reviewRequested === 1,
     }));
-  const stageEvents = (conversationId: string) =>
-    sqlite
-      .prepare(
-        "SELECT seq, stage, at FROM conversation_stage_events WHERE conversation_id = ? ORDER BY seq",
-      )
-      .all(conversationId) as { seq: number; stage: ConversationStageEventStage; at: number }[];
-  const appendStageEvent = (
-    conversationId: string,
-    stage: ConversationStageEventStage,
-    trigger: "merge",
-    at: number,
-  ) => {
-    const row = sqlite
-      .prepare(
-        "SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM conversation_stage_events WHERE conversation_id = ?",
-      )
-      .get(conversationId) as { seq: number };
-    sqlite
-      .prepare(
-        "INSERT INTO conversation_stage_events (conversation_id, seq, stage, trigger, at) VALUES (?, ?, ?, ?, ?)",
-      )
-      .run(conversationId, row.seq, stage, trigger, at);
-  };
-  const recordStageIfChanged = (conversationId: string, at: number) => {
-    const row = sqlite
-      .prepare(
-        "SELECT kind, stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual, closed_at AS closedAt FROM conversations WHERE id = ?",
-      )
-      .get(conversationId) as
-      | {
-          kind: string;
-          stage: ConversationStage | null;
-          stageChangedAt: number | null;
-          stageManual: number;
-          closedAt: number | null;
-        }
-      | undefined;
-    if (!row) return;
-    const events = stageEvents(conversationId);
-    const decided = decideConversationStage({
-      conversation: {
-        kind: row.kind,
-        stage: row.stage,
-        stageChangedAt: row.stageChangedAt,
-        stageManual: row.stageManual === 1,
-      },
-      pullRequests: pullRequests(conversationId),
-    });
-    const next = nextStageEvent(events.at(-1)?.stage ?? null, decided.stage);
-    if (next !== null) appendStageEvent(conversationId, next, "merge", at);
-  };
   return {
     transaction: <T>(operation: () => T): T => sqlite.transaction(operation).immediate(),
     conversation(id) {
@@ -319,7 +267,7 @@ export function createMergeApprovalStore(sqlite: Database.Database): MergeApprov
           "UPDATE conversations SET stage = 'done', stage_changed_at = ?, stage_manual = 0 WHERE id = ?",
         )
         .run(at, conversationId);
-      recordStageIfChanged(conversationId, at);
+      recordStageIfChanged(sqlite, { conversationId, trigger: "merge", at });
     },
     markConflict({ conversationId, at }) {
       sqlite
@@ -337,7 +285,7 @@ export function createMergeApprovalStore(sqlite: Database.Database): MergeApprov
           "UPDATE conversation_merge_queue SET resolving_since = ?, queued_at = NULL WHERE conversation_id = ?",
         )
         .run(at, conversationId);
-      recordStageIfChanged(conversationId, at);
+      recordStageIfChanged(sqlite, { conversationId, trigger: "merge", at });
     },
     sourceConversationFor(targetId) {
       const row = sqlite

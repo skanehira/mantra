@@ -22,8 +22,8 @@ import {
   decideConversationStage,
   developerMessageOrigins,
   type ConversationStage,
-  type StagePullRequest,
 } from "../../../../shared/activity/stage";
+import { readMinimalStagePullRequests } from "../../../../shared/activity/stage-store";
 import { chatCompletedSql, conversationEndedSql } from "../../../../shared/activity/stage-sql";
 import { recordDoneWork } from "../../../../shared/progress/done-work";
 import {
@@ -1258,22 +1258,7 @@ export class SqliteConversationStore implements ConversationStore {
       ended: number;
     }[];
     return rows.map((row) => {
-      const pullRequests: StagePullRequest[] = (
-        this.sqlite
-          .prepare(
-            "SELECT state, merged_at AS mergedAt FROM conversation_pull_requests WHERE conversation_id = ? ORDER BY number, url",
-          )
-          .all(row.id) as { state: string | null; mergedAt: number | null }[]
-      ).map((pr) => ({
-        number: 0,
-        state: pr.state,
-        isDraft: false,
-        reviewDecision: "",
-        reviewRequested: false,
-        checks: null,
-        mergedAt: pr.mergedAt,
-        fetchError: "",
-      }));
+      const pullRequests = readMinimalStagePullRequests(this.sqlite, row.id);
       const decided = decideConversationStage({
         conversation: {
           kind: row.kind,

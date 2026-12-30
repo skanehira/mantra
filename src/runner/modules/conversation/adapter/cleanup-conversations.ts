@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { minimalStagePullRequest } from "../../../../shared/activity/stage";
 import {
   endWithdrawalKeyPrefix,
   retiredUsageTimerKey,
@@ -49,16 +50,7 @@ export function selectCleanupConversationIds(sqlite: Database.Database): string[
   const conversations: CleanupConversation[] = rows.map((row) => ({
     ...row,
     stageManual: row.stageManual === 1,
-    pullRequests: (pullRequestsByConversation.get(row.id) ?? []).map((pr) => ({
-      number: 0,
-      state: pr.state,
-      isDraft: false,
-      reviewDecision: "",
-      reviewRequested: false,
-      checks: null,
-      mergedAt: pr.mergedAt,
-      fetchError: "",
-    })),
+    pullRequests: (pullRequestsByConversation.get(row.id) ?? []).map(minimalStagePullRequest),
   }));
   const scans = sqlite
     .prepare(

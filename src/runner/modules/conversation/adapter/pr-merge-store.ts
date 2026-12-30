@@ -2,10 +2,9 @@ import type Database from "better-sqlite3";
 import {
   decideConversationStage,
   isEndedStage,
-  nextStageEvent,
   type ConversationStage,
-  type ConversationStageEventStage,
 } from "../../../../shared/activity/stage";
+import { recordStageIfChanged } from "../../../../shared/activity/stage-store";
 import { backgroundWaitSchema } from "../../../../shared/activity/background-wait";
 import { countsPullRequest } from "../../../../shared/activity/stage";
 import {
@@ -68,57 +67,6 @@ export function createPrMergeStore(sqlite: Database.Database): PrMergeStore {
       mergedAt: pr.mergedAt,
       fetchError: pr.fetchError,
     }));
-
-  const appendStageEvent = (
-    conversationId: string,
-    stage: ConversationStageEventStage,
-    trigger: "merge",
-    at: number,
-  ) => {
-    const row = sqlite
-      .prepare(
-        "SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM conversation_stage_events WHERE conversation_id = ?",
-      )
-      .get(conversationId) as { seq: number };
-    sqlite
-      .prepare(
-        "INSERT INTO conversation_stage_events (conversation_id, seq, stage, trigger, at) VALUES (?, ?, ?, ?, ?)",
-      )
-      .run(conversationId, row.seq, stage, trigger, at);
-  };
-
-  const recordStageIfChanged = (conversationId: string, at: number) => {
-    const row = sqlite
-      .prepare(
-        "SELECT kind, stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual, closed_at AS closedAt FROM conversations WHERE id = ?",
-      )
-      .get(conversationId) as
-      | {
-          kind: string;
-          stage: ConversationStage | null;
-          stageChangedAt: number | null;
-          stageManual: number;
-          closedAt: number | null;
-        }
-      | undefined;
-    if (!row) return;
-    const last = sqlite
-      .prepare(
-        "SELECT stage FROM conversation_stage_events WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1",
-      )
-      .get(conversationId) as { stage: ConversationStageEventStage } | undefined;
-    const decided = decideConversationStage({
-      conversation: {
-        kind: row.kind,
-        stage: row.stage,
-        stageChangedAt: row.stageChangedAt,
-        stageManual: row.stageManual === 1,
-      },
-      pullRequests: stagePullRequests(conversationId),
-    });
-    const next = nextStageEvent(last?.stage ?? null, decided.stage);
-    if (next !== null) appendStageEvent(conversationId, next, "merge", at);
-  };
 
   const rawPrMerge = (conversationId: string): RawPrMerge | null => {
     const row = sqlite
@@ -414,7 +362,7 @@ export function createPrMergeStore(sqlite: Database.Database): PrMergeStore {
             "UPDATE conversations SET stage = 'done', stage_changed_at = ?, stage_manual = 0 WHERE id = ?",
           )
           .run(at, conversationId);
-        recordStageIfChanged(conversationId, at);
+        recordStageIfChanged(sqlite, { conversationId, trigger: "merge", at });
         return true;
       })();
     },

@@ -1,7 +1,7 @@
 import {
   decideConversationStage,
   isCompletedStage,
-  nextStageEvent,
+  nextRecordedStage,
   shouldWriteReportedStage,
   type ReportedConversationStage,
 } from "../../../../shared/activity/stage";
@@ -103,10 +103,11 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
   ): void {
     const conversation = store.conversation(conversationId);
     if (!conversation) return;
-    const pullRequests = store.pullRequests(conversationId);
-    const stageEvents = store.stageEvents(conversationId);
-    const decided = decideConversationStage({ conversation, pullRequests });
-    const event = nextStageEvent(stageEvents.at(-1)?.stage ?? null, decided.stage);
+    const event = nextRecordedStage({
+      conversation,
+      pullRequests: store.pullRequests(conversationId),
+      lastStage: store.stageEvents(conversationId).at(-1)?.stage ?? null,
+    });
     if (event === null) return;
     store.appendStageEvent({ conversationId, stage: event, trigger, at });
   }

@@ -2,7 +2,7 @@ import { dirname, join } from "node:path";
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { err, ok, Result } from "neverthrow";
 import { backgroundWaitSchema } from "../../../../shared/activity/background-wait";
-import type { StagePullRequest } from "../../../../shared/activity/stage";
+import { minimalStagePullRequest, type StagePullRequest } from "../../../../shared/activity/stage";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
   conversationMergeApprovals,
@@ -97,16 +97,7 @@ export function createWorktreeRepository(
           .from(conversationPullRequests)
           .all()) {
           const list = pullRequests.get(pr.conversationId) ?? [];
-          list.push({
-            number: 0,
-            state: pr.state,
-            isDraft: false,
-            reviewDecision: "",
-            reviewRequested: false,
-            checks: null,
-            mergedAt: pr.mergedAt,
-            fetchError: "",
-          });
+          list.push(minimalStagePullRequest(pr));
           pullRequests.set(pr.conversationId, list);
         }
         return {
