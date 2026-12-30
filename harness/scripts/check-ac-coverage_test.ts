@@ -222,6 +222,58 @@ Deno.test("checkAcCoverage_with_realizing_line_after_next_heading_does_not_attri
   ]);
 });
 
+Deno.test("checkAcCoverage_with_criteria_missing_us_prefix_reports_the_line", () => {
+  const userStories = stories([{ id: "US-001", realizes: "UC-001" }]);
+  const usecases = usecase("UC-001", ["- [ ] a"]);
+
+  assertEquals(checkAcCoverage(userStories, usecases), [
+    "NG US-001: 受け入れ基準に現れない",
+    "NG USECASES.md:9: 受け入れ基準に（US-<番号>）の接頭辞が無い",
+  ]);
+});
+
+Deno.test("checkAcCoverage_with_halfwidth_paren_prefix_reports_missing_prefix", () => {
+  const userStories = stories([{ id: "US-001", realizes: "UC-001" }]);
+  const usecases = usecase("UC-001", ["- [ ] (US-001)a"]);
+
+  assertEquals(checkAcCoverage(userStories, usecases), [
+    "NG US-001: 受け入れ基準に現れない",
+    "NG USECASES.md:9: 受け入れ基準に（US-<番号>）の接頭辞が無い",
+  ]);
+});
+
+Deno.test("checkAcCoverage_with_criteria_missing_us_prefix_outside_uc_reports_prefix_and_outside", () => {
+  const userStories = stories([{ id: "US-001", realizes: "UC-001" }]);
+  const usecases = [
+    "## UC-001: ユースケース",
+    "- [ ] （US-001）a",
+    "## 節の外",
+    "- [ ] b",
+    "",
+  ].join("\n");
+
+  assertEquals(checkAcCoverage(userStories, usecases), [
+    "NG USECASES.md:4: 受け入れ基準がユースケースの節の外にある",
+    "NG USECASES.md:4: 受け入れ基準に（US-<番号>）の接頭辞が無い",
+  ]);
+});
+
+Deno.test("checkAcCoverage_with_criteria_outside_uc_and_unknown_story_reports_both", () => {
+  const userStories = stories([{ id: "US-001", realizes: "UC-001" }]);
+  const usecases = [
+    "## UC-001: ユースケース",
+    "- [ ] （US-001）a",
+    "## 節の外",
+    "- [ ] （US-099）b",
+    "",
+  ].join("\n");
+
+  assertEquals(checkAcCoverage(userStories, usecases), [
+    "NG USECASES.md:4: 受け入れ基準がユースケースの節の外にある",
+    "NG USECASES.md:4: US-099 が USER_STORIES.md に無い",
+  ]);
+});
+
 Deno.test("cli_with_uncovered_story_prints_errors_and_exits_1", async () => {
   const dir = await Deno.makeTempDir();
   try {

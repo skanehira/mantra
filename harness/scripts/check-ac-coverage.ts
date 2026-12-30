@@ -11,6 +11,7 @@
  * - そのストーリーの受け入れ基準が、いずれかの UC の節の中に 1 行以上あるか
  * - 受け入れ基準が現れる UC の集合と、「実現するユースケース」行の UC の集合が一致するか
  * - 受け入れ基準の行が UC の節の外に無いか、USER_STORIES.md に無い番号を指していないか
+ * - 受け入れ基準の行に `（US-<番号>）` の接頭辞があるか (チェックリストの行はすべて受け入れ基準とみなす)
  *
  * シェルの 1 行コマンドで書くと、bash では `（$id）` の `$id` が全角括弧の先頭バイトまで
  * 変数名として読まれて空になり、全ストーリーが NG になる。その事故を避けるためにスクリプトにした。
@@ -25,6 +26,7 @@ const REALIZES_LINE = /^\*\*実現するユースケース\*\*:(.*)$/;
 const HEADING = /^(#{1,6}) (.*)$/;
 const UC_ID = /UC-\d+/g;
 const CRITERION = /^- \[[ xX]\] （(US-\d+)）/;
+const CHECKLIST = /^- \[[ xX]\] /;
 
 type StoryRealizes = { id: string; realizes: string[] | null };
 
@@ -52,7 +54,7 @@ function parseStories(userStories: string): StoryRealizes[] {
   return result;
 }
 
-type Criterion = { story: string; uc: string | null; lineNumber: number };
+type Criterion = { story: string | null; uc: string | null; lineNumber: number };
 
 /** 受け入れ基準の行と、それが属する UC。UC の節の外なら uc は null */
 function parseCriteria(usecases: string): Criterion[] {
@@ -73,8 +75,9 @@ function parseCriteria(usecases: string): Criterion[] {
       }
       return;
     }
+    if (!CHECKLIST.test(line)) return;
     const criterion = line.match(CRITERION);
-    if (criterion) result.push({ story: criterion[1], uc, lineNumber: index + 1 });
+    result.push({ story: criterion ? criterion[1] : null, uc, lineNumber: index + 1 });
   });
   return result;
 }
@@ -115,6 +118,9 @@ export function checkAcCoverage(userStories: string, usecases: string): string[]
   for (const { story, uc, lineNumber } of criteria) {
     if (uc === null) {
       errors.push(`NG USECASES.md:${lineNumber}: 受け入れ基準がユースケースの節の外にある`);
+    }
+    if (story === null) {
+      errors.push(`NG USECASES.md:${lineNumber}: 受け入れ基準に（US-<番号>）の接頭辞が無い`);
     } else if (!known.has(story)) {
       errors.push(`NG USECASES.md:${lineNumber}: ${story} が USER_STORIES.md に無い`);
     }

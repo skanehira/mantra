@@ -50,26 +50,26 @@ sed -nE 's/.*<!-- product-mode: (cli|webapp) -->.*/\1/p' docs/design/DESIGN.md |
 
 dev-feat-impl が起動する implementer (`dev-impl-implementer`) は、このスタンプで UI の実機検証 (Playwright E2E) の要否を切り替える。レビュワー (`review-impl`) は、このスタンプで E2E の有無と中身を確かめるかを切り替える。
 
-**クイックモードとの合成規則**: 各フェーズの有効・無効は「クイックモード列を適用 → cli モード列を適用」の順で決める。どちらか一方でも「スキップ」ならスキップする。フェーズ 4・5 の条件は「フェーズ 0.4 (不確実性の確認) の結果 (あり/なし)」。
+**cli モードの適用**: フェーズ 3 (UI スケッチ) は cli モードではスキップする。ほかのフェーズはプロダクトモードに関係なく実行する。
 
 ## フェーズ一覧
 
 **フェーズを開始するときに該当手順書を Read し、その手順に従う。**
 
-| #  | フェーズ                          | 手順書                              | 出力                               | クイックモード | cli モード |
-| -- | --------------------------------- | ----------------------------------- | ---------------------------------- | -------------- | ---------- |
-| 1  | ユーザーストーリー                | `references/user-story.md`          | docs/design/USER_STORIES.md               | スキップ       | 実行       |
-| 2  | ユースケース記述                  | `references/usecase-description.md` | docs/design/USECASES.md + USER_STORIES.md の「実現するユースケース」行 | スキップ       | 実行       |
-| 3  | UI スケッチ                       | `references/ui-sketch.md`           | docs/design/UI_SKETCH.html。動作確認で流れが変わったときは USECASES.md の書き換え | スキップ       | スキップ   |
-| 4  | 実現可能性検証                    | `references/feasibility-check.md`   | docs/design/FEASIBILITY.md (PoC 計画)     | 条件付き実行   | 実行       |
-| 5  | PoC 検証                          | `references/poc-verification.md`    | FEASIBILITY.md 更新 (設計書のマーカーから足した PoC 計画と PoC 結果)。スコープ縮小を選んだときは USER_STORIES.md・USECASES.md (features/ があればそれも) の書き換え | 条件付き実行   | 実行       |
-| 6  | 横断設計                          | `references/design-doc.md` (特性は `references/characteristics.md` とプロジェクトのプレイブック) | docs/design/DESIGN.md                     | 実行           | 実行       |
-| 7  | 機能設計と仕様の概要              | `references/feature-doc.md` (部品と設計手法は `references/design-methods.md`、特性は `references/characteristics.md`)。全機能設計書のあとに `references/overview-doc.md` | docs/design/features/<機能名>.md + docs/design/OVERVIEW.md | 実行           | 実行       |
-| 8  | 設計チェック                      | (本ファイル下記)                    | 指摘の反映 (docs 修正)             | 実行           | 実行       |
-| 9  | issue ドラフト + ドラフトチェック | `references/issue-template.md`      | ドラフト (scratchpad) + 指摘の反映 | 実行           | 実行       |
-| 10 | GitHub issue 生成                 | `references/issue-template.md`      | 親 issue <m> 件 + 子 issue <n> 件  | 実行           | 実行       |
+| #  | フェーズ                          | 手順書                              | 出力                               | cli モード |
+| -- | --------------------------------- | ----------------------------------- | ---------------------------------- | ---------- |
+| 1  | ユーザーストーリー                | `references/user-story.md`          | docs/design/USER_STORIES.md               | 実行       |
+| 2  | ユースケース記述                  | `references/usecase-description.md` | docs/design/USECASES.md + USER_STORIES.md の「実現するユースケース」行 | 実行       |
+| 3  | UI スケッチ                       | `references/ui-sketch.md`           | docs/design/UI_SKETCH.html。動作確認で流れが変わったときは USECASES.md の書き換え | スキップ   |
+| 4  | 実現可能性検証                    | `references/feasibility-check.md`   | docs/design/FEASIBILITY.md (PoC 計画)     | 実行       |
+| 5  | PoC 検証                          | `references/poc-verification.md`    | FEASIBILITY.md 更新 (設計書のマーカーから足した PoC 計画と PoC 結果)。スコープ縮小を選んだときは USER_STORIES.md・USECASES.md (features/ があればそれも) の書き換え | 実行       |
+| 6  | 横断設計                          | `references/design-doc.md` (特性は `references/characteristics.md` とプロジェクトのプレイブック) | docs/design/DESIGN.md                     | 実行       |
+| 7  | 機能設計と仕様の概要              | `references/feature-doc.md` (部品と設計手法は `references/design-methods.md`、特性は `references/characteristics.md`)。全機能設計書のあとに `references/overview-doc.md` | docs/design/features/<機能名>.md + docs/design/OVERVIEW.md | 実行       |
+| 8  | 設計チェック                      | (本ファイル下記)                    | 指摘の反映 (docs 修正)             | 実行       |
+| 9  | issue ドラフト + ドラフトチェック | `references/issue-template.md`      | ドラフト (scratchpad) + 指摘の反映 | 実行       |
+| 10 | GitHub issue 生成                 | `references/issue-template.md`      | 親 issue <m> 件 + 子 issue <n> 件  | 実行       |
 
-**フェーズ 10 はモードに関係なく常に実行する** (実装ループは issue を入力にとる)。進捗表示の分母は 10。
+**フェーズ 10 は常に実行する** (実装ループは issue を入力にとる)。進捗表示の分母は 10。
 
 ### ゲート条件 (フェーズ 6 の開始条件)
 
@@ -86,9 +86,9 @@ rg -c 'POC_STATUS:' docs/design/FEASIBILITY.md
 - 1 が 1 件以上ヒット → フェーズ 5 (PoC 検証) へ戻る
 - 2 の 2 つの件数が食い違う → POC_STATUS 行の無い計画がある (行の無い計画は 1 に現れず素通りする)。フェーズ 5 へ戻る (poc-verification.md 手順 1 が行を補ってから抽出する)
 - 1 が 0 件で 2 の件数が一致 → 通過 (FEASIBILITY.md が「不確実性なし」の記録だけのときも、計画が無いので通過する)
-- FEASIBILITY.md 自体が無い → 不確実性を確認した記録が無いので、フェーズ 0.4 (不確実性の確認) に戻る。フルコースでもクイックでも戻り先は同じで、不確実性があれば 0.4 からフェーズ 4 へ進む
+- FEASIBILITY.md 自体が無い → 不確実性を確認した記録が無いので、フェーズ 0.3 (不確実性の確認) に戻る。不確実性があれば 0.3 からフェーズ 4 へ進む
 
-`POC_STATUS` 行の書式は `references/poc-verification.md` で定義する (フェーズ 4 が `status=unresolved` で書き、フェーズ 5 が更新する)。「不確実性なし」の記録の形は `references/feasibility-template.md`「ドキュメント構造」で定義し、フェーズ 0.4 またはフェーズ 4 が書く。
+`POC_STATUS` 行の書式は `references/poc-verification.md` で定義する (フェーズ 4 が `status=unresolved` で書き、フェーズ 5 が更新する)。「不確実性なし」の記録の形は `references/feasibility-template.md`「ドキュメント構造」で定義し、フェーズ 0.3 またはフェーズ 4 が書く。
 
 ## フェーズ 0: ルーティング
 
@@ -104,7 +104,7 @@ docs/design/ 配下の既存成果物 (USER_STORIES.md / UI_SKETCH.html / USECAS
 
 旧構成の成果物 (DESIGN_DETAIL_APP.md / DESIGN_DETAIL_INFRA.md / DOMAIN_MODEL.md / TODO.md) を見つけたら、本スキルの対象外であることを伝え、「新構成 (DESIGN.md 1 枚 + features/) で設計し直す / 中止」を確認する。旧成果物は読み取りの参考にはするが更新しない。
 
-成果物が 1 つも無ければ 0.3 (モード選択) へ進む。途中まで存在する場合は「続きから (推奨) / 最初から / 既存を更新」をユーザーに選ばせ、「最初から」を選んだときだけ 0.3 へ進む。「続きから」と「既存を更新」では 0.3 と 0.4 (不確実性の確認) を行わない。回し方は既存の成果物が決めており (USECASES.md があればフルコース、無ければクイック)、不確実性を確認した記録は FEASIBILITY.md にある (無ければ「ゲート条件」がフェーズ 6 の前に 0.4 へ戻す)。
+成果物が 1 つも無ければフェーズ 1 (ユーザーストーリー) から始める。途中まで存在する場合は「続きから (推奨) / 最初から / 既存を更新」をユーザーに選ばせ、「最初から」を選んだときだけフェーズ 1 から始める。不確実性を確認した記録は FEASIBILITY.md にある (無ければ「ゲート条件」がフェーズ 6 の前に 0.3 へ戻す)。
 
 「続きから」の再開フェーズは次の順で決める。
 
@@ -123,22 +123,9 @@ docs/design/ 配下の既存成果物 (USER_STORIES.md / UI_SKETCH.html / USECAS
 
 更新モードでは既存ドキュメントを読み取って差分のみ更新する。変更履歴のコメントは書かない (DESIGN.md のスタンプは 1 行目に保つ)。機能設計書を変えたら、「何を作るか」と OVERVIEW.md がいまの仕様を表しているかを確かめ、ずれていれば書き直す。**概念の追加・削除を含む更新では該当節だけの局所 Edit にせず全文を読み直して書き直し、更新後はフェーズ 8 (設計チェック) を再実行する。** 決定・方針・表現・根拠を変えたときは、フェーズ 8 を再実行する前に旧い記述を探して直す。レビューの指摘、ユーザーの回答、差し戻しを受けて変えたときも同じである。旧い記述の語句と消した機能の名前を `rg` で docs/design/ 全体から探し、当たった箇所をすべて直す。本文のほか、受け入れ基準、確認点、図と凡例、UI_SKETCH.html の見本の文言、issue の下書き (非スコープを含む)、完了報告の下書きも探す範囲に入れる。直したら同じ語で探し直し、0 件になってから検査と報告に出す。同じ決定は複数の成果物に書かれている。そのため 1 か所だけ直すと、残りの箇所が検査のたびに 1 件ずつ指摘される。 フェーズ 2 (ユースケース記述) は、USECASES.md に加えて USER_STORIES.md の「実現するユースケース」行も書き換える。フェーズ 2 だけを部分実行する場合も、両方が更新対象になる。webapp でユースケースのフローを変えたときは、UI_SKETCH.html の該当する画面とフローも直す (スケッチはユースケースのフローを画面に写したものなので、直さないと食い違う)。フェーズ 1 だけを部分実行した場合は、USECASES.md があるときだけ、続けて usecase-description.md の手順 9 (書き戻しと被覆チェック) を実行する (ストーリーの追加・Won't への移動がユースケース側の受け入れ基準と食い違うため。USECASES.md が無ければ照合する相手が無く、被覆チェックのコマンドもファイルが無いことで異常終了する)。
 
-### 0.3 モード選択
+### 0.3 不確実性の確認
 
-「設計ループの回し方を選んでください」と聞き、次の 2 択から 1 つだけ選ばせる。
-
-| 選択肢 | 意味 |
-| --- | --- |
-| フルコース | ユーザーストーリー〜issue 生成まで全フェーズ (1〜10)。新規プロダクト・大きい機能向け |
-| クイック | タスク説明から設計書 + issue を直接生成 (6〜10)。技術的な不確実性がある場合のみ実現可能性検証 + PoC (4〜5) を先に通す |
-
-フルコースを選んだらフェーズ 1 から始める。クイックを選んだら 0.4 へ進む。
-
-0.2 で「続きから」「既存を更新」を選んだときと、部分実行のときは、0.3 を行わない (0.2 を参照)。
-
-### 0.4 不確実性の確認
-
-クイックを選んだときと、「ゲート条件」が FEASIBILITY.md の無いままフェーズ 6 に入ろうとしたときに行う。
+「ゲート条件」が FEASIBILITY.md の無いままフェーズ 6 に入ろうとしたときに行う。
 
 まずスキルを実行しているエージェント自身がタスク説明と会話履歴から不確実性候補 (未経験ライブラリ / 外部 API 連携 / 性能・スケール懸念 / 新しいプラットフォーム機能) を走査して列挙し、その候補を提示した上で「これらを含め、成立するか未検証の技術要素はありますか?」とユーザーに確認する (人間の記憶だけに頼らない)。あればフェーズ 4 → 5 を実行してから 6 へ進む。なければ `docs/design/FEASIBILITY.md` に「不確実性なし」の記録 (形は `references/feasibility-template.md`「ドキュメント構造」) を書き出してから 6 を開始する。この記録が、ゲート条件と再開判定が読む「不確実性を確認済み」の根拠になる。
 
@@ -217,7 +204,7 @@ rg -n 'POC_NEEDED:.*blocker=true' docs/design/DESIGN.md docs/design/features/ 2>
 
 ## フェーズ 9: issue ドラフト + ドラフトチェック
 
-`references/issue-template.md` を Read し、テンプレートに従って**親 <m> 件 + 子 <n> 件のドラフトを scratchpad にファイルとして書き出す** (まだ GitHub に作らない)。**ファイル名は子が `issue-<連番>.md`、親が `parent-<識別子>.md`** (フェーズ 10 の作成手順と同じ規約。子の連番はドラフト段階の依存 `Depends on issue-<連番>` と `dep-depth.sh` の段数の計算が参照する)。タイトルはドラフトのファイルに入らないので、全ドラフトのファイル名とタイトルを `<scratchpad>/titles.tsv` に書き出す (形式は issue-template.md「タイトル一覧ファイル」)。子のタイトルは、GitHub に既存の子 issue があれば issue-template.md「子 issue テンプレート」の引き継ぎ規則で既存のタイトルを使う (docs から作り直したドラフトの言い回しがずれると、フェーズ 10 のタイトル突き合わせが外れて子が二重に作られるため)。親は USECASES.md の UC 1 件につき 1 件。例外 (基盤親・UC 統合親・クイックモードのフォールバック) は issue-template.md「親 issue テンプレート」の表に従う。再実行時 (issue への反映・別セッションからの再開) もドラフトは docs から再生成する — 前セッションの scratchpad は残っていない。子の切り方は issue-template.md「issue の分け方」に従う。既定は親 1 件につき子 1 件で、分けるのは同節の理由に当たるときだけである。**分けたときの依存は、issue-template.md「依存の段数」の書く基準に当たるものだけに絞る** (段数の算出も同じ節にある。依存の段数がそのまま実装ループの所要時間の下限になる)。
+`references/issue-template.md` を Read し、テンプレートに従って**親 <m> 件 + 子 <n> 件のドラフトを scratchpad にファイルとして書き出す** (まだ GitHub に作らない)。**ファイル名は子が `issue-<連番>.md`、親が `parent-<識別子>.md`** (フェーズ 10 の作成手順と同じ規約。子の連番はドラフト段階の依存 `Depends on issue-<連番>` と `dep-depth.sh` の段数の計算が参照する)。タイトルはドラフトのファイルに入らないので、全ドラフトのファイル名とタイトルを `<scratchpad>/titles.tsv` に書き出す (形式は issue-template.md「タイトル一覧ファイル」)。子のタイトルは、GitHub に既存の子 issue があれば issue-template.md「子 issue テンプレート」の引き継ぎ規則で既存のタイトルを使う (docs から作り直したドラフトの言い回しがずれると、フェーズ 10 のタイトル突き合わせが外れて子が二重に作られるため)。親は USECASES.md の UC 1 件につき 1 件。例外 (基盤親・UC 統合親) は issue-template.md「親 issue テンプレート」の表に従う。再実行時 (issue への反映・別セッションからの再開) もドラフトは docs から再生成する — 前セッションの scratchpad は残っていない。子の切り方は issue-template.md「issue の分け方」に従う。既定は親 1 件につき子 1 件で、分けるのは同節の理由に当たるときだけである。**分けたときの依存は、issue-template.md「依存の段数」の書く基準に当たるものだけに絞る** (段数の算出も同じ節にある。依存の段数がそのまま実装ループの所要時間の下限になる)。
 
 全ドラフトが揃ったら、`sh <HARNESS_ROOT>/skills/dev-spec/scripts/issue-check.sh <scratchpad>/issue-*.md` を実行し、何も出力しなくなるまで直す。続けて、issue の `Depends on` を書く。dev-impl は依存を守って issue ごとに実装の会話を作る:
 

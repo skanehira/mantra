@@ -23,7 +23,7 @@ dev-spec は以下の 4 フェーズで `docs/PRODUCT_SPEC.md` を Read し、�
 | フェーズ 4 実現可能性検証 | `references/feasibility-check.md` | 技術的制約の把握 (PoC 対象の絞り込み) |
 | フェーズ 6 横断設計 | `references/design-doc.md` | プロダクトの目的・技術的制約を DESIGN.md の「目的とスコープ」「アーキテクチャと技術選定」に反映 |
 
-`docs/PRODUCT_SPEC.md` は dev-spec の**途中再開判定の対象外** (判定は USER_STORIES.md 〜 DESIGN.md / features/ と GitHub の親 issue を見る) なので、これを置いても「途中から再開」と誤認されず、モード選択から正常に始まる。
+`docs/PRODUCT_SPEC.md` は dev-spec の**途中再開判定の対象外** (判定は USER_STORIES.md 〜 DESIGN.md / features/ と GitHub の親 issue を見る) なので、これを置いても「途中から再開」と誤認されず、フェーズ 1 から正常に始まる。
 
 ## docs/PRODUCT_SPEC.md のテンプレート
 
@@ -105,19 +105,18 @@ PRODUCT_SPEC.md を書いたら、以下を表示してスキルを終える:
 
 - docs/PRODUCT_SPEC.md に確定スタックと scaffold 済みの状態を記録済みです。
   dev-spec のフェーズ 1 (ユーザーストーリー) / 3 (UI スケッチ) / 4 (実現可能性検証) / 6 (横断設計) が自動で読み込みます。
-- 新規プロダクトなのでモードは「フルコース」を推奨します。
 - 設計が承認されたら /dev-impl で実装ループに入ります。
 ```
 
-起動コマンドの本文に `docs/PRODUCT_SPEC.md` への言及を含めるのは、クイックモードを選ぶと PRODUCT_SPEC.md を読むフェーズのうち 1・3 がスキップされ、4 は不確実性があるときだけ実行されるためである。確定スタックはフェーズ 6 (横断設計) 経由で DESIGN.md に届く。一方、クイックモードで不確実性の有無を確認する段階 (dev-spec SKILL.md「0.4 不確実性の確認」) はタスク説明と会話履歴だけを走査するので、スタックが検証済みであることをタスク説明に書いておかないと、スタックの要素が不確実性の候補に挙がりうる。フェーズ 7 (機能設計) は PRODUCT_SPEC.md を読まない。そのため、タスク説明経由でもスタックの前提を伝える二重化にしている。
+起動コマンドの本文に `docs/PRODUCT_SPEC.md` への言及を含めるのは、dev-spec のフェーズ 0.3 (不確実性の確認) がタスク説明と会話履歴だけを走査するためである。0.3 は FEASIBILITY.md の無いままフェーズ 6 に入ろうとしたときだけ走る。スタックが検証済みであることをタスク説明に書いておかないと、スタックの要素が不確実性の候補に挙がりうる。フェーズ 7 (機能設計) は PRODUCT_SPEC.md を読まないため、タスク説明経由でもスタックの前提を伝える二重化にしている。
 
 ## dev-spec 側の挙動との対応表
 
 | dev-spec の仕組み | このスキルの対応 |
 | --- | --- |
-| 途中再開判定 (USER_STORIES.md 〜 DESIGN.md / features/・親 issue を見る) | PRODUCT_SPEC.md は判定対象外なので、モード選択から正常に開始される |
-| フェーズ 1 / 3 / 4 / 6 が PRODUCT_SPEC.md を Read | 確定スタックと制約が設計入力になる (主経路)。クイックモードでもフェーズ 6 が読むので、確定スタックは DESIGN.md に届く |
-| クイックモードでは 1・3 がスキップ、4 は条件付き実行 | 起動コマンドのタスク説明で言及して補う (副経路) |
+| 途中再開判定 (USER_STORIES.md 〜 DESIGN.md / features/・親 issue を見る) | PRODUCT_SPEC.md は判定対象外なので、フェーズ 1 から正常に開始される |
+| フェーズ 1 / 3 / 4 / 6 が PRODUCT_SPEC.md を Read | 確定スタックと制約が設計入力になる (主経路) |
+| フェーズ 0.3 (不確実性の確認) はタスク説明と会話履歴だけを走査する | 起動コマンドのタスク説明で言及して補う (副経路) |
 | フェーズ 4〜5 の PoC 判定 | 「状態」列の「検証済み」によりスタック起因の PoC を抑制し、ドメイン固有の不確実性 (実 Cognito でのパスワード検証・Stripe 実課金・外部 API 連携など) だけを PoC 候補に残す |
 | DESIGN.md の「開発・検証コマンド」節 | scaffold 済みなので PRODUCT_SPEC.md を参照する形で足りる |
 | product-mode スタンプ (`<!-- product-mode: webapp -->`) | dev-spec のフェーズ 6 が DESIGN.md に書き込む。このスキルでは触らない (起動時に `webapp` を渡すだけ) |

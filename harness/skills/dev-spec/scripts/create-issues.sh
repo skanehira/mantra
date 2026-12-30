@@ -79,20 +79,19 @@ for f in "$DIR"/parent-*.md; do [ -f "$f" ] && basename "$f"; done | LC_ALL=C so
 : >"$TMP/errors.txt"
 err() { printf '%s\n' "$*" >>"$TMP/errors.txt"; }
 
-# 親のキー: UC-001 → UC-001、UC-004-005 → UC-004 と UC-005、kiban と quick → 基盤
 : >"$TMP/parentkeys.tsv"
 while IFS= read -r p; do
   [ -n "$(title_of "$p")" ] || err "$p: titles.tsv にタイトルが無い"
   ident=${p#parent-}
   ident=${ident%.md}
   case $ident in
-    quick | kiban) printf '基盤\t%s\n' "$p" >>"$TMP/parentkeys.tsv" ;;
+    kiban) printf '基盤\t%s\n' "$p" >>"$TMP/parentkeys.tsv" ;;
     UC-*)
       printf '%s\n' "${ident#UC-}" | tr '-' '\n' | while IFS= read -r num; do
         printf 'UC-%s\t%s\n' "$num" "$p"
       done >>"$TMP/parentkeys.tsv"
       ;;
-    *) err "$p: 識別子が UC-<番号>・kiban・quick のどれでもない" ;;
+    *) err "$p: 識別子が UC-<番号>・kiban のどれでもない" ;;
   esac
 done <"$TMP/parents.list"
 cut -f 1 "$TMP/parentkeys.tsv" | sort | uniq -d | while IFS= read -r k; do
@@ -101,7 +100,6 @@ done
 cut -f 2 "$TITLES" | sort | uniq -d | while IFS= read -r t; do
   err "titles.tsv に同じタイトルが複数ある: $t"
 done
-if [ -f "$DIR/parent-quick.md" ]; then MODE=quick; else MODE=uc; fi
 
 graph_rc=0
 draft_graph "$DIR" "$TMP/graph.tsv" 2>>"$TMP/errors.txt" || graph_rc=$?
@@ -199,30 +197,20 @@ sub_issues_of() {
 }
 
 MIGRATE=""
-if [ "$MODE" = quick ]; then
-  if [ -z "$(matched_num parent-quick.md)" ]; then
-    case $(wc -l <"$TMP/old_parents.tsv" | tr -d ' ') in
-      0) ;;
-      1) printf 'parent-quick.md\t%s\n' "$(cut -f 1 "$TMP/old_parents.tsv")" >>"$TMP/matched.tsv" ;;
-      *) printf 'NEEDS_HUMAN: 「<タスク名> トラッキング」の親が複数ある。どれを流用するかを選ぶ: %s\n' "$(list_issues "$TMP/old_parents.tsv")" >>"$TMP/needs_human.txt" ;;
-    esac
-  fi
-else
-  case $(wc -l <"$TMP/old_parents.tsv" | tr -d ' ') in
-    0) ;;
-    1) MIGRATE=$(cut -f 1 "$TMP/old_parents.tsv") ;;
-    *) printf 'NEEDS_HUMAN: 旧構成の「<タスク名> トラッキング」の親が複数ある。どれから移行するかを選ぶ: %s\n' "$(list_issues "$TMP/old_parents.tsv")" >>"$TMP/needs_human.txt" ;;
-  esac
-  : >"$TMP/stray_with_children.txt"
-  while IFS="$TAB" read -r n t; do
-    sub_issues_of "$n" >"$TMP/subs.txt"
-    [ -s "$TMP/subs.txt" ] &&
-      printf '#%s %s (子: %s)\n' "$n" "$t" "$(sed 's/^/#/' "$TMP/subs.txt" | tr '\n' ' ' | sed 's/ $//')" >>"$TMP/stray_with_children.txt"
-  done <"$TMP/other_parents.tsv"
-  if [ -s "$TMP/stray_with_children.txt" ]; then
-    printf 'NEEDS_HUMAN: どの親のドラフトとも一致しない tracking の親が子を持つ。どの新しい親へ貼り替えるか、旧親のまま残すかを決める: %s\n' \
-      "$(awk '{ s = s (NR > 1 ? " / " : "") $0 } END { print s }' "$TMP/stray_with_children.txt")" >>"$TMP/needs_human.txt"
-  fi
+case $(wc -l <"$TMP/old_parents.tsv" | tr -d ' ') in
+  0) ;;
+  1) MIGRATE=$(cut -f 1 "$TMP/old_parents.tsv") ;;
+  *) printf 'NEEDS_HUMAN: 旧構成の「<タスク名> トラッキング」の親が複数ある。どれから移行するかを選ぶ: %s\n' "$(list_issues "$TMP/old_parents.tsv")" >>"$TMP/needs_human.txt" ;;
+esac
+: >"$TMP/stray_with_children.txt"
+while IFS="$TAB" read -r n t; do
+  sub_issues_of "$n" >"$TMP/subs.txt"
+  [ -s "$TMP/subs.txt" ] &&
+    printf '#%s %s (子: %s)\n' "$n" "$t" "$(sed 's/^/#/' "$TMP/subs.txt" | tr '\n' ' ' | sed 's/ $//')" >>"$TMP/stray_with_children.txt"
+done <"$TMP/other_parents.tsv"
+if [ -s "$TMP/stray_with_children.txt" ]; then
+  printf 'NEEDS_HUMAN: どの親のドラフトとも一致しない tracking の親が子を持つ。どの新しい親へ貼り替えるか、旧親のまま残すかを決める: %s\n' \
+    "$(awk '{ s = s (NR > 1 ? " / " : "") $0 } END { print s }' "$TMP/stray_with_children.txt")" >>"$TMP/needs_human.txt"
 fi
 
 if [ -s "$TMP/needs_human.txt" ]; then

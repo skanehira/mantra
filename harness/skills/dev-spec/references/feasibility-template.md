@@ -9,7 +9,7 @@
 
 PoC 計画の書式 (見出し・`POC_STATUS` 行・`id` / `risk` / `blocker`) は [feasibility-check.md](feasibility-check.md) の「PoC計画テンプレート」と同じである。`POC_STATUS` 行の意味は [poc-verification.md](poc-verification.md) で定義する。この行が無い計画は dev-spec のフェーズ 5 の抽出にも dev-spec のフェーズ 6 のゲートにも現れず、検証されないまま設計へ進むので、計画ごとに必ず書く。
 
-成立するか未検証の技術要素が 1 つも無いと確認できた場合は、FEASIBILITY.md を見出しと種別の行と次の 1 行だけにする。dev-spec の各手順書はこの形を「不確実性なし」の記録と呼ぶ。書き手は dev-spec のフェーズ 0.4 か、FEASIBILITY.md を作る dev-spec のフェーズ 4 で、どちらも FEASIBILITY.md がまだ無いときだけ書く (既にあるファイルをこの形で上書きしない)。読み手は dev-spec のフェーズ 6 のゲートと再開判定で、この記録があることを「不確実性を確認済み」の根拠にする:
+成立するか未検証の技術要素が 1 つも無いと確認できた場合は、FEASIBILITY.md を見出しと種別の行と次の 1 行だけにする。dev-spec の各手順書はこの形を「不確実性なし」の記録と呼ぶ。書き手は dev-spec のフェーズ 0.3 か、FEASIBILITY.md を作る dev-spec のフェーズ 4 で、どちらも FEASIBILITY.md がまだ無いときだけ書く (既にあるファイルをこの形で上書きしない)。読み手は dev-spec のフェーズ 6 のゲートと再開判定で、この記録があることを「不確実性を確認済み」の根拠にする:
 
 ```markdown
 # 技術検証（Feasibility Check）

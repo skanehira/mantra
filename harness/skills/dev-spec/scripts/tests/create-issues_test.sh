@@ -74,10 +74,9 @@ parent_of() { cat "$GH_FAKE_DIR/issues/$1/parent" 2>/dev/null; }
 
 # --- 新規作成 ----------------------------------------------------------------
 
-# クイックモード: 親を先に作り、子を依存の上流から作り、依存を番号に置き換え、全部を親に紐付ける
-test_quick_mode_creates_parent_then_children_in_dependency_order() {
+test_kiban_parent_creates_parent_then_children_in_dependency_order() {
   setup
-  parent quick '単語カード トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 '学習モードを実装する' '基盤' 2
   child 2 '雛形を整備する' '基盤'
   child 3 '一覧を実装する' '基盤' 2 1
@@ -85,7 +84,7 @@ test_quick_mode_creates_parent_then_children_in_dependency_order() {
   assert_eq 0 "$(cat "$T/rc.txt")"
   calls_without_labels
   printf '%s\n' \
-    'create #1 単語カード トラッキング [tracking]' \
+    'create #1 基盤: UC に属さない共通実装 [tracking]' \
     'create #2 雛形を整備する [ready]' \
     'create #3 学習モードを実装する [ready]' \
     'create #4 一覧を実装する [ready]' \
@@ -100,7 +99,7 @@ test_quick_mode_creates_parent_then_children_in_dependency_order() {
 # 4 種のラベルを用意する
 test_prepares_four_labels() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
   run
   grep '^label ' "$GH_FAKE_DIR/calls.log" >"$T/labels.txt"
@@ -111,10 +110,10 @@ test_prepares_four_labels() {
 # 番号と連番の対応を numbers.tsv に残す
 test_writes_numbers_tsv() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
   run
-  printf 'parent-quick.md\t1\nissue-1.md\t2\n' >"$T/exp.txt"
+  printf 'parent-kiban.md\t1\nissue-1.md\t2\n' >"$T/exp.txt"
   assert_file_eq "$T/exp.txt" "$T/d/numbers.tsv"
 }
 
@@ -140,7 +139,7 @@ test_uc_mode_links_children_to_their_uc_parents() {
 # 2 回目は何も作らず、何も書き換えず、何も紐付けない
 test_second_run_changes_nothing() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
   child 2 'B' '基盤' 1
   run
@@ -156,10 +155,10 @@ test_second_run_changes_nothing() {
 # 前回が子の作成の途中で止まっていたら、残りの子を作って全部を紐付ける
 test_resumes_after_partial_creation() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
   child 2 'B' '基盤' 1
-  existing 1 OPEN tracking 'T トラッキング' "$(cat "$T/d/parent-quick.md")"
+  existing 1 OPEN tracking '基盤: UC に属さない共通実装' "$(cat "$T/d/parent-kiban.md")"
   existing 2 OPEN ready 'A' "$(cat "$T/d/issue-1.md")"
   run
   assert_eq 0 "$(cat "$T/rc.txt")"
@@ -174,9 +173,9 @@ test_resumes_after_partial_creation() {
 # タイトルが一致した open の issue は、本文が違えば貼り直す
 test_updates_body_of_matching_open_issue() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
-  existing 1 OPEN tracking 'T トラッキング' "$(cat "$T/d/parent-quick.md")"
+  existing 1 OPEN tracking '基盤: UC に属さない共通実装' "$(cat "$T/d/parent-kiban.md")"
   existing 2 OPEN ready 'A' '古い本文' 1
   run
   calls_without_labels
@@ -188,9 +187,9 @@ test_updates_body_of_matching_open_issue() {
 # closed の issue は、本文が違っても書き換えず、番号を報告する
 test_reports_closed_issue_with_different_body() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
-  existing 1 OPEN tracking 'T トラッキング' "$(cat "$T/d/parent-quick.md")"
+  existing 1 OPEN tracking '基盤: UC に属さない共通実装' "$(cat "$T/d/parent-kiban.md")"
   existing 2 CLOSED ready 'A' '古い本文' 1
   run
   calls_without_labels
@@ -204,7 +203,7 @@ test_reports_closed_issue_with_different_body() {
 # どのドラフトとも一致しない open の既存の子は報告し、親が無ければ本文の「対応 UC」で紐付ける
 test_reports_and_links_unmatched_existing_child() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
   existing 7 OPEN ready '消えた作業' "$(printf '## ゴール\n対応 UC: 基盤\n')"
   run
@@ -216,7 +215,7 @@ test_reports_and_links_unmatched_existing_child() {
 # 本文の「対応 UC」に当たる親が無い子は紐付けず、報告する
 test_reports_child_whose_uc_has_no_parent() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
   existing 7 OPEN ready '別の作業' "$(printf '## ゴール\n対応 UC: UC-009: どこか\n')"
   run
@@ -225,36 +224,31 @@ test_reports_child_whose_uc_has_no_parent() {
   assert_file_contains_line "$T/out.txt" '対応 UC 不明で紐付けなかった子: #7'
 }
 
-# --- クイックモードの親の流用 ------------------------------------------------
-
-# 既存の「<タスク名> トラッキング」が 1 件なら、タイトルが違っても流用して本文を貼り直す
-test_quick_mode_reuses_single_existing_tracking_parent() {
+test_quick_parent_draft_exits_4() {
   setup
-  parent quick '新しい名前 トラッキング'
+  parent quick '単語カード トラッキング'
   child 1 'A' '基盤'
-  existing 5 OPEN tracking '古い名前 トラッキング' '古い本文'
   run
-  assert_eq 0 "$(cat "$T/rc.txt")"
-  calls_without_labels
-  printf '%s\n' 'create #6 A [ready]' 'edit #5' 'link #6 -> #5' >"$T/exp.txt"
-  assert_file_eq "$T/exp.txt" "$T/calls.txt"
+  assert_eq 4 "$(cat "$T/rc.txt")"
+  assert_file_contains_line "$T/err.txt" 'parent-quick.md: 識別子が UC-<番号>・kiban のどれでもない'
+  : >"$T/empty.txt"
+  assert_file_eq "$T/empty.txt" "$GH_FAKE_DIR/calls.log"
 }
 
-# 既存の「<タスク名> トラッキング」が 2 件以上なら、何もせずに人間に選ばせる (終了コード 3)
-test_quick_mode_with_two_tracking_parents_needs_human() {
+# --- UC ごとの親の判断と移行 -------------------------------------------------
+
+test_uc_mode_with_two_old_tracking_parents_needs_human() {
   setup
-  parent quick '新しい名前 トラッキング'
-  child 1 'A' '基盤'
+  parent UC-001 'UC-001: 登録する'
+  child 1 'A' 'UC-001: 登録する'
   existing 5 OPEN tracking '古い名前 トラッキング' 'x'
   existing 6 OPEN tracking 'もう一つ トラッキング' 'y'
   run
   assert_eq 3 "$(cat "$T/rc.txt")"
   : >"$T/empty.txt"
   assert_file_eq "$T/empty.txt" "$GH_FAKE_DIR/calls.log"
-  assert_file_contains_line "$T/out.txt" 'NEEDS_HUMAN: 「<タスク名> トラッキング」の親が複数ある。どれを流用するかを選ぶ: #5 古い名前 トラッキング / #6 もう一つ トラッキング'
+  assert_file_contains_line "$T/out.txt" 'NEEDS_HUMAN: 旧構成の「<タスク名> トラッキング」の親が複数ある。どれから移行するかを選ぶ: #5 古い名前 トラッキング / #6 もう一つ トラッキング'
 }
-
-# --- UC ごとの親の判断と移行 -------------------------------------------------
 
 # どの親のドラフトとも一致しない tracking の親が子を持つなら、何もせずに人間に聞く (終了コード 3)
 test_uc_mode_unmatched_tracking_parent_with_children_needs_human() {
@@ -302,9 +296,9 @@ test_migration_keeps_children_without_uc_line() {
 # closed の親に新しい子を紐付けるときは、先に reopen する
 test_reopens_closed_parent_before_linking_new_child() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
-  existing 1 CLOSED tracking 'T トラッキング' "$(cat "$T/d/parent-quick.md")"
+  existing 1 CLOSED tracking '基盤: UC に属さない共通実装' "$(cat "$T/d/parent-kiban.md")"
   run
   calls_without_labels
   printf '%s\n' 'create #2 A [ready]' 'reopen #1' 'link #2 -> #1' >"$T/exp.txt"
@@ -315,7 +309,7 @@ test_reopens_closed_parent_before_linking_new_child() {
 
 test_draft_without_title_exits_4() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
   printf '## ゴール\n対応 UC: 基盤\n' >"$T/d/issue-2.md"
   run
@@ -327,7 +321,7 @@ test_draft_without_title_exits_4() {
 
 test_child_without_uc_line_exits_4() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   printf '## ゴール\nUC の行が無い\n' >"$T/d/issue-1.md"
   printf 'issue-1.md\tA\n' >>"$T/d/titles.tsv"
   run
@@ -356,7 +350,7 @@ test_child_spanning_two_parents_exits_4() {
 
 test_dependency_cycle_exits_4() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤' 2
   child 2 'B' '基盤' 1
   run
@@ -369,7 +363,7 @@ test_dependency_cycle_exits_4() {
 # 既存の issue が上限の件数に達したら、取りこぼすので止まる。上限は ISSUE_LIST_LIMIT で上げられる
 test_issue_list_limit_is_configurable() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
   existing 7 OPEN ready 'x' 'x'
   existing 8 OPEN ready 'y' 'y'
@@ -388,7 +382,7 @@ test_issue_list_limit_is_configurable() {
 # 紐付けに失敗したら、作った番号と紐付けられなかった組を出して終了コード 1
 test_link_failure_exits_1_with_state() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
   GH_FAKE_FAIL_LINK=1
   export GH_FAKE_FAIL_LINK
@@ -399,16 +393,15 @@ test_link_failure_exits_1_with_state() {
 
 # --- レビューで見つかった場面 ------------------------------------------------
 
-# closed の「<タスク名> トラッキング」は流用しない (終わった別タスクの親に、新しい子を付けない)
-test_quick_mode_does_not_reuse_closed_tracking_parent() {
+test_closed_old_tracking_parent_is_not_migrated() {
   setup
-  parent quick 'B タスク トラッキング'
-  child 1 'X' '基盤'
+  parent UC-001 'UC-001: 登録する'
+  child 1 'X' 'UC-001: 登録する'
   existing 1 CLOSED tracking 'A タスク トラッキング' '古い本文'
   run
   assert_eq 0 "$(cat "$T/rc.txt")"
   calls_without_labels
-  printf '%s\n' 'create #2 B タスク トラッキング [tracking]' 'create #3 X [ready]' 'link #3 -> #2' >"$T/exp.txt"
+  printf '%s\n' 'create #2 UC-001: 登録する [tracking]' 'create #3 X [ready]' 'link #3 -> #2' >"$T/exp.txt"
   assert_file_eq "$T/exp.txt" "$T/calls.txt"
 }
 
@@ -442,22 +435,22 @@ test_keep_option_leaves_parent_and_reports_its_children() {
   assert_file_contains_line "$T/out.txt" '別の親に付いているので紐付けを変えなかった子: #4 (親 #3)'
 }
 
-# --keep で、クイックモードで流用する親を 1 つに絞れる
-test_keep_option_picks_quick_mode_parent() {
+test_keep_option_picks_old_parent_to_migrate() {
   setup
-  parent quick '新しい名前 トラッキング'
-  child 1 'A' '基盤'
+  parent UC-001 'UC-001: 登録する'
+  child 1 'A' 'UC-001: 登録する'
   existing 5 OPEN tracking '古い名前 トラッキング' 'x'
   existing 6 OPEN tracking 'もう一つ トラッキング' 'y'
   run --keep 6
   assert_eq 0 "$(cat "$T/rc.txt")"
-  assert_eq 5 "$(parent_of 7)"
+  assert_eq 7 "$(parent_of 8)"
+  assert_file_contains_line "$T/out.txt" '旧構成からの移行: 貼り替え 0 件、close した旧親 #5'
 }
 
 # 行の途中の「Depends on issue-<連番>」は依存ではないので、置き換えずに残し、止まらない
 test_prose_mentioning_depends_on_is_left_alone() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
   child 2 'B' '基盤' 1
   printf 'メモ: Depends on issue-1 の書き方は依存の節だけで使う\n' >>"$T/d/issue-2.md"
@@ -469,7 +462,7 @@ test_prose_mentioning_depends_on_is_left_alone() {
 # ドラフトどうしでタイトルが重なっていたら、ドラフトの誤り (終了コード 4)
 test_duplicate_titles_in_drafts_exit_4() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
   child 2 'A' '基盤'
   run
@@ -480,7 +473,7 @@ test_duplicate_titles_in_drafts_exit_4() {
 # どのドラフトとも一致しない closed の子は紐付けない (閉じた親を reopen しない)
 test_closed_unmatched_child_is_not_linked() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
   existing 7 CLOSED ready '終わった作業' "$(printf '## ゴール\n対応 UC: 基盤\n')"
   run
@@ -491,9 +484,9 @@ test_closed_unmatched_child_is_not_linked() {
 # 本文が CRLF でも、中身が同じなら貼り直さない
 test_crlf_body_with_same_content_is_unchanged() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
-  existing 1 OPEN tracking 'T トラッキング' "$(cat "$T/d/parent-quick.md")"
+  existing 1 OPEN tracking '基盤: UC に属さない共通実装' "$(cat "$T/d/parent-kiban.md")"
   existing 2 OPEN ready 'A' "$(sed 's/$/\r/' "$T/d/issue-1.md")" 1
   run
   calls_without_labels
@@ -504,7 +497,7 @@ test_crlf_body_with_same_content_is_unchanged() {
 # 既存に同じタイトルの issue が 2 件あれば、何もせずに人間に聞く (終了コード 3)
 test_two_existing_issues_with_same_title_need_human() {
   setup
-  parent quick 'T トラッキング'
+  parent kiban '基盤: UC に属さない共通実装'
   child 1 'A' '基盤'
   existing 5 OPEN ready 'A' 'x'
   existing 6 OPEN ready 'A' 'y'
