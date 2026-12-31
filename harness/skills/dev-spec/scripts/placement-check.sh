@@ -3,6 +3,7 @@
 #
 # 使い方: sh placement-check.sh <docs/design のディレクトリ>
 #   リポジトリの最上位で実行する。作る機能設計書が無いファイルは、リポジトリに既にあれば問題にしない。
+#   リポジトリに既にあるファイルを「作る」と書いた行は問題にする (HEAD の設計書にもある行は、実装済みの行として見逃す)。
 #
 # 出力: 問題 1 件につき 1 行。問題が無ければ何も出さない
 # 終了コード: 0 問題なし / 1 問題あり / 2 使い方の誤り
@@ -18,7 +19,7 @@ rows() {
   awk '
     function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
     function problem(msg) { printf "PROB\t%s\n", msg }
-    function record(path, kind) { printf "REC\t%s\t%s\t%s\n", path, kind, FILENAME }
+    function record(path, kind) { printf "REC\t%s\t%s\t%s\t%s\n", path, kind, FILENAME, where }
     FNR == 1 { inside = 0 }
     /^## / { inside = ($0 ~ /^## 実装の配置[ \t]*$/); tables = 0; in_table = 0; next }
     !inside { next }
@@ -64,7 +65,7 @@ rows() {
 $line
 END
         if [ -e "$path" ]; then
-          printf 'REC\t%s\t%s\t%s\n' "$path" "$kind" "$doc"
+          printf 'REC\t%s\t%s\t%s\t%s\n' "$path" "$kind" "$doc" "$where"
         else
           printf 'PROB\t%s: 「実装先ファイル」が最上位からのファイルのパスでない (%s)\n' "$where" "$path"
         fi
@@ -89,9 +90,45 @@ owners() {
   '
 }
 
+# HEAD と違う (新しく書いたか変えた) 設計書のパスを 1 行ずつ出す。git の外なら全設計書を出す。
+changed_docs() {
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git diff --name-only HEAD -- "$DIR"/features 2>/dev/null
+    git ls-files --others --exclude-standard -- "$DIR"/features 2>/dev/null
+  else
+    printf '%s\n' "$DIR"/features/*.md
+  fi
+}
+
+# リポジトリに既にあるファイルを「作る」と書いた行を挙げる。
+existing() {
+  changed=$(changed_docs)
+  last_doc=""
+  last_head=""
+  while IFS='	' read -r tag path kind doc where; do
+    [ "$tag" = "REC" ] && [ "$kind" = "作る" ] && [ -e "$path" ] || continue
+    case "
+$changed
+" in
+      *"
+$doc
+"*) ;;
+      *) continue ;;
+    esac
+    if [ "$doc" != "$last_doc" ]; then
+      last_doc=$doc
+      last_head=$(git show "HEAD:$doc" 2>/dev/null)
+    fi
+    line=$(sed -n "${where##*:}p" "$doc")
+    printf '%s\n' "$last_head" | grep -Fxq -- "$line" && continue
+    printf '%s: 既にあるファイルを「作る」と書いている (%s)\n' "$where" "$path"
+  done
+}
+
 problems() {
   all=$(rows)
   printf '%s\n' "$all" | sed -n 's/^PROB	//p'
+  printf '%s\n' "$all" | existing
   printf '%s\n' "$all" | owners | while IFS='	' read -r kind path count docs; do
     case $kind in
       MANY) printf '%s: 作る機能設計書が %s 本ある (%s)\n' "$path" "$count" "$docs" ;;

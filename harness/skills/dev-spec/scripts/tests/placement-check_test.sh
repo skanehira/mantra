@@ -57,6 +57,54 @@ test_allows_adding_to_file_in_repository() {
   assert_eq 0 "$CODE"
 }
 
+test_reports_existing_file_marked_create() {
+  mkdir -p "$T/src"
+  : >"$T/src/summary.tsx"
+  feature shift '| 一覧 | UI | `src/summary.tsx` | 作る |'
+  run docs/design
+  assert_eq 'docs/design/features/shift.md:7: 既にあるファイルを「作る」と書いている (src/summary.tsx)' "$OUT"
+  assert_eq 1 "$CODE"
+}
+
+test_ignores_create_row_committed_in_head() {
+  git init -q "$T"
+  mkdir -p "$T/docs/design/features"
+  printf '# old\n\n## 実装の配置\n\n| 処理 | 層 | 実装先ファイル | 作る / 足す |\n| --- | --- | --- | --- |\n| 保存 | ドメイン | `src/old.ts` | 作る |\n' >"$T/docs/design/features/old.md"
+  git -C "$T" add docs
+  git -C "$T" -c user.name=t -c user.email=t@example.com commit -q -m docs
+  mkdir -p "$T/src"
+  : >"$T/src/old.ts"
+  git -C "$T" add src
+  git -C "$T" -c user.name=t -c user.email=t@example.com commit -q -m impl
+  run docs/design
+  assert_eq "" "$OUT"
+  assert_eq 0 "$CODE"
+}
+
+test_reports_new_create_row_in_changed_doc() {
+  git init -q "$T"
+  mkdir -p "$T/docs/design/features"
+  printf '# old\n\n## 実装の配置\n\n| 処理 | 層 | 実装先ファイル | 作る / 足す |\n| --- | --- | --- | --- |\n| 保存 | ドメイン | `src/old.ts` | 作る |\n' >"$T/docs/design/features/old.md"
+  git -C "$T" add docs
+  git -C "$T" -c user.name=t -c user.email=t@example.com commit -q -m docs
+  mkdir -p "$T/src"
+  : >"$T/src/old.ts"
+  printf '| 表示 | UI | `src/old.ts` | 作る |\n' >>"$T/docs/design/features/old.md"
+  run docs/design
+  assert_eq 'docs/design/features/old.md:8: 既にあるファイルを「作る」と書いている (src/old.ts)' "$OUT"
+  assert_eq 1 "$CODE"
+}
+
+test_reports_create_row_in_untracked_doc() {
+  git init -q "$T"
+  mkdir -p "$T/src"
+  : >"$T/src/summary.tsx"
+  feature shift '| 一覧 | UI | `src/summary.tsx` | 作る |'
+  run docs/design
+  assert_eq 'docs/design/features/shift.md:7: 既にあるファイルを「作る」と書いている (src/summary.tsx)' "$OUT"
+  assert_eq 1 "$CODE"
+}
+
 test_checks_every_path_in_a_cell() {
   feature runtime '| 実行口 | インフラ | `src/git-cli.ts`、`src/gh-cli.ts` | 作る |'
   feature issue '| issue の取得 | インフラ | `src/gh-cli.ts` | 作る |'

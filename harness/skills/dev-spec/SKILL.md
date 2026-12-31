@@ -180,7 +180,7 @@ rg -n 'POC_NEEDED:.*blocker=true' docs/design/DESIGN.md docs/design/features/ 2>
 
 続けて `sh <HARNESS_ROOT>/skills/dev-spec/scripts/state-table-check.sh docs/design` をリポジトリの最上位で実行し、何も出力しなくなるまで直す。部分実行と更新モードでは、変えた機能設計書だけを引数に渡す。docs/design/EVENTS.md を変えたときは、`### 状態機械:` を持つすべての機能設計書を渡す。直し方は `references/design-methods.md` の 1. と 2. にある。
 
-続けて `sh <HARNESS_ROOT>/skills/dev-spec/scripts/placement-check.sh docs/design` をリポジトリの最上位で実行し、何も出力しなくなるまで直す。作り手が 2 本以上あるファイルと、作り手が無いファイルは、`references/feature-doc.md` の記入基準「実装先ファイルの作り手を 1 本に決める」に従って作り手を 1 本に決め、ほかを「足す」にする。「作る / 足す」の列が無い旧い形の表は、部分実行と更新モードでも全機能設計書に列を足す (作り手の検査は全機能設計書を見ないと判定できないため)。
+続けて `sh <HARNESS_ROOT>/skills/dev-spec/scripts/placement-check.sh docs/design` をリポジトリの最上位で実行し、何も出力しなくなるまで直す。作り手が 2 本以上あるファイルと、作り手が無いファイルは、`references/feature-doc.md` の記入基準「実装先ファイルの作り手を 1 本に決める」に従って作り手を 1 本に決め、ほかを「足す」にする。リポジトリに既にあるファイルに「作る」と書いた行は「足す」にする。「作る / 足す」の列が無い旧い形の表は、部分実行と更新モードでも全機能設計書に列を足す (作り手の検査は全機能設計書を見ないと判定できないため)。
 
 検査を起動する前に、画面・操作・入力欄・計算した値の表示を足すか変える機能設計書について、`references/feature-doc.md` の記入基準「画面と入力を変える設計は、検査に出す前に自分で点検する」の観点を一巡し、当たる観点の決定を書き終えておく。あわせて、`<HARNESS_ROOT>/guidelines/core/references/doc-formats/design-doc.md`「整合性の仕掛け」の 4 に従う。同じ事柄を述べる箇所を事柄ごとに設計書全体から探して照合し、食い違いを直しておく (検査に見つけさせると周回が 1 回増える)。
 
