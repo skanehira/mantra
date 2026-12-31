@@ -37,7 +37,7 @@ argument-hint: '[issue 番号]'
 - レビューの前後で `git -C <作業ディレクトリ> status --porcelain` と `git -C <作業ディレクトリ> diff` の出力を比べ、レビューがファイルを変えていないことを確かめる。変わっていれば元に戻す。
 - review-impl の findings JSON を読んだら、周回ごとに 1 回、`mcp__mantra__report_review_findings` に `findings` 配列をそのまま渡して呼ぶ。`severity` を問わずすべての指摘を渡し、指摘が 0 件なら呼ばない。このツールが無い環境 (mantra の外) では呼ばない。
 - 指摘は、受け入れ基準にないものか、通常の操作で起きない稀なエッジケースかを先に判定する。当たるものを修正・停止・判断依頼の理由にせず、対象外とした理由を最終報告に書いて進める。直すか確かめるかを決めるなら、完了を止める前に範囲を決める。
-- 修正は implementer に渡すか、親が直す。親が直したら確認レビューを通す。修正したら、`<HARNESS_ROOT>/guidelines/core/verification.md`「7.」の指摘ごとの確認をしてから確認レビューに出す。
+- 修正は implementer に渡すか、親が直す。親が直したら確認レビューを通す (`<HARNESS_ROOT>/guidelines/core/verification.md`「7.」の規則に従う)。修正したら、同「7.」の指摘ごとの確認をしてから確認レビューに出す。
 - medium は直すか、直さない理由を最終報告に書く。
 - 収束しないときは、残った指摘と状況を報告して止まる。
 

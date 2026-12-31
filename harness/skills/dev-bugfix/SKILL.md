@@ -319,7 +319,7 @@ report_path: <SCRATCH>/review-bugfix-r2.json   # review-impl は review-impl-r2.
 
 #### 検証
 
-最後の変更 (レビュー指摘の修正を含む) の後に、プロジェクトの検証コマンドを `$WT` で流す。コマンドは `$WT` の `docs/design/DESIGN.md`「開発・検証コマンド」とプロジェクトの規約から決め、全テスト・lint・型検査・フォーマット検査を 1 巡する。出力が巨大な検証は `<HARNESS_ROOT>/guidelines/core/orchestration.md`「委譲の判断」に従って haiku に実行だけを委譲し、終了コードとログを自分で確かめる。判定は `<HARNESS_ROOT>/guidelines/core/verification.md` に従い、終了コード・落ちたテスト・警告を確認する。検証で落ちたら直し、手順 8 の検査とこの検証をやり直して、変更をコミットし直す。
+最後の変更 (レビュー指摘の修正を含む) の後に、プロジェクトの検証コマンドを `$WT` で流す。コマンドは `$WT` の `docs/design/DESIGN.md`「開発・検証コマンド」とプロジェクトの規約から決め、全テスト・lint・型検査・フォーマット検査を 1 巡する。出力が巨大な検証は `<HARNESS_ROOT>/guidelines/core/orchestration.md`「委譲の判断」に従って haiku に実行だけを委譲し、終了コードとログを自分で確かめる。判定は `<HARNESS_ROOT>/guidelines/core/verification.md` に従い、終了コード・落ちたテスト・警告を確認する。検証で落ちたら直し、手順 8 の検査とこの検証をやり直して、変更をコミットし直す。親がコード・条件・テストを直した差分も、どの段階で直しても確認レビューを通してからマージ承認を知らせる (`<HARNESS_ROOT>/guidelines/core/verification.md`「7.」)。
 
 UI に触れる修正では、実画面でも確かめる。dev server とブラウザ (`chrome-devtools` MCP または Playwright) で変更した画面を操作する。変更の核になる表示と操作が期待どおりで、コンソールエラーが増えていないことを確かめる。このとき、変更の核になる表示と操作の前後のスクリーンショットを `$SCRATCH/evidence-<k>/screens/` に残す。`<k>` は 1 から始め、検証をやり直すたびに 2、3 と進める。撮り直しは新しいディレクトリに撮り、前に会話に出した画像のパスを上書きしない。同じパスに上書きすると、ブラウザがリロードするまで古い画像を出し続ける。表示の不具合では、手順 1 で撮った修正前の画像と同じ条件 (画面幅・入力・操作) で修正後の画像を撮り、`$SCRATCH/evidence-<k>/screens/` に並べて比べる。検証をやり直すときは、新しいディレクトリに修正前の画像も写す。E2E に `capture()` があるプロジェクトでは、証跡を撮るときは必ず `E2E_EVIDENCE_DIR` を指定して golden path の spec から撮り (指定しないと画像が残らない)、無ければ Playwright などで撮る。撮った画像を Read で開き、写っていることを確かめる。UI の変更が無いときはスクリーンショットを撮らず、その理由を完了報告に書く。
 
