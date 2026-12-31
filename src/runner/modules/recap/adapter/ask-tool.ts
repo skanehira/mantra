@@ -4,18 +4,17 @@ import {
   askDeveloperInputErrorMessage,
   askDeveloperInputSchema,
   askDeveloperQuestions,
-  type QuestionRecordQuestion,
 } from "../../../../shared/recap/tool-questions";
 import {
   answerBlock,
   formatAskDeveloperAnswer,
   type AskDeveloperResult,
 } from "../../../../shared/recap/ask-developer";
-import type { AppToolContent } from "../../../../shared/agent-port";
+import type { AppToolContent, QuestionRequest } from "../../../../shared/agent-port";
 import type { AppToolRegistry } from "../../../../shared/agent-tools";
 
 export type AskToolDependencies = {
-  ask(conversationId: string, questions: QuestionRecordQuestion[]): Promise<AskDeveloperResult>;
+  ask(conversationId: string, questions: QuestionRequest["questions"]): Promise<AskDeveloperResult>;
 };
 
 function answerContent(

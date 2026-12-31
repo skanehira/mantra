@@ -98,6 +98,11 @@ describe("会話の既読の API", () => {
         { last_read_seq: 12, last_position: 2 },
       ],
       [{ readSeq: 50 }, { last_read_seq: 20, last_position: 2 }],
+      [
+        { readSeq: 21, position: 0 },
+        { last_read_seq: 20, last_position: 0 },
+      ],
+      [{ position: 2 }, { last_read_seq: 20, last_position: 2 }],
       [{}, { last_read_seq: 20, last_position: 2 }],
     ]) {
       expect((await request("c/read", "POST", body)).status).toBe(204);
@@ -183,12 +188,15 @@ describe("会話の既読の API", () => {
       },
     });
   });
-  it.each([{ readSeq: -1 }, { position: 1.5 }])("不正な既読入力 %j は拒否する", async (body) => {
-    expect((await request("c/read", "POST", body)).status).toBe(400);
-    expect(
-      database.sqlite
-        .prepare("SELECT last_read_seq,last_position FROM conversations WHERE id='c'")
-        .get(),
-    ).toEqual({ last_read_seq: 0, last_position: null });
-  });
+  it.each([{ readSeq: -1 }, { position: 1.5 }, { readSeq: 8, extra: true }])(
+    "不正な既読入力 %j は拒否する",
+    async (body) => {
+      expect((await request("c/read", "POST", body)).status).toBe(400);
+      expect(
+        database.sqlite
+          .prepare("SELECT last_read_seq,last_position FROM conversations WHERE id='c'")
+          .get(),
+      ).toEqual({ last_read_seq: 0, last_position: null });
+    },
+  );
 });

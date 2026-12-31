@@ -10,36 +10,37 @@ const internal = (): RecapError => ({
   message: "会話の状況を読み書きできませんでした。もう一度操作してください。",
 });
 export function createRecapRepository(database: () => Database): RecapRepository {
-  const repository: RecapRepository = {
-    saveRead: (id, input) =>
+  return {
+    saveRead: (id, { readSeq, position }) =>
       Result.fromThrowable(
         () =>
           database().transaction((db) => {
-            const read = () =>
-              db
-                .select({
-                  kind: conversations.kind,
-                  parentId: conversations.parentConversationId,
-                  lastReadSeq: conversations.lastReadSeq,
-                })
-                .from(conversations)
-                .where(eq(conversations.id, id))
-                .get();
-            const before = read();
+            const target = eq(conversations.id, id);
+            const before = db
+              .select({
+                kind: conversations.kind,
+                parentId: conversations.parentConversationId,
+                lastReadSeq: conversations.lastReadSeq,
+              })
+              .from(conversations)
+              .where(target)
+              .get();
             if (!before) return undefined;
-            if (input.readSeq !== undefined || input.position !== undefined)
-              db.update(conversations)
-                .set({
-                  ...(input.readSeq === undefined
-                    ? {}
-                    : {
-                        lastReadSeq: sql`max(${conversations.lastReadSeq}, min(${input.readSeq}, ${conversations.lastSeq}))`,
-                      }),
-                  ...(input.position === undefined ? {} : { lastPosition: input.position }),
-                })
-                .where(eq(conversations.id, id))
-                .run();
-            const advanced = (read()?.lastReadSeq ?? before.lastReadSeq) > before.lastReadSeq;
+            if (readSeq === undefined && position === undefined)
+              return { advanced: false, advancedThreadOf: null };
+            const after = db
+              .update(conversations)
+              .set({
+                lastReadSeq:
+                  readSeq === undefined
+                    ? undefined
+                    : sql`max(${conversations.lastReadSeq}, min(${readSeq}, ${conversations.lastSeq}))`,
+                lastPosition: position,
+              })
+              .where(target)
+              .returning({ lastReadSeq: conversations.lastReadSeq })
+              .get();
+            const advanced = after !== undefined && after.lastReadSeq > before.lastReadSeq;
             return {
               advanced,
               advancedThreadOf: advanced && before.kind === "thread" ? before.parentId : null,
@@ -48,5 +49,4 @@ export function createRecapRepository(database: () => Database): RecapRepository
         internal,
       )(),
   };
-  return repository;
 }

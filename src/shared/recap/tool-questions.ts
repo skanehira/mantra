@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { QuestionRequest } from "../agent-port";
 
 export const answerMessagePrefix = "開発者の回答:";
 
@@ -99,20 +100,7 @@ export const askDeveloperInputSchema = z.strictObject(askDeveloperInput);
 export type AskDeveloperInput = z.infer<typeof askDeveloperInputSchema>;
 export type AskDeveloperQuestionInput = AskDeveloperInput["questions"][number];
 
-export type QuestionRecordQuestion = {
-  question: string;
-  header: string;
-  options: {
-    label: string;
-    description: string;
-    recommended?: boolean;
-    images?: string[];
-  }[];
-  multi_select: boolean;
-  images?: string[];
-};
-
-export function askDeveloperQuestions(input: AskDeveloperInput): QuestionRecordQuestion[] {
+export function askDeveloperQuestions(input: AskDeveloperInput): QuestionRequest["questions"] {
   return input.questions.map((question) => ({
     question: question.text,
     header: "",

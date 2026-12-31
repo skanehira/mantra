@@ -1,5 +1,6 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
+import { questionsSchema } from "../events";
 import {
   askDeveloperQuestions,
   questionCallDisplay,
@@ -167,8 +168,9 @@ test.prop([
     { minLength: 1, maxLength: 5 },
   ),
 ])("ask_developer の入力を question の記録の質問に写す", (questions) => {
-  const input = { questions };
-  expect(askDeveloperQuestions(input)).toEqual(
+  const record = askDeveloperQuestions({ questions });
+  expect(questionsSchema.parse(record)).toStrictEqual(record);
+  expect(record).toEqual(
     questions.map((question) => ({
       question: question.text,
       header: "",

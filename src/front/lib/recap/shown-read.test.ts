@@ -1,13 +1,13 @@
 import { expect, it, vi } from "vite-plus/test";
-import type { ReadBody } from "./read-tracking";
+import type { SaveReadInput } from "../../../shared/recap/api";
 import { ShownRead } from "./shown-read";
 
 function shownRead(visible = true) {
-  const sent: ReadBody[] = [];
+  const sent: SaveReadInput[] = [];
   const timers = new Set<() => void>();
   let tabVisible = visible;
   const read = new ShownRead(
-    vi.fn(async (body: ReadBody) => {
+    vi.fn(async (body: SaveReadInput) => {
       sent.push(body);
     }),
     (fn) => {

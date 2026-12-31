@@ -1,11 +1,12 @@
-import { ReadTracking, type ReadBody } from "./read-tracking";
+import type { SaveReadInput } from "../../../shared/recap/api";
+import { ReadTracking } from "./read-tracking";
 
 export class ShownRead {
   private tracking: ReadTracking;
   private visible: () => boolean;
   private shown = false;
   constructor(
-    send: (body: ReadBody, keepalive: boolean) => Promise<void>,
+    send: (body: SaveReadInput, keepalive: boolean) => Promise<void>,
     schedule: (fn: () => void, ms: number) => () => void,
     visible: () => boolean,
   ) {

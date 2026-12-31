@@ -1,3 +1,5 @@
+import type { SaveReadInput } from "../../../shared/recap/api";
+
 export type TabStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export type Opening = { lastReadSeq: number; lastPosition: number | null };
 const key = (id: string) => `mantra:recap:${id}`;
@@ -34,7 +36,6 @@ export function forgetStoredOpenings(storage: Storage): void {
     if (entry?.startsWith(key(""))) storage.removeItem(entry);
   }
 }
-export type ReadBody = { readSeq?: number; position?: number };
 export class ReadTracking {
   private latest = 0;
   private readThrough = 0;
@@ -45,10 +46,10 @@ export class ReadTracking {
   private position: number | null = null;
   private readTimer: (() => void) | null = null;
   private cursorTimer: (() => void) | null = null;
-  private send: (body: ReadBody, keepalive: boolean) => Promise<void>;
+  private send: (body: SaveReadInput, keepalive: boolean) => Promise<void>;
   private schedule: (fn: () => void, ms: number) => () => void;
   constructor(
-    send: (body: ReadBody, keepalive: boolean) => Promise<void>,
+    send: (body: SaveReadInput, keepalive: boolean) => Promise<void>,
     schedule: (fn: () => void, ms: number) => () => void,
   ) {
     this.send = send;
@@ -103,7 +104,7 @@ export class ReadTracking {
     const readSeq = this.readThrough;
     const position = this.position;
     this.position = null;
-    const body: ReadBody = {
+    const body: SaveReadInput = {
       ...(readSeq > this.saved ? { readSeq } : {}),
       ...(position !== null ? { position } : {}),
     };
@@ -125,7 +126,7 @@ export class ReadTracking {
         if (this.sendingRead === seq) this.sendingRead = 0;
       });
   }
-  private save(body: ReadBody, keepalive: boolean, success?: () => void): void {
+  private save(body: SaveReadInput, keepalive: boolean, success?: () => void): void {
     void this.send(body, keepalive)
       .then(success)
       .catch(() => undefined);
