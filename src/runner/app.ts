@@ -672,6 +672,7 @@ export async function startRunnerApp(options: {
     const improvementWorkspace = createImprovementWorkspace({
       repo: improvementRepo,
       git: improvementGit,
+      github: improvementGithub,
       session: improvementSession,
       id: ulid,
       now: () => clock.now(),

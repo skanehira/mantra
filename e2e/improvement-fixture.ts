@@ -15,7 +15,9 @@ import { execFileSync } from "node:child_process";
 import { databasePath } from "./database-path";
 
 export const improvementTitle = "設計の規約に索引の確認を足す";
-export const secondImprovementTitle = "設計の手引きに索引の例を足す";
+export const secondImprovementTitle =
+  "設計の手引きに索引の例を足すときは検索の条件と並び順と空の結果の扱いを確かめて見直した手順を書き足す";
+export const secondImprovementBody = `検索を足す設計で索引を確かめる手順を足す。空白の無い長い語でも横にはみ出さずに折り返す: ${"a".repeat(120)}`;
 export const longBackgroundImprovementTitle = "長い背景の改善案";
 export const ruleBase = "# 規約\n- 既存\n";
 export const ruleChanged = "# 規約\n- 既存\n- 索引を確かめる\n";
@@ -78,6 +80,7 @@ const longBackgroundLessons: LessonSeed[] = [
 
 type Change = {
   title: string;
+  body?: string;
   file: string;
   content: string;
   extraFiles?: { file: string; content: string }[];
@@ -177,7 +180,7 @@ async function seedImprovements<T>(
           repository,
           "main",
           change.title,
-          "検索を足す設計で索引を確かめる手順を足す。",
+          change.body ?? "検索を足す設計で索引を確かめる手順を足す。",
           0,
           "open",
           now - index,
@@ -352,6 +355,7 @@ export const test = base.extend<{
         },
         {
           title: secondImprovementTitle,
+          body: secondImprovementBody,
           file: "guide.md",
           content: "# 手引き\n- 索引の例\n",
         },

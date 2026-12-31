@@ -195,6 +195,7 @@ function mergeText(
   base: string,
   ours: string,
   theirs: string,
+  onConflict: "markers" | "theirs" = "markers",
 ): { text: string; conflicted: boolean } {
   const b = rows(base);
   const o = rows(ours);
@@ -217,13 +218,15 @@ function mergeText(
     else if (same(tChunk, bChunk) || same(oChunk, tChunk)) output.push(...oChunk);
     else {
       conflicted = true;
-      output.push(
-        "<<<<<<< ours\n",
-        ...oChunk.map(ensureNewline),
-        "=======\n",
-        ...tChunk.map(ensureNewline),
-        ">>>>>>> theirs\n",
-      );
+      if (onConflict === "theirs") output.push(...tChunk);
+      else
+        output.push(
+          "<<<<<<< ours\n",
+          ...oChunk.map(ensureNewline),
+          "=======\n",
+          ...tChunk.map(ensureNewline),
+          ">>>>>>> theirs\n",
+        );
     }
   };
   for (let at = 0; at < b.length; at++) {
@@ -255,13 +258,21 @@ export function merge3(
   base: string | null,
   ours: string | null,
   theirs: string | null,
+  onConflict: "markers" | "theirs" = "markers",
 ): { content: string | null; conflicted: boolean } {
   if (ours === theirs) return { content: ours, conflicted: false };
   if (theirs === base) return { content: ours, conflicted: false };
   if (ours === base) return { content: theirs, conflicted: false };
   if (base !== null && ours !== null && theirs !== null) {
-    const merged = mergeText(base, ours, theirs);
+    const merged = mergeText(base, ours, theirs, onConflict);
     return { content: merged.text, conflicted: merged.conflicted };
   }
+  if (onConflict === "theirs") return { content: theirs, conflicted: true };
   return { content: conflictMarkers(ours, theirs), conflicted: true };
+}
+
+export function proposedContent(item: ItemDiff, ours: string | null): string | null {
+  if (item.before === null) return item.after;
+  if (item.after === null) return null;
+  return merge3(item.before, ours, item.after, "theirs").content;
 }

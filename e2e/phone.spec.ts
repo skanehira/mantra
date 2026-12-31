@@ -19,6 +19,7 @@ import {
   longEvidenceNote,
   longLessonAppliesWhen,
   longLessonStatement,
+  secondImprovementTitle,
   test as improvementTest,
 } from "./improvement-fixture";
 
@@ -846,6 +847,127 @@ improvementTest(
     expect(improvement.originFile("rule.md")).toBe(longDiffRuleChanged.trim());
     await expect(page.locator("[data-empty-improvements]")).toBeVisible();
     await capture(page, "未反映分をまとめて反映するを押すと、確認なしで反映が始まる");
+  },
+);
+
+improvementTest(
+  "（US-089）スマホの改善案の画面は、改善案ごとのカードが PC と同じ枠線と地と角の丸みで、間隔と左右の余白が 12px、長い題と本文も折り返す",
+  async ({ page, browser, improvements: _improvements }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: /改善案 \d+ 件/ }).click();
+    await expect(page).toHaveURL("/improvements");
+    const cards = page.locator("[data-improvement-cards] > section");
+    await expect(cards).toHaveCount(2);
+    await expect(page.getByRole("heading", { level: 2, name: improvementTitle })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 2, name: secondImprovementTitle }),
+    ).toBeVisible();
+    await expect(cards.nth(0).getByRole("button", { name: /\.md/ })).toHaveCount(2);
+    await expect(cards.nth(1).getByRole("button", { name: /\.md/ })).toHaveCount(1);
+    const phone = await page.locator("[data-improvement-cards]").evaluate((container) => {
+      const viewport = document.querySelector(".phone-viewport")!;
+      const list = Array.from(container.querySelectorAll(":scope > section"));
+      const rects = list.map((card) => card.getBoundingClientRect());
+      const cardStyle = getComputedStyle(list[0]!);
+      const containerStyle = getComputedStyle(container);
+      const viewportRect = viewport.getBoundingClientRect();
+      const probe = document.createElement("div");
+      document.body.append(probe);
+      const colorOf = (name: string) => {
+        probe.style.backgroundColor = `var(${name})`;
+        return getComputedStyle(probe).backgroundColor;
+      };
+      const colors = {
+        line: colorOf("--color-line"),
+        surface: colorOf("--color-surface"),
+        ground: colorOf("--color-ground"),
+      };
+      probe.remove();
+      const wrap = list.map((card) => {
+        const heading = card.querySelector("h2")!;
+        const body = heading.nextElementSibling!.nextElementSibling!;
+        const measure = (element: Element) => {
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          return {
+            scrollWidth: element.scrollWidth,
+            clientWidth: element.clientWidth,
+            height: rect.height,
+            lineHeight: parseFloat(style.lineHeight),
+            right: rect.right,
+            cardRight: card.getBoundingClientRect().right,
+          };
+        };
+        return { heading: measure(heading), body: measure(body) };
+      });
+      return {
+        borderColor: cardStyle.borderColor,
+        backgroundColor: cardStyle.backgroundColor,
+        borderRadius: cardStyle.borderRadius,
+        containerBackground: containerStyle.backgroundColor,
+        viewportBackground: getComputedStyle(viewport).backgroundColor,
+        colors,
+        gap: rects[1]!.top - rects[0]!.bottom,
+        left: rects[0]!.left - viewportRect.left,
+        right: viewportRect.right - rects[0]!.right,
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        wrap,
+      };
+    });
+    expect(phone.borderColor).toBe(phone.colors.line);
+    expect(phone.backgroundColor).toBe(phone.colors.surface);
+    expect(phone.borderRadius).toBe("8px");
+    expect(phone.containerBackground).toBe(phone.colors.ground);
+    expect(phone.viewportBackground).toBe(phone.colors.ground);
+    expect(phone.gap).toBe(12);
+    expect(phone.left).toBe(12);
+    expect(phone.right).toBe(12);
+    expect(phone.pageOverflow).toBeLessThanOrEqual(0);
+    for (const item of phone.wrap) {
+      for (const text of [item.heading, item.body]) {
+        expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth + 1);
+        expect(text.right).toBeLessThanOrEqual(text.cardRight + 1);
+      }
+    }
+    for (const text of [phone.wrap[1]!.heading, phone.wrap[1]!.body]) {
+      expect(text.height).toBeGreaterThan(text.lineHeight * 1.5);
+    }
+    const origin = new URL(page.url()).origin;
+    const pcContext = await browser.newContext({
+      ...devices["Desktop Chrome"],
+      viewport: { width: 1280, height: 800 },
+      hasTouch: false,
+      isMobile: false,
+    });
+    try {
+      const pcPage = await pcContext.newPage();
+      await pcPage.goto(`${origin}/`);
+      await pcPage.getByRole("button", { name: /^改善案/ }).click();
+      await expect(pcPage).toHaveURL(/\/improvements$/);
+      const pcCard = pcPage.locator("section[data-imp]").first();
+      await expect(pcCard).toBeVisible();
+      const pc = await pcCard.evaluate((card) => {
+        const style = getComputedStyle(card);
+        return {
+          borderColor: style.borderColor,
+          backgroundColor: style.backgroundColor,
+          borderRadius: style.borderRadius,
+        };
+      });
+      expect({
+        borderColor: phone.borderColor,
+        backgroundColor: phone.backgroundColor,
+        borderRadius: phone.borderRadius,
+      }).toEqual(pc);
+    } finally {
+      await pcContext.close();
+    }
+    await cards
+      .nth(0)
+      .getByRole("button", { name: /rule\.md/ })
+      .click();
+    await page.locator("[data-improvement-cards]").scrollIntoViewIfNeeded();
+    await capture(page, "スマホの改善案の画面に改善案が 2 件、カードで区切られて並ぶ");
   },
 );
 

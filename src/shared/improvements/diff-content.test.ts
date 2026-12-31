@@ -1,5 +1,12 @@
 import { expect, it } from "vite-plus/test";
-import { contentDiffLines, fileViewFromItem, itemLines, merge3, splitLines } from "./diff-content";
+import {
+  contentDiffLines,
+  fileViewFromItem,
+  itemLines,
+  merge3,
+  proposedContent,
+  splitLines,
+} from "./diff-content";
 import { diffHashFromItems } from "./item-diff";
 
 it("空のファイル・改行だけのファイル・CRLF のファイルの行数と表示を変えない", () => {
@@ -69,4 +76,36 @@ it("末尾の改行だけの変更も、itemLines と diffHashFromItems で別�
   const removedNewline = diffHashFromItems([{ path: "a.md", before: "a\nb\n", after: "a\nb" }]);
   const unchanged = diffHashFromItems([{ path: "a.md", before: "a\nb", after: "a\nb" }]);
   expect(new Set([addedNewline, removedNewline, unchanged]).size).toBe(3);
+});
+
+it("提案の内容は、ファイルが無かったときは変更後の内容で、削除のときは空にする", () => {
+  expect(proposedContent({ path: "a.md", before: null, after: "new\n" }, null)).toBe("new\n");
+  expect(proposedContent({ path: "a.md", before: null, after: "new\n" }, "other\n")).toBe("new\n");
+  expect(proposedContent({ path: "a.md", before: "old\n", after: null }, "old\n")).toBeNull();
+  expect(proposedContent({ path: "a.md", before: "old\n", after: null }, "other\n")).toBeNull();
+});
+
+it("提案の内容は、衝突が無ければ当て直す先の変更と提案の変更を合わせる", () => {
+  expect(
+    proposedContent({ path: "a.md", before: "a\nb\nc\n", after: "A\na\nb\nc\n" }, "a\nb\nc\ne\n"),
+  ).toBe("A\na\nb\nc\ne\n");
+  expect(proposedContent({ path: "a.md", before: "a\nb\n", after: "a\nB\n" }, "a\nb\n")).toBe(
+    "a\nB\n",
+  );
+  expect(proposedContent({ path: "a.md", before: "a\nb\n", after: "a\nb\nc\n" }, "a\nb\n")).toBe(
+    "a\nb\nc\n",
+  );
+});
+
+it("提案の内容は、衝突した箇所に提案の変更後の内容を採る", () => {
+  expect(
+    proposedContent({ path: "a.md", before: "a\nb\nc\n", after: "a\nY\nc\n" }, "a\nX\nc\n"),
+  ).toBe("a\nY\nc\n");
+  expect(
+    proposedContent(
+      { path: "a.md", before: "a\nb\nc\nd\n", after: "a\nB\nc\nd\ne\n" },
+      "A\na\nX\nc\nd\n",
+    ),
+  ).toBe("A\na\nB\nc\nd\ne\n");
+  expect(proposedContent({ path: "a.md", before: "a\nb\n", after: "a\nB\n" }, null)).toBe("a\nB\n");
 });

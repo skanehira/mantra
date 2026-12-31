@@ -1,18 +1,20 @@
 import { join } from "node:path";
 import { err, ok, type Result } from "neverthrow";
 import type { ImprovementTarget } from "../../../../shared/api/improvements";
-import { diffTextFromItems, type ItemDiff } from "../../../../shared/improvements/diff-content";
 import {
-  changedItemPaths,
-  diffHashFromItems,
-  sameItemDiffs,
-} from "../../../../shared/improvements/item-diff";
+  diffTextFromItems,
+  proposedContent,
+  type ItemDiff,
+} from "../../../../shared/improvements/diff-content";
+import { diffHashFromItems } from "../../../../shared/improvements/item-diff";
 import type { ImprovementGit, ImprovementGitError } from "../domain/improvement-git-port";
+import type { ImprovementGitHub } from "../domain/improvement-github-port";
 import {
   checkReapply,
   criteriaPath,
   editableRange,
   loosensByItems,
+  missingJustification,
   parsePaths,
   readableRange,
   rebasePrompt,
@@ -24,6 +26,7 @@ import {
   type WorkspacePrompt,
 } from "../domain/improvements";
 import { improvementLessons, itemBackground, itemEditPaths } from "./improvement-context";
+import { finishLandedImprovement, type ImprovementLandedDependencies } from "./improvement-landed";
 import type { ImprovementSessionRunner } from "./improvement-session";
 
 export type CriteriaRepository = {
@@ -86,6 +89,7 @@ export type AppliedDiff = {
 export type ImprovementWorkspaceDependencies = {
   repo: ImprovementRepository;
   git: ImprovementGit;
+  github: ImprovementGitHub;
   session: ImprovementSessionRunner;
   id: () => string;
   now: () => number;
@@ -121,6 +125,14 @@ function itemDiffsOf(items: readonly ImprovementItemRow[]): ItemDiff[] {
 
 export function createImprovementWorkspace(deps: ImprovementWorkspaceDependencies) {
   const { repo, git, session, id } = deps;
+  const landedDeps: ImprovementLandedDependencies = {
+    repo,
+    git,
+    github: deps.github,
+    appRepository: deps.appRepository,
+    now: deps.now,
+    changed: deps.changed,
+  };
   const tips = new Map<string, string>();
   const tipKey = (repositoryPath: string, defaultBranch: string) =>
     `${repositoryPath}\0${defaultBranch}`;
@@ -341,21 +353,28 @@ export function createImprovementWorkspace(deps: ImprovementWorkspaceDependencie
       justification = outcome.justification;
     }
     const newItems: ItemDiff[] = [];
+    const changedPaths: string[] = [];
     for (const item of itemDiffs) {
       const before = beforeMap.get(item.path) ?? null;
       const after = afterMap.get(item.path) ?? null;
+      if (after !== proposedContent(item, before)) changedPaths.push(item.path);
       if (before === after) continue;
       newItems.push({ path: item.path, before, after });
     }
     newItems.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    changedPaths.sort();
+    if (loosensByItems(improvement.target, newItems) && !loosensVerification) {
+      loosensVerification = true;
+      justification = justification ?? missingJustification;
+    }
     return ok({
       items: newItems,
-      changed: !sameItemDiffs(itemDiffs, newItems),
+      changed: changedPaths.length > 0,
       aiFixed,
       comment,
       loosensVerification,
       justification,
-      changedPaths: changedItemPaths(itemDiffs, newItems),
+      changedPaths,
     });
   }
 
@@ -399,14 +418,12 @@ export function createImprovementWorkspace(deps: ImprovementWorkspaceDependencie
           const latest = repo.get(row.id);
           const latestItems = latest ? repo.items(row.id) : [];
           const replying = latestItems.some((item) => item.replyingSince !== null);
-          if (
+          const stale =
             !latest ||
             (latest.state !== "open" && latest.state !== "adopted") ||
             diffHashFromItems(latestItems) !== snapshotHash ||
-            replying
-          ) {
-            if (value.changed || replying) return err("改善案の差分が変わりました。");
-          }
+            replying;
+          if (stale && (value.changed || replying)) return err("改善案の差分が変わりました。");
           if (value.changed) {
             const at = deps.now();
             repo.transaction(() => {
@@ -451,10 +468,30 @@ export function createImprovementWorkspace(deps: ImprovementWorkspaceDependencie
             });
             deps.changed(row.id);
           } else if (!replying) {
-            const at = deps.now();
-            repo.transaction(() => {
-              repo.syncItems(row.id, value.items, at, id);
-            });
+            if (value.items.length === 0) {
+              if (!stale && latest)
+                await finishLandedImprovement(landedDeps, latest, input.tip, {
+                  strengthPaths: itemDiffs.map((item) => item.path),
+                  clearItems: true,
+                });
+            } else {
+              const newHash = diffHashFromItems(value.items);
+              const at = deps.now();
+              const loosensChanged =
+                latest !== null &&
+                (latest.loosensVerification !== value.loosensVerification ||
+                  latest.justification !== value.justification);
+              repo.transaction(() => {
+                repo.syncItems(row.id, value.items, at, id);
+                if (loosensChanged)
+                  repo.update(row.id, {
+                    loosensVerification: value.loosensVerification,
+                    justification: value.justification,
+                    updatedAt: at,
+                  });
+              });
+              if (newHash !== snapshotHash) deps.changed(row.id);
+            }
           }
         }
         return await work(workspace);

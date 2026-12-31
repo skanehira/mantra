@@ -110,6 +110,7 @@ type ColumnEntry = {
 
 type AppliedOutcome =
   | { kind: "changed"; value: AppliedDiff }
+  | { kind: "landed"; value: AppliedDiff }
   | { kind: "same"; value: AppliedDiff; newHead: string };
 
 type RepositoryOutcome = {
@@ -317,6 +318,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
         if (applied.isErr()) return err(applied.error);
         const value = applied.value;
         if (value.changed) return ok({ kind: "changed" as const, value });
+        if (value.items.length === 0) return ok({ kind: "landed" as const, value });
         const message = improvementCommitMessage(
           repo,
           improvement,
@@ -342,6 +344,20 @@ export function createImprovementApply(deps: ApplyDependencies) {
     if (outcome.kind === "changed") {
       writeRebaseChanged(improvement, outcome.value, snapshotHash);
       return { kind: "excluded" };
+    }
+    if (outcome.kind === "landed") {
+      const latest = repo.get(improvement.id);
+      if (
+        !latest ||
+        latest.state !== "applying" ||
+        diffHashFromItems(diffsOf(repo.items(improvement.id))) !== snapshotHash
+      )
+        return { kind: "failed", failures: [await failImprovement(improvement, missingDiff)] };
+      await finishLandedImprovement(landedDeps, latest, tip, {
+        strengthPaths: itemDiffs.map((item) => item.path),
+        clearItems: true,
+      });
+      return { kind: "applied" };
     }
     const { value, newHead } = outcome;
     const at = deps.now();
@@ -591,6 +607,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
             if (result.isErr()) return err(result.error);
             const value = result.value;
             if (value.changed) return ok({ kind: "changed" as const, value });
+            if (value.items.length === 0) return ok({ kind: "landed" as const, value });
             if (improvement.target === "harness") {
               const built = await deps.harnessBuild.build(ws);
               if (built.isErr())
@@ -614,6 +631,22 @@ export function createImprovementApply(deps: ApplyDependencies) {
         const outcome = appliedResult.value;
         if (outcome.kind === "changed") {
           writeRebaseChanged(improvement, outcome.value, snapshotHash);
+          continue;
+        }
+        if (outcome.kind === "landed") {
+          const latest = repo.get(improvement.id);
+          if (
+            !latest ||
+            latest.state !== "applying" ||
+            diffHashFromItems(diffsOf(repo.items(improvement.id))) !== snapshotHash
+          )
+            continue;
+          await finishLandedImprovement(landedDeps, latest, head, {
+            strengthPaths: itemDiffs.map((item) => item.path),
+            clearItems: true,
+          });
+          applied++;
+          succeeded.add(improvement.id);
           continue;
         }
         const { value, newHead } = outcome;

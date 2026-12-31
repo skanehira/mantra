@@ -121,31 +121,34 @@ export async function finishLandedImprovement(
   deps: ImprovementLandedDependencies,
   improvement: ImprovementRow,
   appliedCommit: string,
+  options: { strengthPaths?: readonly string[]; clearItems?: boolean } = {},
 ) {
   const repositoryPath = improvement.repositoryPath;
   let paths: string[] = [];
-  if (repositoryPath) {
+  if (options.strengthPaths) paths = [...options.strengthPaths];
+  else if (repositoryPath) {
     const direct = await deps.git.changedPaths(repositoryPath, `${appliedCommit}^`, appliedCommit);
     if (direct.isOk()) paths = direct.value;
-    if (paths.length === 0) paths = deps.repo.items(improvement.id).map((item) => item.path);
   }
+  if (paths.length === 0) paths = deps.repo.items(improvement.id).map((item) => item.path);
   const at = deps.now();
   deps.repo.transaction(() => {
+    const items = deps.repo.items(improvement.id);
     deps.repo.update(improvement.id, {
       appliedCommit,
       state: "applied",
       appliedAt: at,
       updatedAt: at,
     });
-    for (const item of deps.repo.items(improvement.id))
-      deps.repo.updateItem(item.id, { error: null, updatedAt: at });
+    if (options.clearItems) for (const item of items) deps.repo.deleteItem(item.id);
+    else for (const item of items) deps.repo.updateItem(item.id, { error: null, updatedAt: at });
     if (improvement.source === "lessons")
       deps.repo.applyLessons(deps.repo.lessonIds(improvement.id), strengthOf(paths), at);
     deps.repo.addEvent({
       improvementId: improvement.id,
       at,
       kind: "apply_succeeded",
-      count: deps.repo.items(improvement.id).length,
+      count: items.length,
     });
   });
   deps.changed(improvement.id);

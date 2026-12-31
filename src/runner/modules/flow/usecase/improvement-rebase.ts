@@ -138,7 +138,8 @@ export function createImprovementRebase(deps: ImprovementRebaseDependencies) {
       const value = applied.value;
       const at = deps.now();
       let aborted = false;
-      let wrote = false;
+      let landed = false;
+      let notify = false;
       repo.transaction(() => {
         const latest = repo.get(improvement.id);
         const latestItems = latest ? repo.items(improvement.id) : [];
@@ -151,9 +152,22 @@ export function createImprovementRebase(deps: ImprovementRebaseDependencies) {
           aborted = true;
           return;
         }
-        wrote = true;
         if (!value.changed) {
+          if (value.items.length === 0) {
+            landed = true;
+            return;
+          }
           repo.syncItems(improvement.id, value.items, at, id);
+          if (
+            latest.loosensVerification !== value.loosensVerification ||
+            latest.justification !== value.justification
+          )
+            repo.update(improvement.id, {
+              loosensVerification: value.loosensVerification,
+              justification: value.justification,
+              updatedAt: at,
+            });
+          notify = diffHashFromItems(value.items) !== snapshotHash;
           return;
         }
         const wasAdopted = latest.state !== "open";
@@ -196,7 +210,16 @@ export function createImprovementRebase(deps: ImprovementRebaseDependencies) {
         if (wasAdopted) repo.addEvent({ improvementId: improvement.id, at, kind: "unadopted" });
       });
       if (aborted) return false;
-      if (wrote && value.changed) deps.changed(improvement.id);
+      if (landed) {
+        const latest = repo.get(improvement.id);
+        if (latest && (latest.state === "open" || latest.state === "adopted"))
+          await finishLandedImprovement(landedDeps, latest, targetTip, {
+            strengthPaths: itemDiffs.map((item) => item.path),
+            clearItems: true,
+          });
+        return true;
+      }
+      if (value.changed || notify) deps.changed(improvement.id);
       return true;
     } finally {
       rebasing.delete(improvement.id);

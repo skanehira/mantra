@@ -13,10 +13,6 @@ export function diffHashFromItems(items: readonly ItemDiff[]): string {
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
 
-export function sameItemDiffs(left: readonly ItemDiff[], right: readonly ItemDiff[]): boolean {
-  return diffHashFromItems(left) === diffHashFromItems(right);
-}
-
 export function changedItemPaths(
   before: readonly ItemDiff[],
   after: readonly ItemDiff[],

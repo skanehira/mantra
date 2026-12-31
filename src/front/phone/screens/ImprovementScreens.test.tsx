@@ -1177,6 +1177,31 @@ it("反映していない改善案が 0 件なら、空の案内を出す", asyn
   ).toBeTruthy();
 });
 
+it("スマホの改善案の画面は、改善案ごとに PC と同じ角の丸いカードにまとめ、題を h2 の見出しにする", async () => {
+  await mount({ improvements: [improvement("a"), improvement("b")] });
+  const headingA = screen.getByRole("heading", { level: 2, name: "改善案 a" });
+  const headingB = screen.getByRole("heading", { level: 2, name: "改善案 b" });
+  const cardA = headingA.closest("section")!;
+  const cardB = headingB.closest("section")!;
+  expect([cardA.className, cardB.className]).toEqual([
+    "overflow-hidden rounded-lg border border-line bg-surface",
+    "overflow-hidden rounded-lg border border-line bg-surface",
+  ]);
+  const container = cardA.parentElement!;
+  expect(cardB.parentElement).toBe(container);
+  expect(container.className).toBe("flex flex-col gap-3 bg-ground px-3 py-3");
+  expect(container.querySelectorAll("section")).toHaveLength(2);
+});
+
+it("スマホの改善案の画面は、改善案が 0 件のときはカードの入れ物を出さない", async () => {
+  await mount({ improvements: [improvement("a")] });
+  expect(document.querySelector("[data-improvement-cards]")).not.toBeNull();
+  cleanup();
+  await mount({ improvements: [] });
+  expect(screen.getByText("反映していない改善案はありません")).toBeTruthy();
+  expect(document.querySelector("[data-improvement-cards]")).toBeNull();
+});
+
 const roundFailed: ImprovementView = {
   ...round,
   state: {

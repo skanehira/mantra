@@ -7662,6 +7662,7 @@ function Phone() {
             </div>
           ) : null}
           {visible.length === 0 ? <div data-sketch-change="improvements:0 件" className="px-4 py-6 text-center"><p className="text-[15px] font-bold">反映していない改善案はありません</p><p className="mt-2 text-[13px] text-muted leading-5">完了した会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。</p></div> : null}
+          {visible.length > 0 ? <div className="flex flex-col gap-3 bg-ground px-3 py-3">
           {visible.map((x, index) => {
             const st = impStateOf(x, impStates);
             const stateWord = st === "adopted" ? "採用済み" : st === "applying" ? "反映しています" : "レビュー待ち";
@@ -7670,7 +7671,7 @@ function Phone() {
             const operable = (st === "open" || st === "adopted") && !anyReplying;
             const isOpenFile = (n) => impShown[x.id + n] ?? (n === 0 && x.id === (focusId || visible[0]?.id));
             return (
-              <section key={x.id} data-imp={x.id} className="border-b border-line bg-surface">
+              <section key={x.id} data-imp={x.id} className="overflow-hidden rounded-lg border border-line bg-surface">
                 <div className="px-4 pt-3">
                   <h2 className="text-[15px] font-bold leading-6">{x.title}</h2>
                   <p className="mt-0.5 text-[12px] text-muted"><span className={stateTone}>{stateWord}</span>　{impWhere(x)}</p>
@@ -7700,7 +7701,7 @@ function Phone() {
                     {x.error && n === 0 ? <p className="px-4 py-1 text-[12px] text-wait">{x.error}</p> : null}
                     {isOpenFile(n) ? <>
                       <PhoneDiffRows f={f} />
-                      <div className="border-b border-line px-4 py-3 text-[13px]">
+                      <div className="px-4 py-3 text-[13px]">
                         {comments.length === 0 ? (
                           <p className="mt-2 text-[12px] text-muted">まだコメントはありません。コメントを書くと、AI が返信します</p>
                         ) : (
@@ -7724,6 +7725,7 @@ function Phone() {
               </section>
             );
           })}
+          </div> : null}
         </div>
       </>);
       })()}
