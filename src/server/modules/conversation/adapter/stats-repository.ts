@@ -41,7 +41,7 @@ type TaskRow = {
   tool: number;
   agent: number;
   background: number;
-  calls: string;
+  calls: string | null;
   conversationTitle: string | null;
 };
 type RoundRow = {
@@ -136,27 +136,43 @@ function parseCalls(value: string | null): StatsSavedCall[] | null {
   return JSON.parse(value) as StatsSavedCall[];
 }
 
+function byEndAndConversation(a: TaskRow | RoundRow, b: TaskRow | RoundRow) {
+  if (a.endedAt !== b.endedAt) return a.endedAt - b.endedAt;
+  if (a.conversationId === b.conversationId) return 0;
+  return a.conversationId < b.conversationId ? -1 : 1;
+}
+
 function readScope(
   sqlite: OpenedDatabase["sqlite"],
   scope: StatsScope,
 ): Result<StatsSavedRows, typeof projectNotFound> {
   const filter = projectFilter(sqlite, scope);
   if ("error" in filter) return err(filter.error);
-  const projects = filter.ids === null ? null : json(filter.ids);
+  const parameters = {
+    lower: scope.previousFrom,
+    from: scope.from,
+    to: scope.to,
+    projects: filter.ids === null ? null : json(filter.ids),
+  };
   const aggregatedAt = readAggregatedAt(sqlite);
   if (scope.group === "category") {
     const rows = sqlite
       .prepare(
         `SELECT t.conversation_id AS conversationId, t.task_id AS taskId, t.category, t.title,
            t.seq, t.started_at AS startedAt, t.ended_at AS endedAt, t.duration_ms AS durationMs,
-           t.tokens, t.think, t.tool, t.agent, t.background, t.calls,
+           t.tokens, t.think, t.tool, t.agent, t.background,
+           CASE WHEN t.ended_at >= @from THEN t.calls END AS calls,
            c.title AS conversationTitle
          FROM stats_tasks t JOIN conversations c ON c.id = t.conversation_id
          WHERE t.ended_at >= @lower AND t.ended_at <= @to
            AND (@projects IS NULL OR c.project_id IN (SELECT value FROM json_each(@projects)))
-         ORDER BY t.ended_at, t.conversation_id, t.task_id`,
+         ORDER BY t.ended_at`,
       )
-      .all({ lower: scope.previousFrom, to: scope.to, projects }) as TaskRow[];
+      .all(parameters) as TaskRow[];
+    rows.sort(
+      (a, b) =>
+        byEndAndConversation(a, b) || Buffer.compare(Buffer.from(a.taskId), Buffer.from(b.taskId)),
+    );
     const tasks: StatsSavedTask[] = rows.map((row) => ({
       conversationId: row.conversationId,
       conversationTitle: row.conversationTitle ?? "",
@@ -183,13 +199,15 @@ function readScope(
       `SELECT r.conversation_id AS conversationId, r.start_seq AS startSeq,
          r.subagent_type AS subagentType, r.description, r.started_at AS startedAt,
          r.ended_at AS endedAt, r.duration_ms AS durationMs, r.tokens, r.think, r.tool,
-         r.calls, r.no_record AS noRecord, c.title AS conversationTitle
+         CASE WHEN r.ended_at >= @from THEN r.calls END AS calls,
+         r.no_record AS noRecord, c.title AS conversationTitle
        FROM stats_subagent_rounds r JOIN conversations c ON c.id = r.conversation_id
        WHERE r.ended_at >= @lower AND r.ended_at <= @to
          AND (@projects IS NULL OR c.project_id IN (SELECT value FROM json_each(@projects)))
-       ORDER BY r.ended_at, r.conversation_id, r.start_seq`,
+       ORDER BY r.ended_at`,
     )
-    .all({ lower: scope.previousFrom, to: scope.to, projects }) as RoundRow[];
+    .all(parameters) as RoundRow[];
+  rows.sort((a, b) => byEndAndConversation(a, b) || a.startSeq - b.startSeq);
   const rounds: StatsSavedRound[] = rows.map((row) => ({
     conversationId: row.conversationId,
     conversationTitle: row.conversationTitle ?? "",

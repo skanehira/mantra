@@ -13,6 +13,7 @@ export type StatsAggregateError = {
 };
 export type StatsScope = {
   group: StatsGroup;
+  from: number;
   to: number;
   previousFrom: number;
   project?: string;
@@ -40,6 +41,7 @@ export function getStats(
   return deps
     .read({
       group: query.group,
+      from,
       to,
       previousFrom: from - query.days * day,
       ...(query.project === undefined ? {} : { project: query.project }),

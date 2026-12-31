@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { incomingWith } from "../../identity/test-support";
 import { createApp } from "../../../app";
 import {
+  columnNames,
   createTempHome,
   openMigratedDatabase,
   removeTempHome,
@@ -138,6 +139,141 @@ async function request(
 const get = (query: string) => request(`/api/stats${query}`, undefined);
 
 describe("GET /api/stats", () => {
+  // AC-UC-018-001
+  it.each(["category", "agent"])(
+    "%s は同じ時刻に終わった同じ長さの作業を会話 ID、タスク ID か開始番号の順に並べ、同じ呼び出しを一度だけ返す",
+    async (group) => {
+      conversation("c1", "p1", "chat");
+      conversation("c2", "p1", "chat");
+      for (const [conversationId, taskId, seq] of [
+        ["c2", "Ａ", 2],
+        ["c1", "𠮷", 10],
+        ["c1", "Ａ", 2],
+      ] as const) {
+        const call = {
+          seq: seq + 1,
+          tool: "Bash",
+          text: "vp test",
+          count: 1,
+          durationMs: 200,
+          endedAt: now - 1000,
+        };
+        const calls = group === "category" ? [call, { ...call, seq: 20 }] : [call];
+        if (group === "category") task({ conversationId, taskId, seq, calls });
+        else round({ conversationId, startSeq: seq, calls });
+      }
+
+      const { body } = await get(`?group=${group}`);
+
+      const ref = ({ conversationId, seq }: { conversationId: string; seq: number }) => [
+        conversationId,
+        seq,
+      ];
+      const row = body.rows[0];
+      expect({ items: row.items.map(ref), calls: row.calls.map(ref) }).toEqual({
+        items: [
+          ["c1", 2],
+          ["c1", 10],
+          ["c2", 2],
+        ],
+        calls:
+          group === "category"
+            ? [
+                ["c1", 3],
+                ["c1", 20],
+                ["c1", 11],
+                ["c2", 3],
+                ["c2", 20],
+              ]
+            : [
+                ["c1", 3],
+                ["c1", 11],
+                ["c2", 3],
+              ],
+      });
+    },
+  );
+
+  // AC-UC-018-001, AC-UC-018-002, BR-155
+  it.each([
+    { group: "category", table: "stats_tasks" },
+    { group: "agent", table: "stats_subagent_rounds" },
+  ])(
+    "$group は期間の始まりに終わる作業の明細だけを読み、1 ミリ秒前の作業は時間を比較する",
+    async ({ group, table }) => {
+      const from = now - 7 * day;
+      conversation("c1", "p1", "chat", { title: "調査" });
+      const call = (seq: number, durationMs: number, endedAt: number) => ({
+        seq,
+        tool: "Bash",
+        text: "vp test",
+        count: 1,
+        durationMs,
+        endedAt,
+      });
+      const previous = {
+        conversationId: "c1",
+        startedAt: from - 5001,
+        endedAt: from - 1,
+        durationMs: 5000,
+        think: 1000,
+        tool: 4000,
+        calls: [call(2, 4000, from - 1)],
+      };
+      const current = {
+        conversationId: "c1",
+        startedAt: from - 1000,
+        endedAt: from,
+        think: 300,
+        tool: 700,
+        calls: [call(4, 500, from - 300), call(5, 200, from)],
+      };
+      if (group === "category") {
+        task(previous);
+        task({ ...current, taskId: "current", seq: 3 });
+      } else {
+        round(previous);
+        round({ ...current, startSeq: 3 });
+      }
+      const { sqlite } = database;
+      const readAt: number[] = [];
+      sqlite.function("read_calls", (endedAt: number, calls: string) => {
+        readAt.push(endedAt);
+        return calls;
+      });
+      const columns = columnNames(sqlite, table).map((name) =>
+        name === "calls" ? "read_calls(ended_at, calls) AS calls" : name,
+      );
+      sqlite.exec(`CREATE TEMP VIEW ${table} AS SELECT ${columns.join(", ")} FROM main.${table}`);
+
+      const { status, body } = await get(`?group=${group}&days=7`);
+
+      const ref = {
+        conversationId: "c1",
+        conversationTitle: "調査",
+        tool: "Bash",
+        text: "vp test",
+        count: 1,
+      };
+      expect({
+        status,
+        readAt,
+        total: body.total,
+        previous: body.rows[0].previous,
+        calls: body.rows[0].calls,
+      }).toEqual({
+        status: 200,
+        readAt: [from],
+        total: { count: 1, durationMs: 1000, previousDurationMs: 5000, tokens: 0 },
+        previous: { count: 1, percentiles: null },
+        calls: [
+          { ...ref, seq: 4, durationMs: 500 },
+          { ...ref, seq: 5, durationMs: 200 },
+        ],
+      });
+    },
+  );
+
   it("保存した集計の行だけを読み、期間・プロジェクトに合うタスクを分類ごとに合計の長い順で返す", async () => {
     saveAggregatedAt(now - 1000);
     conversation("c1", "p1", "chat", { title: "在庫の会話" });

@@ -139,7 +139,7 @@ stateDiagram-v2
 | 設定と運用 | [ハーネス](features/harness.md) | ハーネスを mantra に置き、会話の AI に渡す。改善案は main に直で入れる |
 | 設定と運用 | [設計の特性とプレイブック](features/design-playbooks.md) | 特性の考慮点と検証を決める |
 | 設定と運用 | [アーキテクチャレビュー](features/architecture-review.md) | 構成を評価する |
-| 設定と運用 | [作業の統計](features/stats.md) | 過去の会話の計画を集計し、分類やサブエージェントごとの時間・トークン・長い呼び出しを見せる |
+| 設定と運用 | [作業の統計](features/stats.md) | タスクの分類やサブエージェントの種類ごとに、選んだ期間と直前の期間の作業時間を比べる。選んだ期間のトークン数と時間の長い呼び出しも見られる |
 | 設定と運用 | [教訓の台帳](features/lessons.md) | 会話やレビュー指摘から教訓を拾う |
 | 設定と運用 | [改善案のレビューと反映](features/improvements.md) | 背景と差分を読み、採用か却下を選ぶ |
 | 設定と運用 | [導入と運用](features/operations.md) | 起動、自動と手動の更新、バックアップ、キーを設定する |
