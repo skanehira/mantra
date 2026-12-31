@@ -517,6 +517,14 @@ gh pr view "<PR の URL か番号>" --repo "$REPO" --json body -q .body | rg -n 
 
 2 つ目のコマンドが何か出したら、画面の証跡の参照にローカルの絶対パスが残っている (添付に失敗した画像か動画)。画面の証跡ではないリンク (`[設計書](/docs/...)`) には反応しない。手動モードではユーザーに伝え、非対話モードでは `PR_FAILED attach_partial <PR の URL>` を返す。PR 自体はできているので、呼び出し元はこの URL で状況を確かめられる。
 
+**既定ブランチと競合していないかを確かめる。** 作成または更新した直後に、CI の結果を待つ前に次を実行する。競合していると CI が走らない。
+
+```bash
+gh pr view "<PR の URL か番号>" --repo "$REPO" --json mergeable,mergeStateStatus -q '.mergeable + " " + .mergeStateStatus'
+```
+
+`UNKNOWN` なら 5 秒おいて引き直す (3 回まで)。`CONFLICTING` か `mergeStateStatus` が `DIRTY` のときは、CI を待たずに既定ブランチの最新を取り込み (`git -C "$REPO_DIR" fetch origin "$BASE"` のあと rebase するか merge する)、衝突を解き、検証と証跡を取り直して push する (`<HARNESS_ROOT>/guidelines/core/verification.md`「7.」)。手動モードではユーザーに伝え、非対話モードでは `PR_FAILED conflict <PR の URL>` を返して呼び出し元に任せる。
+
 本文に `Closes #<番号>` を書いたときは、issue の Development に紐づいたことを確かめる。
 
 ```bash
@@ -543,7 +551,7 @@ gh pr view "<PR の URL か番号>" --repo "$REPO" --json closingIssuesReference
 | --- | --- |
 | `PR_CREATED <url>` | 新しく作成した |
 | `PR_UPDATED <url>` | 同じ head の既存 PR の本文と添付を更新した |
-| `PR_FAILED <理由> [詳細]` | 作成も更新もしていない (`attach_partial` と `issue_link` だけは PR がある) |
+| `PR_FAILED <理由> [詳細]` | 作成も更新もしていない (`attach_partial`・`issue_link`・`conflict` は PR がある) |
 
 ### エラー時のハンドリング
 
