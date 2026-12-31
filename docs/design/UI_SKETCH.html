@@ -55,6 +55,8 @@ input, textarea, select { color:var(--ink); }
 .sched-conv-form { min-width: 0; }
 .sched-conv-pane { display: none; min-width: 0; }
 .sched-conv-open { display: inline-flex; }
+@container (width < 21.25rem) { .sched-weekdays.phone-days { max-width: 16rem; } }
+.sched-weekdays label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sched-pair-grid { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 .sched-agent-grid { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 @container (width >= 28rem) { .sched-pair-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -7061,6 +7063,8 @@ function PhoneQuestionImagesBlock({ ans, pick, setPick, free, setFree, a1, setA1
 function Phone() {
   const [stack, setStack] = useKept("phone.stack", [{ p: "inbox" }]);
   const s = stack[stack.length - 1];
+  const scheduleTask = s.p === "schedule-task" ? SCHEDULE_TASKS.find((t) => t.id === s.id) ?? SCHEDULE_TASKS[0] : null;
+  const timing = useSchedTiming(scheduleTask, s.p);
   const go = (x) => { setMsg(null); setStack((st) => (["inbox", "projects", "search", "improvements", "schedule"].includes(x.p) ? [x] : [...st, x])); };
   const pop = () => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st));
   const [msg, setMsg] = useState(() => { const t = once("phone.sent"); return t ? { t: "送りました", undo: () => {}, sent: t } : null; });
@@ -7816,18 +7820,20 @@ function Phone() {
         </div>
       </>)}
       {s.p === "schedule-task" && (() => {
-        const t = SCHEDULE_TASKS.find((x) => x.id === s.id) ?? SCHEDULE_TASKS[0];
+        const t = scheduleTask;
         const tab = s.tab === "records" ? "記録" : "ルール";
         const fld = "w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px]";
         const paused = t.status === "一時停止";
         const ended = t.status === "終了";
-        const actionsLocked = !!s.dirty;
+        const locked = !!s.saving || !!s.conflict;
+        const editMessage = scheduleEditMessage(s, timing.dirty);
+        const actionsLocked = editMessage !== null;
         const resumeDisabled = paused && !!s.resumeDisabled;
         const pauseDisabled = actionsLocked || resumeDisabled;
         const runDisabled = actionsLocked || !!t.error || !!s.unavailable || !!s.runWaiting;
         const disabledAction = "border-line bg-raised text-muted";
         const enabledAction = "border-line bg-surface";
-        const actionReason = actionsLocked ? "保存するか変更を取り消してから操作してください" : resumeDisabled ? "次に実行する時刻がありません。時刻を変えてから再開してください。" : s.runWaiting ? "前の配達から 60 秒たっていません。17:45:12 以降に実行できます。" : t.error || s.unavailable ? "配達先の会話が終了しているため、今すぐ実行できません" : null;
+        const actionReason = editMessage ?? (resumeDisabled ? "次に実行する時刻がありません。時刻を変えてから再開してください。" : s.runWaiting ? "前の配達から 60 秒たっていません。17:45:12 以降に実行できます。" : t.error || s.unavailable ? "配達先の会話が終了しているため、今すぐ実行できません" : null);
         return (<>
           <Bar title="定期タスク" sub={t.title} />
           <div className="flex border-b border-line bg-surface" role="tablist" aria-label="定期タスクの表示">
@@ -7846,29 +7852,28 @@ function Phone() {
             </> : <>
               {t.status !== "有効" ? <p className="mb-3 rounded-lg border border-line bg-raised px-3 py-2 text-[13px]">{t.status === "終了" ? "終了しました。時刻を変えると有効に戻ります。" : "一時停止中です。"}</p> : null}
               {t.error || s.unavailable ? <p role="alert" className="mb-3 rounded-lg border border-wait bg-ground px-3 py-2 text-[13px] text-wait">配達できません: {t.error || "配達先の会話が終了しています。続きを送って応答に戻すと配達できます。"}</p> : null}
+              {s.conflict ? <div role="alert" className="mb-3 rounded-lg border border-wait bg-ground px-3 py-2 text-[13px]">
+                <p className="text-wait">ほかでタスクが変わりました。最新を読み込んでから、もう一度編集してください。</p>
+                <button type="button" className="mt-2 min-h-11 rounded-lg border border-line bg-surface px-4 text-[15px]">最新を読み込む</button>
+              </div> : null}
               <div className="flex flex-col gap-3">
                 <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">定期タスクの名前</span><input readOnly data-1p-ignore="" value={t.title} className={fld} /></label>
                 <SchedPromptField value={s.conv === "none" ? t.prompt : SCHEDULE_CHAT_PROMPT} phone />
-                <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">配達先</span><PhoneSelect defaultValue={t.targetKind}><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></PhoneSelect></label>
-                <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">プロジェクト</span><PhoneSelect defaultValue={t.project}>{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</PhoneSelect></label>
+                <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">配達先</span><PhoneSelect disabled={locked} defaultValue={t.targetKind}><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></PhoneSelect></label>
+                <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">プロジェクト</span><PhoneSelect disabled={locked} defaultValue={t.project}>{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</PhoneSelect></label>
                 <span className="-mt-1 block text-[12px] text-muted">配達先: {t.targetKind === "最初の実行で会話を作り、使い回す" && (s.noConversation || !t.conversation) ? "まだ会話を作っていません" : t.target}</span>
                 <>
-                  <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">エージェント</span><PhoneSelect defaultValue={t.agent ?? "プロジェクトの設定に従う"}><option>プロジェクトの設定に従う</option><option>Claude Code</option><option>Codex</option></PhoneSelect>{!t.agent ? <span className="mt-1 block text-[12px] text-muted">プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定</span> : null}</label>
-                  <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">API プロバイダー</span><PhoneSelect defaultValue={t.agent === "Codex" ? "OpenAI" : t.agent ? (t.provider ?? "デフォルト") : "プロジェクトの設定に従う"} disabled={!t.agent || t.agent === "Codex"}>{t.agent === "Codex" ? <option>OpenAI</option> : t.agent ? <><option>デフォルト</option><option disabled={!!s.noKey}>Ollama Cloud</option><option disabled={!!s.noKey}>Fireworks</option></> : <option>プロジェクトの設定に従う</option>}</PhoneSelect>{s.noKey ? <><span role="status" className="mt-1 block text-[12px] text-wait">Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。</span></> : null}</label>
-                  <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">モデル</span><PhoneSelect defaultValue={!t.agent ? "プロジェクトの設定に従う" : t.agent === "Codex" ? (t.model ?? "Codex の既定") : t.provider === "Ollama Cloud" ? (t.model ?? CLOUD_DEFAULT) : t.provider === "Fireworks" ? (t.model ?? FW_DEFAULT) : (t.model ?? "Claude Code の既定")} disabled={!t.agent}>{!t.agent ? <option>プロジェクトの設定に従う</option> : t.agent === "Codex" ? <><option>Codex の既定</option><option>gpt-5</option></> : t.provider === "Ollama Cloud" ? <>{CLOUD_MODELS.map((m) => <option key={m}>{m === CLOUD_DEFAULT ? m + " (既定)" : m}</option>)}</> : t.provider === "Fireworks" ? <option>{FW_DEFAULT} (既定)</option> : <><option>Claude Code の既定</option><option>opus</option><option>sonnet</option><option>haiku</option></>}</PhoneSelect></label>
+                  <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">エージェント</span><PhoneSelect disabled={locked} defaultValue={t.agent ?? "プロジェクトの設定に従う"}><option>プロジェクトの設定に従う</option><option>Claude Code</option><option>Codex</option></PhoneSelect>{!t.agent ? <span className="mt-1 block text-[12px] text-muted">プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定</span> : null}</label>
+                  <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">API プロバイダー</span><PhoneSelect defaultValue={t.agent === "Codex" ? "OpenAI" : t.agent ? (t.provider ?? "デフォルト") : "プロジェクトの設定に従う"} disabled={locked || !t.agent || t.agent === "Codex"}>{t.agent === "Codex" ? <option>OpenAI</option> : t.agent ? <><option>デフォルト</option><option disabled={!!s.noKey}>Ollama Cloud</option><option disabled={!!s.noKey}>Fireworks</option></> : <option>プロジェクトの設定に従う</option>}</PhoneSelect>{s.noKey ? <><span role="status" className="mt-1 block text-[12px] text-wait">Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。</span></> : null}</label>
+                  <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">モデル</span><PhoneSelect defaultValue={!t.agent ? "プロジェクトの設定に従う" : t.agent === "Codex" ? (t.model ?? "Codex の既定") : t.provider === "Ollama Cloud" ? (t.model ?? CLOUD_DEFAULT) : t.provider === "Fireworks" ? (t.model ?? FW_DEFAULT) : (t.model ?? "Claude Code の既定")} disabled={locked || !t.agent}>{!t.agent ? <option>プロジェクトの設定に従う</option> : t.agent === "Codex" ? <><option>Codex の既定</option><option>gpt-5</option></> : t.provider === "Ollama Cloud" ? <>{CLOUD_MODELS.map((m) => <option key={m}>{m === CLOUD_DEFAULT ? m + " (既定)" : m}</option>)}</> : t.provider === "Fireworks" ? <option>{FW_DEFAULT} (既定)</option> : <><option>Claude Code の既定</option><option>opus</option><option>sonnet</option><option>haiku</option></>}</PhoneSelect></label>
                   {s.aiChanged && t.targetKind === "最初の実行で会話を作り、使い回す" ? <p className="text-[12px] text-muted">エージェントか API プロバイダーかモデルを変えると、次の配達で新しい会話を作ります。</p> : null}
                 </>
-                <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">実行時刻</span><PhoneSelect defaultValue={{ once: "1 回", interval: "N 分ごと", daily: "毎日", weekly: "毎週", monthly: "毎月", cron: "cron" }[t.timing]}><option>1 回</option><option>N 分ごと</option><option>N 時間ごと</option><option>毎日</option><option>毎週</option><option>毎月</option><option>cron</option></PhoneSelect>
-                  <span className="mt-2 flex flex-wrap items-end gap-2">
-                    {t.timing === "once" ? <><input readOnly data-1p-ignore="" value={t.at || "2026-12-27"} aria-label="日付" className={fld + " max-w-[10rem]"} /><input readOnly data-1p-ignore="" value={t.time || "09:00"} aria-label="時刻" className={fld + " max-w-[7rem]"} /></> : null}
-                    {t.timing === "interval" ? <><input readOnly data-1p-ignore="" value={t.interval || "15"} aria-label="間隔" className={fld + " max-w-[6rem]"} /><PhoneSelect aria-label="単位" className="max-w-[6rem]"><option>分</option><option>時間</option></PhoneSelect></> : null}
-                    {t.timing === "daily" || t.timing === "weekly" || t.timing === "monthly" ? <input readOnly data-1p-ignore="" value={t.time || "09:00"} aria-label="時刻" className={fld + " max-w-[7rem]"} /> : null}
-                    {t.timing === "weekly" ? <span className="flex gap-1">{["月", "火", "水", "木", "金", "土", "日"].map((d) => <span key={d} className={`inline-flex h-11 w-9 items-center justify-center rounded-lg border ${t.weekdays.includes(d) ? "border-accent bg-sel text-accent" : "border-line"}`}>{d}</span>)}</span> : null}
-                    {t.timing === "cron" ? <input readOnly data-1p-ignore="" value={t.cron} aria-label="cron の式" className={fld + " max-w-[12rem] font-mono"} /> : null}
-                  </span>
-                  <span className="mt-1 block text-[12px] text-muted">時刻は Mac のタイムゾーン (Asia/Tokyo) で解釈します。頻度: {t.kind}</span></label>
+                <SchedTiming form={timing} phone locked={locked} draft={s.draft} />
               </div>
-              {s.dirty ? <div className="mt-4 flex gap-2"><button type="button" className="h-11 flex-1 rounded-lg bg-accent text-[15px] font-bold text-surface">保存する</button><button type="button" className="h-11 flex-1 rounded-lg border border-line bg-surface text-[15px]">変更を取り消す</button></div> : null}
+              {actionsLocked && <div className="mt-4 flex gap-2">
+                <button type="button" disabled={locked || timing.invalid} onClick={timing.save} className="h-11 flex-1 rounded-lg bg-accent text-[15px] font-bold text-surface disabled:bg-raised disabled:text-muted">保存する</button>
+                <button type="button" disabled={locked} onClick={timing.reset} className={`h-11 flex-1 rounded-lg border text-[15px] ${locked ? disabledAction : enabledAction}`}>変更を取り消す</button>
+              </div>}
               <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-3">
                 {!ended ? <button type="button" aria-disabled={pauseDisabled} className={`h-11 rounded-lg border px-4 text-[15px] ${pauseDisabled ? disabledAction : enabledAction}`}>{paused ? "再開" : "一時停止"}</button> : null}
                 <button type="button" aria-disabled={runDisabled} className={`h-11 rounded-lg border px-4 text-[15px] ${runDisabled ? disabledAction : enabledAction}`} data-sketch-change={runDisabled ? "schedule:押せないボタン" : undefined}>今すぐ実行</button>
@@ -7893,12 +7898,12 @@ function Phone() {
             <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">エージェント</span><PhoneSelect defaultValue={s.aiAgent ?? "プロジェクトの設定に従う"}><option>プロジェクトの設定に従う</option><option>Claude Code</option><option>Codex</option></PhoneSelect>{!s.aiAgent || s.aiAgent === "プロジェクトの設定に従う" ? <span className="mt-1 block text-[12px] text-muted">プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定</span> : null}</label>
             <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">API プロバイダー</span><PhoneSelect defaultValue={s.aiAgent === "Codex" ? "OpenAI" : s.aiAgent && s.aiAgent !== "プロジェクトの設定に従う" ? (s.aiProvider ?? "デフォルト") : "プロジェクトの設定に従う"} disabled={!s.aiAgent || s.aiAgent === "プロジェクトの設定に従う" || s.aiAgent === "Codex"}>{s.aiAgent === "Codex" ? <option>OpenAI</option> : s.aiAgent && s.aiAgent !== "プロジェクトの設定に従う" ? <><option>デフォルト</option><option disabled={!!s.noKey}>Ollama Cloud</option><option disabled={!!s.noKey}>Fireworks</option></> : <option>プロジェクトの設定に従う</option>}</PhoneSelect>{s.noKey ? <><span role="status" className="mt-1 block text-[12px] text-wait">Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。</span></> : null}</label>
             <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">モデル</span><PhoneSelect defaultValue={!s.aiAgent || s.aiAgent === "プロジェクトの設定に従う" ? "プロジェクトの設定に従う" : s.aiAgent === "Codex" ? (s.aiModel ?? "Codex の既定") : s.aiProvider === "Ollama Cloud" ? (s.aiModel ?? CLOUD_DEFAULT) : s.aiProvider === "Fireworks" ? (s.aiModel ?? FW_DEFAULT) : (s.aiModel ?? "Claude Code の既定")} disabled={!s.aiAgent || s.aiAgent === "プロジェクトの設定に従う"}>{!s.aiAgent || s.aiAgent === "プロジェクトの設定に従う" ? <option>プロジェクトの設定に従う</option> : s.aiAgent === "Codex" ? <><option>Codex の既定</option><option>gpt-5</option></> : s.aiProvider === "Ollama Cloud" ? <>{CLOUD_MODELS.map((m) => <option key={m}>{m === CLOUD_DEFAULT ? m + " (既定)" : m}</option>)}</> : s.aiProvider === "Fireworks" ? <option>{FW_DEFAULT} (既定)</option> : <><option>Claude Code の既定</option><option>opus</option><option>sonnet</option><option>haiku</option></>}</PhoneSelect></label>
-            <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">実行時刻</span><PhoneSelect defaultValue="1 回"><option>1 回</option><option>N 分ごと</option><option>N 時間ごと</option><option>毎日</option><option>毎週</option><option>毎月</option><option>cron</option></PhoneSelect><span className="mt-2 flex gap-2"><input readOnly data-1p-ignore="" value="2026-12-27" aria-label="日付" className="h-11 max-w-[10rem] rounded-lg border border-line bg-ground px-3 text-[16px]" /><input readOnly data-1p-ignore="" value="18:30" aria-label="時刻" className="h-11 max-w-[7rem] rounded-lg border border-line bg-ground px-3 text-[16px]" /></span><span className="mt-1 block text-[12px] text-muted">時刻は Mac のタイムゾーン (Asia/Tokyo) で解釈します。</span></label>
+            <SchedTiming form={timing} phone />
           </div>
           <button type="button" className="mt-4 h-11 w-full rounded-lg border border-line bg-surface text-[15px]">AI と話して作る</button>
           <p className="mt-1 text-[12px] text-muted">話して頼むと、AI がタスクを作ります。決まると詳細の画面を開きます。</p>
         </div>
-        <Foot><button type="button" onClick={() => go({ p: "schedule-task", id: "st1" })} className="h-12 flex-1 rounded-lg bg-accent font-bold text-surface">作成する</button><button type="button" onClick={pop} className="h-12 flex-1 rounded-lg border border-line bg-surface">やめる</button></Foot>
+        <Foot><button type="button" disabled={timing.invalid} onClick={() => go({ p: "schedule-task", id: "st1" })} className="h-12 flex-1 rounded-lg bg-accent font-bold text-surface disabled:bg-raised disabled:text-muted">作成する</button><button type="button" onClick={pop} className="h-12 flex-1 rounded-lg border border-line bg-surface">やめる</button></Foot>
       </>)}
       {s.p === "unavailable" && (<>
         <Bar title="開けない画面" sub="PC だけの画面" />
@@ -8260,6 +8265,85 @@ function PhoneSelect({ className = "", children, ...props }) {
 function SchedField({ label, children, hint }) {
   return <label className="block max-w-[36rem]"><span className="mb-1 block text-[12px] font-medium text-muted">{label}</span>{children}{hint ? <span className="mt-1 block text-[12px] text-muted">{hint}</span> : null}</label>;
 }
+const scheduleDays = ["月", "火", "水", "木", "金", "土", "日"];
+const weeklyEditSample = { id: "st3", conv: "none", draft: { kind: "weekly", time: "09:00", selected: ["月", "火", "水", "金"] } };
+function scheduleEditMessage(view, dirty) {
+  if (view.saving) return "保存しています。";
+  if (view.conflict) return "上の「最新を読み込む」で保存済みの内容に戻ります。";
+  return dirty || view.dirty || view.failed ? "保存するか変更を取り消してから操作してください" : null;
+}
+function sampleTiming(kind, task) {
+  if (kind === "weekly") return { kind, time: task?.time || "09:00", selected: task?.weekdays ?? scheduleDays.slice(0, 5) };
+  if (kind === "once") return { kind, time: task?.time || "18:30", at: task?.at || "2026-12-27" };
+  if (kind === "cron") return { kind, cron: task?.cron || "0 9 * * *" };
+  if (kind === "interval" || kind === "hours") return { kind, interval: task?.interval || "15" };
+  if (kind === "monthly") return { kind, time: task?.time || "09:00", day: task?.day || "1" };
+  return { kind, time: task?.time || "09:00" };
+}
+function useSchedTiming(task, screen) {
+  const [edit, setEdit] = useState(null);
+  if (edit && (edit.task !== task || edit.screen !== screen)) setEdit(null);
+  const initial = sampleTiming(task?.timing ?? "once", task);
+  const saved = edit?.saved ?? initial;
+  const value = edit?.value ?? saved;
+  const update = (next) => setEdit((prev) => {
+    const current = prev ?? { task, screen, saved: initial, value: initial };
+    return { ...current, value: next(current.value) };
+  });
+  return {
+    value,
+    dirty: JSON.stringify(saved) !== JSON.stringify(value),
+    invalid: value.kind === "weekly" && !value.selected.length,
+    reset: () => setEdit((prev) => prev && { ...prev, value: prev.saved }),
+    save: () => setEdit((prev) => prev && { ...prev, saved: prev.value }),
+    select: (kind) => update((prev) => sampleTiming(kind, ["interval", "hours"].includes(kind) ? prev : undefined)),
+    toggle: (day) => update((prev) => ({ ...prev, selected: scheduleDays.filter((d) => prev.selected.includes(d) !== (day === d)) })),
+  };
+}
+function SchedTiming({ form, phone, locked, draft }) {
+  const id = React.useId();
+  const weekdaySize = phone ? "h-11 w-11 text-[16px]" : "h-9 w-8 text-[13px]";
+  const Select = phone ? PhoneSelect : SchedSelect;
+  const field = phone ? "h-11 w-full rounded-lg border border-line bg-ground px-3 text-[16px]" : schedInput;
+  const labels = { once: "1 回", interval: "N 分ごと", hours: "N 時間ごと", daily: "毎日", weekly: "毎週", monthly: "毎月", cron: "cron" };
+  const { kind, selected, time, at, interval, day: dayOfMonth, cron } = draft ?? form.value;
+  const changed = useRef(null);
+  useLayoutEffect(() => {
+    changed.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    changed.current = null;
+  }, [selected]);
+  return <div className="max-w-[36rem]" style={{ containerType: "inline-size" }}>
+    <label htmlFor={id} className="mb-1 block text-[12px] font-medium text-muted">実行時刻</label>
+    <div className="flex flex-wrap items-end gap-2">
+      <Select id={id} className="w-[11rem]" aria-label="実行時刻の種類" value={kind} disabled={locked}
+        onChange={(e) => form.select(e.target.value)}>
+        {Object.entries(labels).map(([k, text]) => <option key={k} value={k}>{text}</option>)}
+      </Select>
+      {kind === "once" && <input readOnly data-1p-ignore="" value={at} aria-label="日付" className={field + " max-w-[10rem]"} />}
+      {["once", "daily", "weekly", "monthly"].includes(kind) && <input readOnly data-1p-ignore="" value={time} aria-label="時刻" className={field + " max-w-[7rem]"} />}
+      {kind === "weekly" && <span className={`sched-weekdays flex w-full flex-wrap px-1 ${phone ? "phone-days gap-1" : "gap-2"}`} role="group" aria-label="曜日" data-sketch-change="schedule:毎週の曜日とフォーカス">
+        {scheduleDays.map((day) => {
+          const checked = selected.includes(day);
+          return <label key={day} className={`relative inline-flex shrink-0 items-center justify-center rounded-md ${weekdaySize} ${checked ? "border-2 border-accent bg-sel font-bold text-accent" : "border border-line"} ${locked ? "opacity-60" : "cursor-pointer"}`}>
+            <input type="checkbox" data-1p-ignore="" className={`absolute scroll-my-2 cursor-inherit opacity-0 ${weekdaySize}`} aria-label={day + "曜日"} checked={checked} disabled={locked}
+              onChange={(event) => { if (!phone) changed.current = event.currentTarget; form.toggle(day); }} />
+            {day}
+          </label>;
+        })}
+      </span>}
+      {["interval", "hours"].includes(kind) && <>
+        <input readOnly data-1p-ignore="" value={interval} aria-label="間隔" className={field + " max-w-[6rem]"} />
+        <Select aria-label="単位" className="w-[7rem]" value={kind} disabled={locked} onChange={(e) => form.select(e.target.value)}><option value="interval">分</option><option value="hours">時間</option></Select>
+      </>}
+      {kind === "monthly" && <input readOnly data-1p-ignore="" value={dayOfMonth} aria-label="日" className={field + " max-w-[5rem]"} />}
+      {kind === "cron" && <input readOnly data-1p-ignore="" value={cron} aria-label="cron の式" className={field + " max-w-[12rem] font-mono"} />}
+    </div>
+    <p className="mt-1 text-[12px] text-muted">時刻は Mac のタイムゾーン (Asia/Tokyo) で解釈します。</p>
+    {form.invalid && <p role="alert" className="mt-2 text-[12px] text-wait">
+      毎週の曜日を 1 つ以上選んでください。
+    </p>}
+  </div>;
+}
 const SCHEDULE_CHAT_PROMPT = "デプロイの状態を確認し、問題があれば原因と直し方を報告してください。\n\n1. 本番のヘルスチェックと直近のデプロイを確かめる\n2. エラーがあればログから原因を切り分ける\n3. 直し方を具体的な手順で書く";
 const SCHEDULE_CHAT_DEMO = [
   { author: "developer", at: "12/27 17:30", body: "指示をもっと短くまとめて。" },
@@ -8343,6 +8427,7 @@ function SchedulePage({ v, open }) {
   const [confirm, setConfirm] = useState(!!v.deleteConfirm);
   const [status, setStatus] = useState(v.ended ? "終了" : v.empty ? "有効" : "有効");
   const task = v.id ? SCHEDULE_TASKS.find((x) => x.id === v.id) ?? SCHEDULE_TASKS[0] : null;
+  const timing = useSchedTiming(task, v.new ? "new" : "task");
   if (v.new) {
     return (
       <div className="sched-conv-page flex-1 min-h-0 bg-ground p-5 text-[13px] leading-6" data-sketch-change="schedule:新規の画面">
@@ -8362,21 +8447,14 @@ function SchedulePage({ v, open }) {
             <SchedField label="エージェント" hint={!v.aiAgent || v.aiAgent === "プロジェクトの設定に従う" ? <span className="block text-[12px] text-muted">プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定</span> : null}><SchedSelect defaultValue={v.aiAgent ?? "プロジェクトの設定に従う"}><option>プロジェクトの設定に従う</option><option>Claude Code</option><option>Codex</option></SchedSelect></SchedField>
             <SchedField label="API プロバイダー"><SchedSelect defaultValue={v.aiAgent === "Codex" ? "OpenAI" : v.aiAgent && v.aiAgent !== "プロジェクトの設定に従う" ? (v.aiProvider ?? "デフォルト") : "プロジェクトの設定に従う"} disabled={!v.aiAgent || v.aiAgent === "プロジェクトの設定に従う" || v.aiAgent === "Codex"}>{v.aiAgent === "Codex" ? <option>OpenAI</option> : v.aiAgent && v.aiAgent !== "プロジェクトの設定に従う" ? <><option>デフォルト</option><option disabled={!!v.noKey}>Ollama Cloud</option><option disabled={!!v.noKey}>Fireworks</option></> : <option>プロジェクトの設定に従う</option>}</SchedSelect>{v.noKey ? <><span role="status" className="mt-1 block text-[12px] text-wait">Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。</span></> : null}</SchedField>
             <SchedField label="モデル"><SchedSelect defaultValue={!v.aiAgent || v.aiAgent === "プロジェクトの設定に従う" ? "プロジェクトの設定に従う" : v.aiAgent === "Codex" ? (v.aiModel ?? "Codex の既定") : v.aiProvider === "Ollama Cloud" ? (v.aiModel ?? CLOUD_DEFAULT) : v.aiProvider === "Fireworks" ? (v.aiModel ?? FW_DEFAULT) : (v.aiModel ?? "Claude Code の既定")} disabled={!v.aiAgent || v.aiAgent === "プロジェクトの設定に従う"}>{!v.aiAgent || v.aiAgent === "プロジェクトの設定に従う" ? <option>プロジェクトの設定に従う</option> : v.aiAgent === "Codex" ? <><option>Codex の既定</option><option>gpt-5</option></> : v.aiProvider === "Ollama Cloud" ? <>{CLOUD_MODELS.map((m) => <option key={m}>{m === CLOUD_DEFAULT ? m + " (既定)" : m}</option>)}</> : v.aiProvider === "Fireworks" ? <option>{FW_DEFAULT} (既定)</option> : <><option>Claude Code の既定</option><option>opus</option><option>sonnet</option><option>haiku</option></>}</SchedSelect></SchedField>
-            <SchedField label="実行時刻">
-              <div className="flex flex-wrap items-end gap-2">
-                <SchedSelect defaultValue="1 回" className="w-[11rem]"><option>1 回</option><option>N 分ごと</option><option>N 時間ごと</option><option>毎日</option><option>毎週</option><option>毎月</option><option>cron</option></SchedSelect>
-                <input readOnly data-1p-ignore="" value="2026-12-27" aria-label="日付" className={schedInput + " max-w-[10rem]"} />
-                <input readOnly data-1p-ignore="" value="18:30" aria-label="時刻" className={schedInput + " max-w-[7rem]"} />
-              </div>
-              <span className="mt-1 block text-[12px] text-muted">時刻は Mac のタイムゾーン (Asia/Tokyo) で解釈します。</span>
-            </SchedField>
+            <SchedTiming form={timing} />
                 </div>
               </div>
               <button type="button" className="sched-conv-open mt-4 h-9 w-full items-center justify-center rounded-md border border-line bg-surface px-4 text-[13px]">AI と話して作る</button>
               <div className="sched-conv-footer mt-3 border-t border-line pt-3">
                 {v.failed ? <p role="alert" className="mb-3 text-[13px] text-wait">保存できませんでした。もう一度お試しください。</p> : null}
                 <div className="sched-action-row flex items-center gap-2">
-                  <button type="button" onClick={() => open({ s: "schedule", id: "st1" })} className="h-9 rounded-md bg-accent px-4 text-[13px] font-bold text-surface">作成する</button>
+                  <button type="button" disabled={timing.invalid} onClick={() => open({ s: "schedule", id: "st1" })} className="h-9 rounded-md bg-accent px-4 text-[13px] font-bold text-surface disabled:bg-raised disabled:text-muted">作成する</button>
                   <button type="button" onClick={() => open({ s: "schedule" })} className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]">やめる</button>
                 </div>
               </div>
@@ -8391,13 +8469,15 @@ function SchedulePage({ v, open }) {
     const paused = task.status === "一時停止";
     const ended = task.status === "終了";
     const unavailable = !!v.unavailable;
-    const actionsLocked = !!v.dirty || !!v.conflict;
+    const locked = !!v.saving || !!v.conflict;
+    const editMessage = scheduleEditMessage(v, timing.dirty);
+    const actionsLocked = editMessage !== null;
     const resumeDisabled = paused && !!v.resumeDisabled;
     const pauseDisabled = actionsLocked || resumeDisabled;
     const runDisabled = actionsLocked || unavailable || !!task.error || !!v.runWaiting;
     const disabledAction = "border-line bg-raised text-muted cursor-not-allowed";
     const enabledAction = "border-line bg-surface";
-    const actionReason = actionsLocked ? "保存するか変更を取り消してから操作してください" : resumeDisabled ? "次に実行する時刻がありません。時刻を変えてから再開してください。" : v.runWaiting ? "前の配達から 60 秒たっていません。17:45:12 以降に実行できます。" : unavailable || task.error ? "配達先の会話が終了しているため、今すぐ実行できません" : task.rel ? `次 ${task.next} (${task.rel})` : "";
+    const actionReason = editMessage ?? (resumeDisabled ? "次に実行する時刻がありません。時刻を変えてから再開してください。" : v.runWaiting ? "前の配達から 60 秒たっていません。17:45:12 以降に実行できます。" : unavailable || task.error ? "配達先の会話が終了しているため、今すぐ実行できません" : task.rel ? `次 ${task.next} (${task.rel})` : "");
     return (
       <div className={`flex-1 min-h-0 bg-ground p-4 text-[13px] leading-6 ${tab === "ルール" ? "sched-conv-page" : "overflow-auto"}`} data-sketch-change="schedule:詳細の画面">
         <div className={`mx-auto w-full max-w-[72rem] rounded-xl border border-line bg-surface p-4 ${tab === "ルール" ? "sched-conv-card" : ""}`}>
@@ -8441,43 +8521,34 @@ function SchedulePage({ v, open }) {
                 <SchedField label="定期タスクの名前"><input readOnly data-1p-ignore="" value={task.title} className={schedInput} /></SchedField>
                 <SchedPromptField value={v.conv === "none" ? task.prompt : SCHEDULE_CHAT_PROMPT} />
                 <div className="sched-pair-grid">
-                  <SchedField label="配達先"><SchedSelect defaultValue={task.targetKind}><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></SchedSelect></SchedField>
-                  <SchedField label="プロジェクト"><SchedSelect defaultValue={task.project}>{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</SchedSelect></SchedField>
+                  <SchedField label="配達先"><SchedSelect disabled={locked} defaultValue={task.targetKind}><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></SchedSelect></SchedField>
+                  <SchedField label="プロジェクト"><SchedSelect disabled={locked} defaultValue={task.project}>{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</SchedSelect></SchedField>
                 </div>
                 <p className="text-[12px] text-muted">配達先: {task.targetKind === "最初の実行で会話を作り、使い回す" && (v.noConversation || !task.conversation) ? "まだ会話を作っていません" : task.target}</p>
                 <>
                   <div className="sched-agent-grid">
-                    <SchedField label="エージェント" hint={!task.agent ? <span className="block text-[12px] text-muted">プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定</span> : null}><SchedSelect defaultValue={task.agent ?? "プロジェクトの設定に従う"}><option>プロジェクトの設定に従う</option><option>Claude Code</option><option>Codex</option></SchedSelect></SchedField>
-                    <SchedField label="API プロバイダー"><SchedSelect defaultValue={task.agent === "Codex" ? "OpenAI" : task.agent ? (task.provider ?? "デフォルト") : "プロジェクトの設定に従う"} disabled={!task.agent || task.agent === "Codex"}>{task.agent === "Codex" ? <option>OpenAI</option> : task.agent ? <><option>デフォルト</option><option disabled={!!v.noKey}>Ollama Cloud</option><option disabled={!!v.noKey}>Fireworks</option></> : <option>プロジェクトの設定に従う</option>}</SchedSelect>{v.noKey ? <><span role="status" className="mt-1 block text-[12px] text-wait">Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。</span></> : null}</SchedField>
-                    <SchedField label="モデル"><SchedSelect defaultValue={!task.agent ? "プロジェクトの設定に従う" : task.agent === "Codex" ? (task.model ?? "Codex の既定") : task.provider === "Ollama Cloud" ? (task.model ?? CLOUD_DEFAULT) : task.provider === "Fireworks" ? (task.model ?? FW_DEFAULT) : (task.model ?? "Claude Code の既定")} disabled={!task.agent}>{!task.agent ? <option>プロジェクトの設定に従う</option> : task.agent === "Codex" ? <><option>Codex の既定</option><option>gpt-5</option></> : task.provider === "Ollama Cloud" ? <>{CLOUD_MODELS.map((m) => <option key={m}>{m === CLOUD_DEFAULT ? m + " (既定)" : m}</option>)}</> : task.provider === "Fireworks" ? <option>{FW_DEFAULT} (既定)</option> : <><option>Claude Code の既定</option><option>opus</option><option>sonnet</option><option>haiku</option></>}</SchedSelect></SchedField>
+                    <SchedField label="エージェント" hint={!task.agent ? <span className="block text-[12px] text-muted">プロジェクトの設定: Claude Code / デフォルト / Claude Code の既定</span> : null}><SchedSelect disabled={locked} defaultValue={task.agent ?? "プロジェクトの設定に従う"}><option>プロジェクトの設定に従う</option><option>Claude Code</option><option>Codex</option></SchedSelect></SchedField>
+                    <SchedField label="API プロバイダー"><SchedSelect defaultValue={task.agent === "Codex" ? "OpenAI" : task.agent ? (task.provider ?? "デフォルト") : "プロジェクトの設定に従う"} disabled={locked || !task.agent || task.agent === "Codex"}>{task.agent === "Codex" ? <option>OpenAI</option> : task.agent ? <><option>デフォルト</option><option disabled={!!v.noKey}>Ollama Cloud</option><option disabled={!!v.noKey}>Fireworks</option></> : <option>プロジェクトの設定に従う</option>}</SchedSelect>{v.noKey ? <><span role="status" className="mt-1 block text-[12px] text-wait">Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。</span></> : null}</SchedField>
+                    <SchedField label="モデル"><SchedSelect defaultValue={!task.agent ? "プロジェクトの設定に従う" : task.agent === "Codex" ? (task.model ?? "Codex の既定") : task.provider === "Ollama Cloud" ? (task.model ?? CLOUD_DEFAULT) : task.provider === "Fireworks" ? (task.model ?? FW_DEFAULT) : (task.model ?? "Claude Code の既定")} disabled={locked || !task.agent}>{!task.agent ? <option>プロジェクトの設定に従う</option> : task.agent === "Codex" ? <><option>Codex の既定</option><option>gpt-5</option></> : task.provider === "Ollama Cloud" ? <>{CLOUD_MODELS.map((m) => <option key={m}>{m === CLOUD_DEFAULT ? m + " (既定)" : m}</option>)}</> : task.provider === "Fireworks" ? <option>{FW_DEFAULT} (既定)</option> : <><option>Claude Code の既定</option><option>opus</option><option>sonnet</option><option>haiku</option></>}</SchedSelect></SchedField>
                   </div>
                   {v.aiChanged && task.targetKind === "最初の実行で会話を作り、使い回す" ? <p className="text-[12px] text-muted">エージェントか API プロバイダーかモデルを変えると、次の配達で新しい会話を作ります。</p> : null}
                 </>
-                <div className="grid grid-cols-2 gap-2">
-                  <SchedField label="実行時刻">
-                    <div className="flex flex-wrap items-end gap-2">
-                      <SchedSelect defaultValue={{ once: "1 回", interval: "N 分ごと", daily: "毎日", weekly: "毎週", monthly: "毎月", cron: "cron" }[task.timing]} className="w-[9rem]"><option>1 回</option><option>N 分ごと</option><option>N 時間ごと</option><option>毎日</option><option>毎週</option><option>毎月</option><option>cron</option></SchedSelect>
-                      {task.timing === "daily" || task.timing === "weekly" || task.timing === "monthly" || task.timing === "once" ? <input readOnly data-1p-ignore="" value={task.time || "09:00"} aria-label="時刻" className={schedInput + " max-w-[6rem]"} /> : null}
-                      {task.timing === "interval" ? <input readOnly data-1p-ignore="" value={task.interval || "15"} aria-label="間隔" className={schedInput + " max-w-[5rem]"} /> : null}
-                      {task.timing === "weekly" ? <span className="flex gap-1">{["月", "火", "水", "木", "金", "土", "日"].map((d) => <span key={d} className={`inline-flex h-9 w-8 items-center justify-center rounded-md border ${task.weekdays.includes(d) ? "border-accent bg-sel text-accent" : "border-line"}`}>{d}</span>)}</span> : null}
-                      {task.timing === "cron" ? <input readOnly data-1p-ignore="" value={task.cron} aria-label="cron の式" className={schedInput + " max-w-[10rem] font-mono"} /> : null}
-                      {task.timing === "once" ? <input readOnly data-1p-ignore="" value={task.at || "2026-12-27"} aria-label="日付" className={schedInput + " max-w-[9rem]"} /> : null}
-                    </div>
-                    <span className="mt-1 block text-[12px] text-muted">時刻は Mac のタイムゾーン (Asia/Tokyo) で解釈します。頻度: {task.kind}</span>
-                  </SchedField>
-                </div>
+                <SchedTiming form={timing} locked={locked} draft={v.draft} />
               </div>
               </div>
               </div>
               <div className="sched-conv-footer">
               {v.failed ? <p role="alert" className="mb-3 text-[13px] text-wait">保存できませんでした。もう一度お試しください。</p> : null}
               {v.conflict ? <div className="mb-3 flex items-center gap-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px]" role="alert"><span className="flex-1 text-wait">ほかでタスクが変わりました。最新を読み込んでから、もう一度編集してください。</span><button type="button" className="h-8 shrink-0 rounded-md border border-line bg-surface px-3">最新を読み込む</button></div> : null}
-              {v.dirty || v.conflict || v.failed ? <div className="sched-save-row mt-4 flex items-center gap-2"><button type="button" disabled={v.conflict} className={`h-9 rounded-md px-4 text-[13px] font-bold ${v.conflict ? "bg-raised text-muted" : "bg-accent text-surface"}`}>保存する</button><button type="button" className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]">変更を取り消す</button></div> : null}
+              {actionsLocked && <div className="sched-save-row mt-4 flex items-center gap-2">
+                <button type="button" disabled={locked || timing.invalid} onClick={timing.save} className="h-9 rounded-md bg-accent px-4 text-[13px] font-bold text-surface disabled:bg-raised disabled:text-muted">保存する</button>
+                <button type="button" disabled={locked} onClick={timing.reset} className={`h-9 rounded-md border px-4 text-[13px] ${locked ? disabledAction : enabledAction}`}>変更を取り消す</button>
+              </div>}
               <div className="sched-action-row mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
                 {!ended ? <button type="button" aria-disabled={pauseDisabled} className={`h-9 rounded-md border px-4 text-[13px] ${pauseDisabled ? disabledAction : enabledAction}`}>{paused ? "再開" : "一時停止"}</button> : null}
                 <button type="button" aria-disabled={runDisabled} className={`h-9 rounded-md border px-4 text-[13px] ${runDisabled ? disabledAction : enabledAction}`} data-sketch-change={runDisabled ? "schedule:押せないボタン" : undefined}>今すぐ実行</button>
                 <span className="text-[12px] text-muted">{actionReason}</span>
-                <button type="button" aria-disabled={actionsLocked} onClick={() => setConfirm(true)} className={`ml-auto h-9 rounded-md border px-4 text-[13px] ${actionsLocked ? disabledAction : "border-wait bg-surface text-wait"}`}>削除する</button>
+                <button type="button" aria-disabled={actionsLocked} disabled={actionsLocked} onClick={() => setConfirm(true)} className={`ml-auto h-9 rounded-md border px-4 text-[13px] ${actionsLocked ? disabledAction : "border-wait bg-surface text-wait"}`}>削除する</button>
               </div>
               </div>
               <button type="button" className="sched-conv-open mt-4 h-9 w-full items-center justify-center rounded-md border border-line bg-surface px-4 text-[13px]">AI と編集する</button>
@@ -8858,7 +8929,8 @@ const SKETCH_VIEWS = {
   "pc-schedule-task--records": pc({ s: "schedule", id: "st1", tab: "records" }),
   "pc-schedule-task--records-pruned": pc({ s: "schedule", id: "st1", tab: "records", pruned: true }),
   "pc-schedule-task--delete": pc({ s: "schedule", id: "st1", deleteConfirm: true }),
-  "pc-schedule-task--conflict": pc({ s: "schedule", id: "st1", conflict: true }),
+  "pc-schedule-task--saving": pc({ s: "schedule", ...weeklyEditSample, saving: true }),
+  "pc-schedule-task--conflict": pc({ s: "schedule", ...weeklyEditSample, conflict: true }),
   "pc-schedule-task--failed": pc({ s: "schedule", id: "st1", failed: true, dirty: true }),
   "pc-schedule-task--unavailable": pc({ s: "schedule", id: "st5", unavailable: true }),
   "pc-schedule-task--run-waiting": pc({ s: "schedule", id: "st1", runWaiting: true }),
@@ -9007,6 +9079,8 @@ const SKETCH_VIEWS = {
   "phone-schedule": phone([{ p: "schedule" }]),
   "phone-schedule--empty": phone([{ p: "schedule", empty: true }]),
   "phone-schedule-task": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st1" }]),
+  "phone-schedule-task--saving": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", ...weeklyEditSample, saving: true }]),
+  "phone-schedule-task--conflict": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", ...weeklyEditSample, conflict: true }]),
   "phone-schedule-task--records": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st1", tab: "records" }]),
   "phone-schedule-task--records-pruned": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st1", tab: "records", pruned: true }]),
   "phone-schedule-task--unavailable": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st5", unavailable: true }]),

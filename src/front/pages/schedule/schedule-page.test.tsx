@@ -23,6 +23,7 @@ import { BufferController } from "../../buffer/controller";
 import type { KeymapConfig } from "../../buffer/keymap/registry";
 import { Layout } from "../../buffer/Layout";
 import { press } from "../../items/item-window.test-support";
+import { deferred } from "../../deferred.test-support";
 import { ScheduleApiError, type ScheduleApi } from "../../lib/schedule/api";
 import type { ConversationSession } from "../../lib/conversation/session";
 import type { Event } from "../../lib/conversation/types";
@@ -765,17 +766,27 @@ describe("PC の定期タスクの詳細", () => {
     expect(screen.queryByText(conflictMessage)).not.toBeInTheDocument();
   });
 
-  it("保存の失敗では理由を出して欄の値を保ち、つながらないときは決まった文を出す", async () => {
+  // AC-UC-019-041
+  it("保存中は取り消せず、保存の失敗では理由と欄の値を保ち、つながらないときは決まった文を出す", async () => {
     const patch = vi.fn<ScheduleApi["patch"]>().mockRejectedValueOnce(new Error("保存の失敗"));
     renderDetail({ api: apiMock({ patch }) });
     const title = await screen.findByLabelText("定期タスクの名前");
     fireEvent.change(title, { target: { value: "新しい題名" } });
     fireEvent.click(screen.getByRole("button", { name: "保存する" }));
+    expect(screen.getByText("保存しています。")).toBeInTheDocument();
+    const cancel = screen.getByRole("button", { name: "変更を取り消す" });
+    fireEvent.click(cancel);
+    expectDisabledAction(cancel);
     expect(await screen.findByText("保存の失敗")).toBeInTheDocument();
     expect(screen.getByLabelText("定期タスクの名前")).toHaveValue("新しい題名");
     patch.mockRejectedValueOnce(new ScheduleApiError(0, "network", "つながらない"));
     fireEvent.click(screen.getByRole("button", { name: "保存する" }));
     expect(await screen.findByText(saveFailedMessage)).toBeInTheDocument();
+    expectEnabledAction(cancel);
+    expect(screen.getByText("保存するか変更を取り消してから操作してください")).toBeInTheDocument();
+    fireEvent.click(cancel);
+    expect(title).toHaveValue("デプロイの確認");
+    expect(screen.queryByText(saveFailedMessage)).toBeNull();
   });
 
   it("版が合わない応答では競合の文を出して保存を止める", async () => {
@@ -790,6 +801,67 @@ describe("PC の定期タスクの詳細", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "保存する" }));
     expect(await screen.findByText(conflictMessage)).toBeInTheDocument();
+  });
+
+  // AC-UC-019-041
+  it("一時停止の応答が編集の開始後に届くと、書きかけの曜日と指示を残して競合を知らせる", async () => {
+    const task = taskView({ timing: { kind: "weekly", weekdays: [1, 3, 5], time: "09:00" } });
+    const pause = deferred<ScheduleTaskView>();
+    const api = apiMock({ get: async () => task, patch: () => pause.promise });
+    renderDetail({ api });
+    fireEvent.click(await screen.findByRole("button", { name: "一時停止" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "火曜日" }));
+    fireEvent.change(screen.getByLabelText("指示"), { target: { value: "書きかけ" } });
+    await act(async () =>
+      pause.resolve({ ...task, status: "paused", nextRunAt: null, revision: 4 }),
+    );
+    expect(screen.getByRole("checkbox", { name: "火曜日" })).toBeChecked();
+    expect(screen.getByLabelText("指示")).toHaveValue("書きかけ");
+    expect(screen.getByText(conflictMessage)).toBeInTheDocument();
+    expectDisabledAction(screen.getByRole("button", { name: "変更を取り消す" }));
+  });
+
+  // AC-UC-019-041
+  it("今すぐ実行の結果が保存中に届いても、曜日と指示を保ち、後から届く保存の競合を知らせる", async () => {
+    const task = taskView({ timing: { kind: "weekly", weekdays: [1, 3, 5], time: "09:00" } });
+    const latest = deferred<ScheduleTaskView>();
+    const save = deferred<ScheduleTaskView>();
+    const get = vi
+      .fn<ScheduleApi["get"]>()
+      .mockResolvedValueOnce(task)
+      .mockReturnValueOnce(latest.promise);
+    const api = apiMock({ get, patch: () => save.promise });
+    renderDetail({ api });
+    const run = await screen.findByRole("button", { name: "今すぐ実行" });
+    await act(async () => {
+      fireEvent.click(run);
+    });
+    expect(get).toHaveBeenCalledTimes(2);
+    const tuesday = screen.getByRole("checkbox", { name: "火曜日" });
+    fireEvent.click(tuesday);
+    fireEvent.change(screen.getByLabelText("指示"), { target: { value: "保存する指示" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存する" }));
+    expect(tuesday).toBeDisabled();
+    expect(screen.getByText("保存しています。")).toBeInTheDocument();
+    await act(async () => latest.resolve({ ...task, revision: 4, lastDeliveredAt: NOW }));
+    expect(screen.getByText("保存しています。")).toBeInTheDocument();
+    expect(tuesday).toBeDisabled();
+    expect(tuesday).toBeChecked();
+    expect(screen.getByLabelText("指示")).toHaveValue("保存する指示");
+    expectDisabledAction(screen.getByRole("button", { name: "変更を取り消す" }));
+    await act(async () =>
+      save.reject(
+        new ScheduleApiError(409, "conflict", "版が合いません", { reason: "revision_mismatch" }),
+      ),
+    );
+    expect(screen.getByText(conflictMessage)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "最新を読み込む" })).toBeEnabled();
+    expect(
+      screen.getByText("上の「最新を読み込む」で保存済みの内容に戻ります。"),
+    ).toBeInTheDocument();
+    expect(tuesday).toBeDisabled();
+    expect(tuesday).toBeChecked();
+    expect(screen.getByLabelText("指示")).toHaveValue("保存する指示");
   });
 
   it("一時停止と再開と今すぐ実行と削除を操作でき、失敗の理由と押せない理由を出す", async () => {
@@ -1116,7 +1188,44 @@ describe("PC の定期タスクの詳細", () => {
     expect(screen.getByRole("button", { name: "再読み込み" })).toBeInTheDocument();
   });
 
-  it("保存中と競合のあいだは選択欄と曜日のチェックを操作できない", async () => {
+  // AC-UC-019-094 AC-UC-019-095 AC-UC-019-096
+  it("毎週の詳細で Space は操作中の曜日だけを切り替え、最後の曜日を外すと選び直すまで保存できない", async () => {
+    const user = userEvent.setup();
+    const { api } = renderDetail({
+      task: taskView({ timing: { kind: "weekly", weekdays: [1, 3, 5], time: "09:00" } }),
+    });
+    const days = within(await screen.findByRole("group", { name: "曜日" }));
+    const selected = () => days.getAllByRole("checkbox", { checked: true });
+    const monday = days.getByRole("checkbox", { name: "月曜日" });
+    const tuesday = days.getByRole("checkbox", { name: "火曜日" });
+    const wednesday = days.getByRole("checkbox", { name: "水曜日" });
+    const friday = days.getByRole("checkbox", { name: "金曜日" });
+    monday.focus();
+    await user.tab();
+    expect(tuesday).toHaveFocus();
+    await user.keyboard(" ");
+    expect(selected()).toEqual([monday, tuesday, wednesday, friday]);
+    await user.keyboard(" ");
+    expect(selected()).toEqual([monday, wednesday, friday]);
+
+    for (const day of [monday, wednesday, friday]) fireEvent.click(day);
+    expect(screen.getByRole("alert").textContent).toBe("毎週の曜日を 1 つ以上選んでください。");
+    const save = screen.getByRole("button", { name: "保存する" });
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(save);
+    fireEvent.click(tuesday);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(save).toHaveAttribute("aria-disabled", "false");
+    expect(selected()).toEqual([tuesday]);
+    expect(screen.getByLabelText("時刻")).toHaveValue("09:00");
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(api.run).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "変更を取り消す" }));
+    expect(selected()).toEqual([monday, wednesday, friday]);
+  });
+
+  // AC-UC-019-041
+  it("保存中と競合のあいだは変更を取り消せず、選択欄と曜日のチェックを操作できない", async () => {
     let listener: ((message?: ServerMessage) => void) | undefined;
     const get = vi
       .fn<ScheduleApi["get"]>()
@@ -1129,7 +1238,7 @@ describe("PC の定期タスクの詳細", () => {
           resolvePatch = resolve;
         }),
     );
-    renderDetail({
+    const { c } = renderDetail({
       api: apiMock({ get, patch }),
       subscribeChanges: (_topic, receive) => {
         listener = receive;
@@ -1146,7 +1255,25 @@ describe("PC の定期タスクの詳細", () => {
     expect(screen.getByLabelText("配達先")).toBeDisabled();
     expect(screen.getByLabelText("プロジェクト")).toBeDisabled();
     expect(screen.getByLabelText("実行時刻の種類")).toBeDisabled();
-    expect(screen.getByLabelText("月")).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "月曜日" })).toBeDisabled();
+    const cancel = screen.getByRole("button", { name: "変更を取り消す" });
+    fireEvent.click(cancel);
+    expect(screen.getByText(conflictMessage)).toBeInTheDocument();
+    expectDisabledAction(cancel);
+    const reload = screen.getByRole("button", { name: "最新を読み込む" });
+    const read = deferred<ScheduleTaskView>();
+    get.mockReturnValueOnce(read.promise);
+    fireEvent.click(reload);
+    fireEvent.click(reload);
+    expect(get).toHaveBeenCalledTimes(3);
+    await act(async () => read.reject(new Error("読み込み失敗")));
+    await waitFor(() => expect(c.notify).toHaveBeenCalledWith("読み込み失敗", "error"));
+    expect(screen.getByText(conflictMessage)).toBeInTheDocument();
+    expect(
+      screen.getByText("上の「最新を読み込む」で保存済みの内容に戻ります。"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "月曜日" })).toBeDisabled();
+    expectDisabledAction(cancel);
     fireEvent.click(screen.getByRole("button", { name: "最新を読み込む" }));
     await waitFor(() =>
       expect(screen.getByLabelText("定期タスクの名前")).toHaveValue("ほかで変わった題名"),
@@ -1159,7 +1286,11 @@ describe("PC の定期タスクの詳細", () => {
     expect(screen.getByLabelText("配達先")).toBeDisabled();
     expect(screen.getByLabelText("プロジェクト")).toBeDisabled();
     expect(screen.getByLabelText("実行時刻の種類")).toBeDisabled();
-    expect(screen.getByLabelText("月")).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "月曜日" })).toBeDisabled();
+    const savingCancel = screen.getByRole("button", { name: "変更を取り消す" });
+    fireEvent.click(savingCancel);
+    expect(screen.getByRole("checkbox", { name: "月曜日" })).toBeDisabled();
+    expectDisabledAction(savingCancel);
     await act(async () => resolvePatch(taskView({ revision: 5, title: "ほかで変わった題名" })));
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "保存する" })).not.toBeInTheDocument(),
@@ -1315,6 +1446,39 @@ describe("新しい定期タスク", () => {
     expect(screen.getByRole("button", { name: "作成する" })).toBeInTheDocument();
   });
 
+  // AC-UC-019-095 AC-UC-019-096
+  it("毎週の新規作成で実行日をすべて外すと案内が出て、選び直すと入力を保って作成できる", async () => {
+    const api = apiMock();
+    renderSwr(<ScheduleNewPage controller={controller()} api={api} now={() => NOW} />);
+    fireEvent.change(await screen.findByLabelText("定期タスクの名前"), {
+      target: { value: "進捗の確認" },
+    });
+    fireEvent.change(screen.getByLabelText("指示"), { target: { value: "進捗をまとめて" } });
+    fireEvent.change(screen.getByLabelText("実行時刻の種類"), { target: { value: "weekly" } });
+    const days = within(screen.getByRole("group", { name: "曜日" }));
+    const create = screen.getByRole("button", { name: "作成する" });
+    expect(create).toHaveAttribute("aria-disabled", "false");
+    for (const day of days.getAllByRole("checkbox", { checked: true })) fireEvent.click(day);
+    expect(screen.getByRole("alert").textContent).toBe("毎週の曜日を 1 つ以上選んでください。");
+    expect(create).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(create);
+    fireEvent.click(days.getByRole("checkbox", { name: "火曜日" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(create).toHaveAttribute("aria-disabled", "false");
+    expect(api.create).not.toHaveBeenCalled();
+    expect(api.run).not.toHaveBeenCalled();
+    fireEvent.click(create);
+    await waitFor(() =>
+      expect(api.create).toHaveBeenCalledWith({
+        title: "進捗の確認",
+        prompt: "進捗をまとめて",
+        target: { kind: "new_once", projectId: "p" },
+        timing: { kind: "weekly", weekdays: [2], time: "09:00" },
+      }),
+    );
+  });
+
+  // AC-UC-019-088 AC-UC-019-092
   it("実行時刻の種類を変えると種類ごとの初めの値になり、間隔の切り替えでは数値を保つ", async () => {
     renderSwr(<ScheduleNewPage controller={controller()} api={apiMock()} now={() => NOW} />);
     const kind = await screen.findByLabelText("実行時刻の種類");
@@ -1324,7 +1488,14 @@ describe("新しい定期タスク", () => {
     expect(screen.getByLabelText("間隔")).toHaveValue("30");
     fireEvent.change(kind, { target: { value: "weekly" } });
     expect(screen.getByLabelText("時刻")).toHaveValue("09:00");
-    expect(screen.getByLabelText("月")).toBeChecked();
+    const days = within(screen.getByRole("group", { name: "曜日" }));
+    expect(days.getAllByRole("checkbox")).toHaveLength(7);
+    for (const name of ["月曜日", "火曜日", "水曜日", "木曜日", "金曜日"]) {
+      expect(days.getByRole("checkbox", { name, checked: true })).toBeVisible();
+    }
+    for (const name of ["土曜日", "日曜日"]) {
+      expect(days.getByRole("checkbox", { name, checked: false })).toBeVisible();
+    }
     fireEvent.change(kind, { target: { value: "monthly" } });
     expect(screen.getByLabelText("日")).toHaveValue("1");
     fireEvent.change(kind, { target: { value: "cron" } });

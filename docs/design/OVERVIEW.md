@@ -56,7 +56,7 @@ flowchart TD
 - **会話で AI に頼む**: 指示を送り、発言・ツールの実行・差分を読み、質問に答える ([会話](features/conversation.md))。回答のファイルは右に開く ([ファイル](features/files.md))。戻ると未読の先頭から読み、概要で状況を読む ([会話の振り返り](features/recap.md))
 - **質問と指示を送る**: 箇所を選んで質問か指示を送る。質問は 1 件ごとに元の会話を引き継いだスレッドになり、スレッドで引用して返信できる ([ストックとスレッド](features/stock-thread.md))
 - **工程と PR を追う**: AI は工程と PR の URL を知らせる。アプリは PR でカラムを決める ([会話の工程と PR](features/conversation-stage.md))。計画はタイムラインで読む ([作業の見守り](features/work-monitor.md))
-- **決まった時刻に AI に同じ指示を届ける**: 「定期タスク」か会話の AI に頼んで作り、エージェントと API プロバイダーとモデルを選べる。画面で AI と話して直し、引用して指示も送れる。新規作成ではタスクを作る。時刻になると届く ([定期タスク](features/scheduled-tasks.md)、[AI と話して編集](features/scheduled-task-chat.md))
+- **決まった時刻に AI に同じ指示を届ける**。「定期タスク」の画面で作るか、会話の AI に作成を頼む。毎週の予定では実行する曜日を選べる。エージェント・API プロバイダー・モデルを指定できる。画面で AI と話して直し、引用して指示も送れる ([定期タスク](features/scheduled-tasks.md)、[AI と話して編集](features/scheduled-task-chat.md))
 - **マージを承認する**: 会話でローカルか PR を選ぶ。ローカルは列に並べて反映し、PR は CI の失敗やコンフリクトを AI が直してマージし、済んだら worktree を消す ([マージ承認](features/merge-approval.md))
 - **終える**: 残りを確かめて完了か取り下げにする。終了した会話は完了のカラムから開き、続きを送れる ([会話の終了と管理](features/conversation-lifecycle.md))
 - **指摘を繰り返させない**: 完了した会話や終えたスレッドの[教訓](features/lessons.md)から[改善案](features/improvements.md)を作る。

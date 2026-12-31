@@ -28,6 +28,7 @@ import {
   conflictMessage,
   defaultNewValues,
   deletedMessage,
+  editorActionMessages,
   editorOpen,
   editorReopenFromTask,
   editorTransition,
@@ -155,6 +156,7 @@ export function ScheduleDetailPage({
   const taskRef = useRef<ScheduleTaskView | null>(null);
   const timeZoneRef = useRef("UTC");
   const savingRef = useRef(false);
+  const reloadingRef = useRef(false);
   const { wide, attach: attachRoot } = useWideLayout();
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
@@ -308,6 +310,8 @@ export function ScheduleDetailPage({
   };
 
   const reloadLatest = async () => {
+    if (reloadingRef.current) return;
+    reloadingRef.current = true;
     try {
       const latest = await api.get(taskId);
       setEditor(editorReopenFromTask(latest, timeZoneRef.current));
@@ -315,6 +319,8 @@ export function ScheduleDetailPage({
     } catch (error) {
       if (isNotFound(error)) applyDeleted();
       else controller.notify(errorMessage(error, "定期タスクを読み込めませんでした。"), "error");
+    } finally {
+      reloadingRef.current = false;
     }
   };
 
@@ -327,14 +333,12 @@ export function ScheduleDetailPage({
       if (action === "run") {
         await api.run(taskId, currentTask.revision);
         const latest = await api.get(taskId);
-        setEditor(editorReopenFromTask(latest, timeZoneRef.current));
         await mutateTask(latest, { revalidate: false });
       } else {
         const updated = await api.patch(taskId, {
           expected_revision: currentTask.revision,
           active: action === "resume",
         });
-        setEditor(editorReopenFromTask(updated, timeZoneRef.current));
         await mutateTask(updated, { revalidate: false });
       }
     } catch (error) {
@@ -479,10 +483,10 @@ export function ScheduleDetailPage({
   const pauseDisabled = dirty || busy || (task.status === "paused" && resumeReason !== null);
   const runDisabled = dirty || busy || runDisabledReason !== null;
   const deleteDisabled = dirty || busy;
-  const actionMessage = busy
-    ? ""
-    : dirty
-      ? "保存するか変更を取り消してから操作してください"
+  const actionMessage =
+    editorActionMessages[editor.status] ??
+    (busy
+      ? ""
       : task.status === "paused" && resumeReason
         ? resumeReason
         : (runDisabledReason ??
@@ -490,7 +494,7 @@ export function ScheduleDetailPage({
             ? task.nextRunAt <= now && task.lastError === null
               ? "配達待ち"
               : `次 ${formatLocalShort(task.nextRunAt, now, timeZone)} (${formatRelativeUntil(task.nextRunAt, now)})`
-            : ""));
+            : "")));
   const startEditConversation = async () => {
     if (starting) return;
     setStarting(true);
@@ -589,10 +593,13 @@ export function ScheduleDetailPage({
       </button>
       <button
         type="button"
-        className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]"
+        aria-disabled={locked}
+        className={`h-9 rounded-md border border-line px-4 text-[13px] ${
+          locked ? "bg-raised text-muted cursor-not-allowed" : "bg-surface"
+        }`}
         onClick={() => {
           const state = editorRef.current;
-          if (!state) return;
+          if (!state || locked) return;
           setEditor({
             ...state,
             status: "display",

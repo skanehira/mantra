@@ -169,7 +169,8 @@ flowchart LR
 - テストの DB は、マイグレーション済みのテンプレートを 1 回作って、新しいテストの一時ディレクトリへコピーして使う (`src/shared/db/test-helpers.ts` の `openMigratedDatabase`)。既に DB のファイルがあるときはコピーせず、そのまま開いて未適用のマイグレーションを当てる。理由: テストごとにすべてのマイグレーションを当てると 1 回に約 20 ms かかり、テンプレートのコピーは約 1.5 ms だったためである
 - 画面のテストは、DOM を使うものだけを jsdom の project `front` で流し、DOM を使わない `.test.ts` は node 環境の project `front-node` で流す。jsdom で流す `.test.ts` の一覧は `vite.config.ts` の `frontJsdomTsTests` に置く。理由: jsdom の環境と `src/test/setup.ts` の用意はテストファイルごとにかかり、DOM を使わないテストには要らないためである
 - worktree のセットアップ: チェックアウトの直後に `vp install` を実行する。`.env` 系のファイルは使わず、設定は環境変数で渡す
-- Playwright のセットアップ: 初回だけ `vp exec playwright install chromium` を実行してブラウザを入れる。`vp run e2e` は `e2e/start-server.sh` で `vp dev` を起動し、既に動いているサーバーには相乗りしない (`reuseExistingServer: false`)。`XDG_DATA_HOME`・`XDG_STATE_HOME`・`XDG_RUNTIME_DIR` には実行ごとの一時ディレクトリの下を渡し、終了時に消す。並列で流すときは `PORT=5190 vp run e2e` のようにポートをずらす
+- E2E とビルド済み画面の計測には Chromium を使う。初回だけ `vp exec playwright install chromium` を実行する
+- `vp run e2e` は `e2e/start-server.sh` で `vp dev` を起動し、既に動いているサーバーには相乗りしない (`reuseExistingServer: false`)。`XDG_DATA_HOME`・`XDG_STATE_HOME`・`XDG_RUNTIME_DIR` には実行ごとの一時ディレクトリの下を渡し、終了時に消す。並列で流すときは `PORT=5190 vp run e2e` のようにポートをずらす
 - E2E は Playwright の project を 2 つ持つ。PC の画面は `Desktop Chrome`、スマホの画面は `iPhone 13` の端末設定 (タッチ、画面 390 × 844px) のブラウザを Chromium に差し替えて流す。スマホの spec は `e2e/phone.spec.ts` に置き、スマホの project だけが流す (`features/phone.md`「テスト方針」)
 - ポートは `--port` (開発) と環境変数 `PORT` (本番と E2E) で外から指定する。指定したポートで起動できなければ失敗させる (`--strictPort`)。並列の検証で使う基準のポートは 5180 とし、worktree ごとに 10 ずつずらして使う (5180、5190、5200)
 - データの置き場所は XDG Base Directory の決まりに従い、環境変数 `XDG_DATA_HOME`・`XDG_STATE_HOME`・`XDG_RUNTIME_DIR` で決まる (`features/operations.md`「データの置き場所」)。テストと E2E は、実行ごとに作った一時ディレクトリの下を 3 つに指定する。ソケットのパスが 103 バイトを超えないよう、テストと E2E は `MANTRA_RUNNER_SOCKET` も短いパスで指定する
@@ -878,7 +879,9 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - 更新: `vp run prod` を止め、リポジトリを更新して `vp install` を行い、`vp run prod` で起動し直す。画面のサーバーとランナーの両方が入れ替わる。AI とアプリの作業がすべて止まっているときは、ランナーが起動から 30 分後 (設定した間隔、既定 30 分) と、そのあと 30 分ごとに最新の main との差を確かめ、一時の作業場所で作った新しい版を自動でも入れ替える (`features/operations.md`「更新」「自動の更新」)
 - バックアップ: SQLite のデータベースを、SQLite のバックアップの機能で写して 256 KiB のチャンクに分ける。同じ内容のチャンクは 1 回だけ zstd (水準 9) で圧縮して `backups/chunks/` に保存する。1 日分はチャンクの並びを書いた `backups/mantra-<YYYY-MM-DD>.db.idx` にし、既定で 3 日分を残す。日数は設定で変えられる。画像、日本語入力の学習、VAPID の鍵もデータベースにあるのでバックアップに含まれる。復元は、`vp run prod` が 2 つのプロセスを止めてから行う。手順は `features/operations.md` に書く
 - 古い会話の削除: ランナーは毎日 03:30 に、改善案の流れで消費済みになった完了の会話を削除し、空き領域を片付ける。取り下げの会話と完了していない会話は時間では消さない。条件と手順は `features/operations.md`「データの削除」に書く
-- CI では `vp check`、`CI=1 vp test --run --maxWorkers=100% --shard=<index>/2` (2 本のジョブ)、`vp build`、`vp run test:built-server` を実行する。`vp check`・`vp build`・`vp run test:built-server` は shard 1 のジョブだけで流す。結合テストはビルド成果物を起動し、同じポートで画面、API、WebSocket に接続できることを確かめる。E2E は別のジョブで `vp run e2e --shard=<index>/2` (2 本のジョブ) として流し、その前に `vp exec playwright install --with-deps chromium` で Chromium と OS のライブラリを入れ、`scripts/build-anthy-dic.sh` で anthy-unicode の辞書をビルドして `MANTRA_ANTHY_DIC` で渡す。shard 1 のジョブでは `MANTRA_E2E_SHELL=zsh vp run e2e e2e/command-shell.spec.ts` も流す。E2E は 1 本のジョブでは時間がかかるため 2 本に分ける
+- CI の `ci` ジョブは 2 本に分け、`CI=1 vp test --run --maxWorkers=100% --shard=<index>/2` を実行する。shard 1 ではテストの前に `vp check`、後に `vp build` を実行する
+- `ci` の shard 1 では `vp run test:built-server` の前に `vp exec playwright install --with-deps chromium` を実行する。結合テストでは同じポートで画面、API、WebSocket に接続できることを確かめる。ビルド済みの画面で曜日欄のキー応答も測る (`features/scheduled-tasks.md`「曜日欄の検証」)
+- E2E は実行時間を短くするため、別の 2 本のジョブで `vp run e2e --shard=<index>/2` を実行する。各ジョブで `vp exec playwright install --with-deps chromium` を実行し、Chromium と OS のライブラリを入れる。`scripts/build-anthy-dic.sh` で anthy-unicode の辞書をビルドして `MANTRA_ANTHY_DIC` で渡す。shard 1 では `MANTRA_E2E_SHELL=zsh vp run e2e e2e/command-shell.spec.ts` も実行する
 - ドキュメントだけを変更するとき（Markdown のファイルと `docs/` の下のファイルだけを変えたとき）は CI を流さない。同じ PR か main へ続けて push したときは、前の実行をキャンセルする
 - シークレット: アプリは API キーを持たない。AI の実行は、この Mac の Claude Code のログインを使う (「未解決の論点」)
 
@@ -893,7 +896,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - `git config --remove-section <節>` は、節が無いと `no such section` を出して終了コード 128 で終わる。ブランチの設定の節を消すときは、失敗を無視する
 - GitHub でブランチを消しても、手元の追跡ブランチ (`refs/remotes/origin/<名前>`) は残る。既定ブランチだけを取得する `git fetch --prune origin <既定ブランチ>` でも消えない。GitHub にいまブランチがあるかは、`git ls-remote -- origin refs/heads/<名前>` で問い合わせて読む。`git push --force-with-lease=refs/heads/<名前>:<先端> origin --delete <名前>` は、成功すると手元の追跡ブランチも消す。リモートの先端が `<先端>` と違うときは `! [rejected] (delete) -> <名前> (stale info)` を出して終了コード 1 で終わる (2026-12-28 に Git の手元で確かめた)
 - Git の短い参照名は、同名のタグがあると曖昧になる。新規 worktree の開始点には `refs/heads/` か `refs/remotes/origin/` で始まる完全な参照名を使う
-- `git push` の pre-push フックは、`git push` を実行した作業場所の作業ツリーで動く。既定ブランチのチェックアウトでフックを流すには、その作業場所で `git push` を実行する (2026-12-29 に Git 2.x の手元で確かめた)
+- pre-push フックは `git push` を実行した作業ツリーで動く。既定ブランチを検査するときは、その作業ツリーで `git push` を実行する。PATH にある別の作業ツリーの `vp` では、依存の版が合わずビルドに失敗することがある。`lefthook.yml` の `check` と `build` には `./node_modules/.bin/vp` を使う
 - `git clone --mirror` で作った clone は、そこから作った worktree からでも `git push origin <参照>` を `fatal: --mirror can't be combined with refspecs` で断る。ブランチを 1 本だけ push する作業には、mirror でない clone を使う (2026-12-13 に Git 2.x の手元で確かめた。`features/improvements.md`「対象のリポジトリの手元の clone」)
 - `git worktree list` の出力順は作成順ではない。worktree の一覧 API は、main を先頭にした git の出力順を保つ ([Git の実装](https://github.com/git/git/blob/master/builtin/worktree.c#L1040-L1083))
 - Claude Agent SDK 0.3.332 は、会話の最初の要求でシステムプロンプトを記録し、以後の要求と `resume` では記録した文をそのまま使う。分岐した会話も元の会話の記録を引き継ぐため、`systemPrompt.append` で渡した文は、`snapshot: false` にしない限りモデルに届かない。`systemPrompt.snapshot` を `false` にした会話は記録を使わず、次の番から毎回作り直した文を送る。CLI 履歴から分岐した会話の再開では、再開後の最初の `UserPromptSubmit` で、履歴の調べ方を追加コンテキストに入れる。作業場所が変わったときは、その案内も一緒に渡す。テキストのブロックを増やすと、同 SDK はスラッシュコマンドを解釈できない
@@ -976,6 +979,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - ブラウザと Node.js の `setTimeout` は、2^31-1 ms (約 24.8 日) を超える待ちを渡すと、すぐに起きる。遠い時刻を待つタイマーは、待ちを 2^31-1 ms で切り、起きたら残りの待ちで仕掛け直す ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Window/setTimeout#maximum_delay_value)、[Node.js](https://nodejs.org/api/timers.html#settimeoutcallback-delay-args))
 - React の StrictMode は、開発時に Effect の生成と破棄を追加で繰り返す。入力欄を閉じて本文を返す処理は、終了操作・画面移動・欄の差し替えで行う。エディターの破棄は、入力欄の終了として扱わない ([React 公式ドキュメント](https://react.dev/reference/react/StrictMode#fixing-bugs-found-by-re-running-effects-in-development))
 - SWR では、キャッシュを提供する部品を外した後に、そのキャッシュの `mutate` を呼ぶと例外が起きる。ワークスペースを切り替えた後に元の設定の応答が届いたら、キャッシュを更新せずに捨てる
+- SWR 2.5.1 の `mutate` で再取得したデータをキャッシュに入れると、内容が同じでも次の描画でオブジェクトの参照が変わることがある。定期タスクの詳細では、前回と今回の取得内容を比べて編集の競合を判定する
 - SWR は同じキーへの再訪で、前に取得した画面を先に出してから読み直す。既定では、2 秒以内の再訪で読み直しも省く。開いた時点の状態で会話の位置を決める画面は、開くたびに再取得し、その初回取得の成功後に一度だけ位置を決める。開き直しで初めの形に戻す表示の状態 (ツールの結果の開閉など) は、画面を読み込む関数でも、その状態を表示する部品の描画の中でも戻さない。画面を離れるとき (右のウィンドウでは、表示がほかに替わったとき) に戻す ([SWR 公式ドキュメント](https://swr.vercel.app/docs/api#options))
 - SWR 2.5.1 で同じキーの要求が重なると、新しい要求が成功した後でも古い要求の失敗が `error` に残る。スマホの画面では、キーごとに最後に始めた要求の失敗だけを知らせる。`keepPreviousData` でキーをまたいで引き継げるのはデータだけなので、同じ担当の詳細を表示し続ける間は取得失敗も画面で保持する
 - SWR 2.5.1 は、キャッシュエージェントを作った `SWRConfig` が外れると、更新に必要な管理情報を破棄する。設定画面を離れたあとに届く保存や配信の結果を反映するため、プロジェクトの設定にはアプリ全体のキャッシュエージェントを使う。設定画面の読み込みとモデル一覧のキャッシュは、開くたびに作る ([SWR の公式ドキュメント](https://swr.vercel.app/ja/docs/advanced/cache))

@@ -106,6 +106,14 @@ export const conflictMessage =
   "ほかでタスクが変わりました。最新を読み込んでから、もう一度編集してください。";
 export const saveFailedMessage = "保存できませんでした。もう一度お試しください。";
 export const deletedMessage = "定期タスクは削除されました";
+const unsavedMessage = "保存するか変更を取り消してから操作してください";
+export const editorActionMessages: Readonly<Record<EditorStatus, string | null>> = {
+  display: null,
+  editing: unsavedMessage,
+  saving: "保存しています。",
+  failed: unsavedMessage,
+  conflict: "上の「最新を読み込む」で保存済みの内容に戻ります。",
+};
 
 export function defaultNewValues(options: {
   projectId: string;

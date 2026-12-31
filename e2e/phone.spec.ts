@@ -5,6 +5,12 @@ import { join } from "node:path";
 import { devices, expect, test } from "@playwright/test";
 import Database from "better-sqlite3";
 import { databasePath } from "./database-path";
+import {
+  openNewWeeklyTask,
+  recordScheduleWrites,
+  verifyTuesdayToggle,
+  weekdayTest,
+} from "./schedule-weekdays";
 import { capture } from "./evidence";
 import { checkNewTab, linkPrompt, serveLinkDestinations } from "./web-links";
 import {
@@ -695,6 +701,50 @@ test("（US-028）スマホの下のタブに一覧・プロジェクト・検�
   await expect(page.getByRole("button", { name: "戻る", exact: true })).toHaveCount(0);
   await capture(page, "改善案が 0 件でも下のタブから改善案の画面が開く");
 });
+
+// AC-UC-019-091 AC-UC-019-093 AC-UC-019-097 AC-UC-019-098 AC-UC-019-099 AC-UC-019-100
+weekdayTest(
+  "（US-103）毎週の曜日は幅 320px でも 44px 四方以上で画面に収まり、日曜をタップできる",
+  async ({ page, openWeeklyDetail }) => {
+    const writes = recordScheduleWrites(page);
+    await openNewWeeklyTask(page);
+    const days = page.getByRole("group", { name: "曜日" });
+    await expect(days.getByRole("checkbox")).toHaveCount(7);
+    for (const name of ["火曜日", "木曜日"]) await days.getByRole("checkbox", { name }).tap();
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await verifyTuesdayToggle(page, "スマホ", "新規");
+      const rows = await days.getByRole("checkbox").evaluateAll((inputs) =>
+        inputs.map((input) => {
+          const { width, height, left, right, top } = input.getBoundingClientRect();
+          return { width, height, left, right, top };
+        }),
+      );
+      expect(rows).toHaveLength(7);
+      for (const box of rows) {
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.left).toBeGreaterThanOrEqual(0);
+        expect(box.right).toBeLessThanOrEqual(width);
+      }
+      const firstRow = rows.filter((box) => box.top === rows[0]?.top);
+      expect(firstRow).toHaveLength(width === 390 ? 7 : 5);
+      expect(rows[5]?.top).toBe(rows[6]?.top);
+    }
+    const sunday = days.getByRole("checkbox", { name: "日曜日" });
+    await days.getByText("日", { exact: true }).tap();
+    await expect(sunday).toBeChecked();
+    await sunday.tap({ position: { x: 41, y: 41 } });
+    await expect(sunday).not.toBeChecked();
+
+    await openWeeklyDetail();
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await verifyTuesdayToggle(page, "スマホ", "詳細");
+    }
+    expect(writes).toEqual([]);
+  },
+);
 
 test("（US-103）スマホの下のタブに一覧・プロジェクト・検索・改善案と並んで定期タスクがあり、押すと定期タスクの一覧が開き、幅 320px でも 5 つのラベルが折り返さずはみ出さない", async ({
   page,

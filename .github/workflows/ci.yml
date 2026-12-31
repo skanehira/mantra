@@ -55,6 +55,10 @@ jobs:
         if: matrix.shard == 1
         run: vp build
 
+      - name: Install Playwright Chromium
+        if: matrix.shard == 1
+        run: vp exec playwright install --with-deps chromium
+
       - name: Test built server
         if: matrix.shard == 1
         run: vp run test:built-server

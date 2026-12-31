@@ -1,4 +1,4 @@
-import { useId, useRef, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import useSWR from "swr";
 import {
   apiProviderNames,
@@ -341,7 +341,13 @@ export function ScheduleEditor({
 }) {
   const input = phone ? phoneInputClass : inputClass;
   const textarea = phone ? phoneTextareaClass : textareaClass;
+  const weekdaySize = phone ? "size-11 text-[16px]" : "h-9 w-8 text-[13px]";
   const ids = useId();
+  const toggledWeekday = useRef<HTMLInputElement | null>(null);
+  useLayoutEffect(() => {
+    toggledWeekday.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    toggledWeekday.current = null;
+  }, [values.weekdays]);
   const hasProjects = projects.length > 0;
   const project = projects.find((entry) => entry.id === values.projectId);
   const agentFields = useScheduleAgentFields({ api, values, onChange, project });
@@ -599,10 +605,14 @@ export function ScheduleEditor({
           </select>
         </SelectBox>
       </Field>
-      <Field label="実行時刻" hint={`時刻は Mac のタイムゾーン (${timeZone}) で解釈します。`}>
+      <div className="@container max-w-[36rem]">
+        <label htmlFor={`${ids}-timing`} className="mb-1 block text-[12px] font-medium text-muted">
+          実行時刻
+        </label>
         <div className="flex flex-wrap items-end gap-2">
           <SelectBox className="w-[11rem]">
             <select
+              id={`${ids}-timing`}
               className={selectClassFor(phone)}
               aria-label="実行時刻の種類"
               value={values.timingKind}
@@ -687,29 +697,37 @@ export function ScheduleEditor({
             />
           ) : null}
           {values.timingKind === "weekly" ? (
-            <span className="flex gap-1" role="group" aria-label="曜日">
+            <span
+              className={`flex w-full flex-wrap px-1 ${phone ? "gap-1 @max-[21.25rem]:max-w-64" : "gap-2"}`}
+              role="group"
+              aria-label="曜日"
+            >
               {weekdayLabels.map(([value, label]) => {
                 const checked = values.weekdays.includes(value);
                 return (
                   <label
                     key={value}
-                    className={`inline-flex ${phone ? "h-11 w-9" : "h-9 w-8"} items-center justify-center rounded-md border text-[13px] ${
-                      checked ? "border-accent bg-sel text-accent" : "border-line"
-                    } ${locked ? "opacity-60" : ""}`}
+                    className={`relative inline-flex shrink-0 items-center justify-center rounded-md outline-offset-2 outline-accent has-[:focus-visible]:outline-2 ${weekdaySize} ${
+                      checked
+                        ? "border-2 border-accent bg-sel font-bold text-accent"
+                        : "border border-line"
+                    } ${locked ? "opacity-60" : "cursor-pointer"}`}
                   >
                     <input
                       type="checkbox"
-                      className="sr-only"
-                      aria-label={label}
+                      data-1p-ignore=""
+                      className={`absolute scroll-my-2 cursor-inherit opacity-0 ${weekdaySize}`}
+                      aria-label={`${label}曜日`}
                       checked={checked}
                       disabled={locked}
-                      onChange={() =>
+                      onChange={(event) => {
+                        if (!phone && savedTask) toggledWeekday.current = event.currentTarget;
                         set({
                           weekdays: checked
                             ? values.weekdays.filter((day) => day !== value)
                             : [...values.weekdays, value].sort((a, b) => a - b),
-                        })
-                      }
+                        });
+                      }}
                     />
                     {label}
                   </label>
@@ -740,7 +758,10 @@ export function ScheduleEditor({
             />
           ) : null}
         </div>
-      </Field>
+        <p className="mt-1 text-[12px] text-muted">
+          時刻は Mac のタイムゾーン ({timeZone}) で解釈します。
+        </p>
+      </div>
       {validation ? (
         <p role="alert" className="text-[12px] text-wait">
           {validation}

@@ -2,6 +2,13 @@ import { expect, test } from "@playwright/test";
 import Database from "better-sqlite3";
 import { capture } from "./evidence";
 import { databasePath } from "./database-path";
+import {
+  insertWeeklyTask,
+  openNewWeeklyTask,
+  recordScheduleWrites,
+  verifyTuesdayToggle,
+  weekdayTest,
+} from "./schedule-weekdays";
 import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
@@ -13,18 +20,7 @@ test.beforeAll(() => {
   if (!home) throw new Error("E2E のデータの置き場所がありません");
   const db = new Database(databasePath(home));
   db.pragma("foreign_keys = ON");
-  const now = Date.now();
-  db.prepare(
-    "INSERT INTO scheduled_tasks (id, title, prompt, timing, target_kind, target_project_id, status, next_run_at, revision, history_pruned, created_at, updated_at) VALUES (?, ?, ?, ?, 'new_once', 'e2e-shop-api', 'active', ?, 1, 0, ?, ?)",
-  ).run(
-    editTaskId,
-    editTaskTitle,
-    "デプロイの状態を確認してください。",
-    JSON.stringify({ kind: "daily", time: "09:00" }),
-    now + 86_400_000,
-    now,
-    now,
-  );
+  insertWeeklyTask(db, editTaskId, editTaskTitle, [1, 2, 3, 4, 5]);
   db.close();
 });
 test.afterAll(() => {
@@ -72,6 +68,89 @@ test("（US-103）左のツリーから定期タスクを開き、題名・指�
   await expect(page.getByRole("button", { name: /デプロイの確認|デプロイの確認/ })).toBeVisible();
   await capture(page, "一覧に並んだ作った定期タスク");
 });
+
+// AC-UC-019-089 AC-UC-019-093 AC-UC-019-099 AC-UC-019-100
+test("（US-103）毎週の曜日に Tab で移ると枠が付き、Space でその曜日だけを切り替えられる", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1020 });
+  const writes = recordScheduleWrites(page);
+  await openNewWeeklyTask(page);
+  const days = page.getByRole("group", { name: "曜日" });
+  const monday = days.getByRole("checkbox", { name: "月曜日" });
+  await page.getByRole("textbox", { name: "時刻", exact: true }).press("Tab");
+  await expect(monday).toBeFocused();
+  await expect(monday).toBeChecked();
+  const mondayLabel = days.getByText("月", { exact: true });
+  await expect(mondayLabel).toBeInViewport({ ratio: 1 });
+  await expect(mondayLabel).toHaveCSS("outline-style", "solid");
+  await expect(mondayLabel).toHaveCSS("font-weight", "700");
+  await expect(mondayLabel).toHaveCSS("border-top-width", "2px");
+  await page.keyboard.press("Space");
+  await expect(monday).not.toBeChecked();
+  await expect(mondayLabel).toHaveCSS("border-top-width", "1px");
+  await page.keyboard.press("Tab");
+  const tuesday = days.getByRole("checkbox", { name: "火曜日" });
+  await expect(tuesday).toBeFocused();
+  await expect(tuesday).toBeChecked();
+  await expect(mondayLabel).toHaveCSS("outline-style", "none");
+  await expect(days.getByText("火", { exact: true })).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Shift+Tab");
+  await expect(monday).toBeFocused();
+  await page.keyboard.press("Space");
+  await tuesday.uncheck();
+  await days.getByRole("checkbox", { name: "木曜日" }).uncheck();
+  for (const height of [1020, 900]) {
+    await page.setViewportSize({ width: 1440, height });
+    const time = page.getByRole("textbox", { name: "時刻", exact: true });
+    await time.press("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await expect(days.getByRole("checkbox", { name: "水曜日" })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(tuesday).toBeFocused();
+    await verifyTuesdayToggle(page, "PC", "新規");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(time).toBeFocused();
+    const outlines = await days
+      .locator("label")
+      .evaluateAll(
+        (labels) =>
+          labels.filter((label) => getComputedStyle(label).outlineStyle !== "none").length,
+      );
+    expect(outlines).toBe(0);
+  }
+  expect(writes).toEqual([]);
+});
+
+// AC-UC-019-090 AC-UC-019-093 AC-UC-019-099 AC-UC-019-100
+weekdayTest(
+  "（US-103）毎週の曜日を詳細で変えたとき、保存の行が現れても操作中の曜日が見える",
+  async ({ page, openWeeklyDetail }) => {
+    const writes = recordScheduleWrites(page);
+    await openWeeklyDetail();
+    for (const height of [900, 1020]) {
+      await page.setViewportSize({ width: 1440, height });
+      await page.getByRole("textbox", { name: "時刻", exact: true }).press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("checkbox", { name: "火曜日" })).toBeFocused();
+      await verifyTuesdayToggle(page, "PC", "詳細");
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/schedule/${editTaskId}`);
+    const monday = page.getByRole("checkbox", { name: "月曜日" });
+    await page.getByRole("textbox", { name: "時刻", exact: true }).press("Tab");
+    await expect(monday).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("button", { name: "保存する" })).toBeVisible();
+    await expect(monday).toBeFocused();
+    await expect(monday).not.toBeChecked();
+    const label = page.getByRole("group", { name: "曜日" }).getByText("月", { exact: true });
+    await expect(label).toBeInViewport({ ratio: 1 });
+    expect(writes).toEqual([]);
+  },
+);
 
 test("（US-103）時刻になると、プロジェクトの新しい worktree で作った会話に「定期タスク」の札の指示が届き、会話の AI がその指示を読んで作業を始める", async ({
   page,

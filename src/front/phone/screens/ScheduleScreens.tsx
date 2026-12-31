@@ -15,12 +15,14 @@ import {
   conflictMessage,
   defaultNewValues,
   deletedMessage,
+  editorActionMessages,
   editorOpen,
   editorReopenFromTask,
   editorTransition,
   editorValuesChanged,
   saveFailedMessage,
   sameEditorValues,
+  sameTaskExceptEditConversation,
   validateEditorValues,
   type EditorEffect,
   type EditorSend,
@@ -250,6 +252,7 @@ export function ScheduleDetailScreen({
   const editorRef = useRef<EditorState | null>(null);
   const taskRef = useRef<ScheduleTaskView | null>(null);
   const savingRef = useRef(false);
+  const reloadingRef = useRef(false);
   const timeZone = services.timeZone();
   useTicks(services.schedule, 30_000, true);
   const now = services.now();
@@ -259,11 +262,13 @@ export function ScheduleDetailScreen({
     const next =
       syncedTask === null || syncedTask.id !== taskData.id
         ? editorOpen(taskData, defaultNewValues({ projectId: "", now, timeZone }), timeZone)
-        : editorTransition(
-            editorState ?? editorReopenFromTask(taskData, timeZone),
-            { type: "externalUpdate", task: taskData },
-            timeZone,
-          ).state;
+        : editorState && sameTaskExceptEditConversation(syncedTask, taskData)
+          ? { ...editorState, savedTask: taskData }
+          : editorTransition(
+              editorState ?? editorReopenFromTask(taskData, timeZone),
+              { type: "externalUpdate", task: taskData },
+              timeZone,
+            ).state;
     effectiveEditor = next;
     setSyncedTask(taskData);
     setEditor(next);
@@ -391,6 +396,8 @@ export function ScheduleDetailScreen({
   };
 
   const reloadLatest = async () => {
+    if (reloadingRef.current) return;
+    reloadingRef.current = true;
     try {
       const latest = await services.api.get(id);
       setEditor(editorReopenFromTask(latest, services.timeZone()));
@@ -398,6 +405,8 @@ export function ScheduleDetailScreen({
     } catch (error) {
       if (isNotFound(error)) applyDeleted();
       else services.notify(errorMessage(error, "定期タスクを読み込めませんでした。"));
+    } finally {
+      reloadingRef.current = false;
     }
   };
 
@@ -410,14 +419,12 @@ export function ScheduleDetailScreen({
       if (action === "run") {
         await services.api.run(id, currentTask.revision);
         const latest = await services.api.get(id);
-        setEditor(editorReopenFromTask(latest, services.timeZone()));
         await mutateTask(latest, { revalidate: false });
       } else {
         const updated = await services.api.patch(id, {
           expected_revision: currentTask.revision,
           active: action === "resume",
         });
-        setEditor(editorReopenFromTask(updated, services.timeZone()));
         await mutateTask(updated, { revalidate: false });
       }
     } catch (error) {
@@ -573,6 +580,8 @@ export function ScheduleDetailScreen({
   const pauseDisabled = dirty || busy || (task.status === "paused" && resumeReason !== null);
   const runDisabled = dirty || busy || runReason !== null;
   const deleteDisabled = dirty || busy;
+  const actionMessage =
+    editorActionMessages[editor.status] ?? (busy ? null : (runReason ?? resumeReason));
   const base = `/schedule/${encodeURIComponent(id)}`;
   return (
     <>
@@ -685,10 +694,13 @@ export function ScheduleDetailScreen({
                 </button>
                 <button
                   type="button"
-                  className="h-11 flex-1 rounded-lg border border-line bg-surface text-[15px]"
+                  aria-disabled={locked}
+                  className={`h-11 flex-1 rounded-lg border border-line text-[15px] ${
+                    locked ? "bg-raised text-muted cursor-not-allowed" : "bg-surface"
+                  }`}
                   onClick={() => {
                     const state = editorRef.current;
-                    if (!state) return;
+                    if (!state || locked) return;
                     setEditor({
                       ...state,
                       status: "display",
@@ -751,15 +763,7 @@ export function ScheduleDetailScreen({
                 削除する
               </button>
             </div>
-            {busy ? null : dirty ? (
-              <p className="mt-2 text-[12px] text-muted">
-                保存するか変更を取り消してから操作してください
-              </p>
-            ) : runReason || (task.status === "paused" && resumeReason) ? (
-              <p className="mt-2 text-[12px] text-muted">
-                {runReason ?? (task.status === "paused" ? resumeReason : "")}
-              </p>
-            ) : null}
+            {actionMessage ? <p className="mt-2 text-[12px] text-muted">{actionMessage}</p> : null}
             <div className="mt-4 flex flex-col items-start gap-2 border-t border-line pt-3">
               <button
                 type="button"

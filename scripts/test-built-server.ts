@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { chromium } from "@playwright/test";
 import Database from "better-sqlite3";
 import WebSocket from "ws";
 
@@ -294,6 +295,109 @@ await test(
     });
     assert.equal(typeof receipt.at, "number");
     await assert.rejects(access(join(state, "restore.json")), { code: "ENOENT" });
+  },
+);
+
+// AC-UC-019-101
+await test(
+  "毎週の曜日の移動と選択がキーを押してから 100ms 以内に反映される",
+  { timeout: 20_000 },
+  async (t) => {
+    const { port, home } = await startBuiltServer(t);
+    const origin = `http://${host}:${port}`;
+    const browser = await chromium.launch({
+      args: ["--host-resolver-rules=MAP cdn.jsdelivr.net ~NOTFOUND"],
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ baseURL: origin, viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(5_000);
+    const headers = { origin, "If-Mantra-Restore-Generation": "initial" };
+    const workspace = await page.request.post("/api/workspaces", {
+      headers,
+      data: { name: "検証用" },
+    });
+    assert.ok(workspace.ok(), await workspace.text());
+    const path = join(home, "shop-api");
+    await mkdir(path);
+    const project = await page.request.post("/api/projects", {
+      headers,
+      data: { workspaceId: (await workspace.json()).id, path, name: "shop-api" },
+    });
+    assert.ok(project.ok(), await project.text());
+
+    await page.goto("/schedule/new");
+    await page.getByRole("textbox", { name: "定期タスクの名前" }).fill("進捗の確認");
+    await page
+      .getByRole("textbox", { name: "指示", exact: true })
+      .fill("今週の変更点をまとめてください。");
+    await page.getByRole("combobox", { name: "プロジェクト" }).selectOption({ label: "shop-api" });
+    await page.getByRole("combobox", { name: "実行時刻の種類" }).selectOption({ label: "毎週" });
+    const group = page.getByRole("group", { name: "曜日" });
+    for (const name of ["火曜日", "木曜日"]) await group.getByRole("checkbox", { name }).uncheck();
+    await page.evaluate(() => document.fonts.ready);
+    const events = await group.evaluateHandle((days) => {
+      const samples: {
+        ms: number;
+        focus: string | null | undefined;
+        checked: (string | null)[];
+      }[] = [];
+      document.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.key !== "Tab" && event.key !== " ") return;
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              samples.push({
+                ms: performance.now() - event.timeStamp,
+                focus: days.querySelector(":focus")?.getAttribute("aria-label"),
+                checked: Array.from(days.querySelectorAll(":checked"), (day) =>
+                  day.getAttribute("aria-label"),
+                ),
+              });
+            }),
+          );
+        },
+        { capture: true },
+      );
+      return samples;
+    });
+
+    const weekdays = ["月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日", "日曜日"];
+    const destinations = weekdays.concat(weekdays.slice(0, -1).reverse());
+    let index = 0;
+    const roundTrip = async () => {
+      const measured: number[] = [];
+      const selected = new Set(["月曜日", "水曜日", "金曜日"]);
+      await page.getByRole("textbox", { name: "時刻", exact: true }).focus();
+      for (const [step, day] of destinations.entries()) {
+        const move = step < weekdays.length ? "Tab" : "Shift+Tab";
+        for (const key of [move, "Space", "Space"]) {
+          await page.keyboard.press(key);
+          const sample = await page.waitForFunction(({ events, index }) => events[index], {
+            events,
+            index: index++,
+          });
+          const { ms, focus, checked } = await sample.jsonValue();
+          if (key === "Space" && !selected.delete(day)) selected.add(day);
+          assert.equal(focus, day);
+          assert.deepEqual(
+            checked,
+            weekdays.filter((name) => selected.has(name)),
+          );
+          measured.push(ms);
+        }
+      }
+      return measured;
+    };
+    await roundTrip();
+    const weekdayKeyToPaintMs = await roundTrip();
+    assert.equal(weekdayKeyToPaintMs.length, 39);
+    const sorted = weekdayKeyToPaintMs.toSorted((a, b) => a - b);
+    const medianMs = sorted[Math.floor(sorted.length / 2)];
+    const p95Ms = sorted[Math.ceil(sorted.length * 0.95) - 1];
+    const maxMs = Math.max(...sorted);
+    t.diagnostic(JSON.stringify({ weekdayKeyToPaintMs, medianMs, p95Ms, maxMs }));
+    assert.ok(maxMs <= 100, `曜日のキー応答の最大値が ${maxMs}ms です。`);
   },
 );
 
