@@ -221,7 +221,7 @@ async function mount(
       return { state: adopted ? ("adopted" as const) : ("open" as const) };
     }),
     reject: vi.fn(async (improvementId: string, reason: string) => {
-      void reason;
+      reason;
       state.improvements = state.improvements.filter((entry) => entry.id !== improvementId);
       return { state: "rejected" as const };
     }),

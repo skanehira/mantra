@@ -3418,7 +3418,7 @@ describe("サブエージェントの記録", () => {
         cache_read_input_tokens: 0,
       },
     ]);
-    void restarted;
+    restarted;
   });
 
   it("履歴の読み出しに失敗するか必要な発言がそろわないまま 30 秒たつと、再読の情報を null に戻して打ち切る", async () => {

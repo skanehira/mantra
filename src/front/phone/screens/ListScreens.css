@@ -93,7 +93,7 @@
   }
   .phone-project {
     order: 1;
-    max-width: calc((100cqw - 36px)*0.6);
+    max-width: calc((100cqw - 36px) * 0.6);
   }
   .phone-meter {
     grid-template-columns: 57px minmax(24px, 1fr) 86px 57px;

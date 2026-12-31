@@ -76,7 +76,7 @@ function controller() {
       if (modal !== next) return;
       modal = null;
       emit();
-      void restore;
+      restore;
     },
     subscribe(listener) {
       listeners.add(listener);

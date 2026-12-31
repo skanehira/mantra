@@ -221,7 +221,7 @@ it("既定の一覧は、状態が open と adopted と applying の改善案を
     status: 400,
     body: { error: { code: "invalid_input", message: "改善案の状態を確認してください。" } },
   });
-  void now;
+  now;
 });
 
 it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変更背景・コメントを返す", async () => {

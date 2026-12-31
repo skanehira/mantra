@@ -415,7 +415,7 @@ export function markdownSpans(
       visible.push(token);
     }
     const { pairs, unpaired } = pairHtmlTags(visible, blockEnd);
-    void unpaired;
+    unpaired;
     for (const pair of pairs) {
       const name = pair.tag.name;
       const openLine = doc.lineAt(pair.open.from);
