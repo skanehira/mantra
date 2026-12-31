@@ -114,6 +114,8 @@ issue の本文の「設計」節に書く。承認する人は「ゴール」�
 <参照する設計書: docs/design/features/<機能名>.md「<節名>」、docs/design/DESIGN.md「既知の制約」の「<制約>」>
 ```
 
+`## DoD` は実行可能なコマンドと期待結果だけを書き、実装者が実行できない実機確認は DoD に入れず、開発者の確認として誰が何を確かめるかを分けて書く。
+
 ## 判断を求めるコメント
 
 `needs-human` を足すときに issue へ書く。読む人は、この issue のことを覚えていない前提で書く (`<HARNESS_ROOT>/guidelines/core/questions.md`)。
