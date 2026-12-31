@@ -226,7 +226,7 @@ beforeEach(() => {
   harnessBuild.build.mockImplementation(async () => ok(undefined));
   sessions = installSessionMock(f.agent, defaultReply);
   const store = f.db.select().from(settings).all();
-  void store;
+  store;
 });
 
 function setting(key: string, value: unknown) {
